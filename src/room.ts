@@ -1,0 +1,137 @@
+import * as THREE from "three";
+import { BackgroundHost, applyBackground, type AppliedBackground, type BackgroundFrame, type BackgroundId } from "./backgrounds";
+import { avatarClearDistance, closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "./framing";
+import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type OrbitState } from "./orbit";
+
+export type CameraMode = "close" | "full";
+
+const CAMERA_SMOOTHING = 3.5;
+const FOV = 28;
+const FOG_MARGIN = 1.5;
+
+export class Room {
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 100);
+  readonly renderer: THREE.WebGLRenderer;
+  reducedMotion: boolean;
+
+  private readonly background = new BackgroundHost(this.scene);
+  private orbit: OrbitState = initialOrbit();
+  private focusHeight = 1.4;
+  private bodyHeight = 1.6;
+  private footY = 0;
+  private topY = 1.7;
+  private ambience = 0;
+  private clock = 0;
+  private waving = false;
+  private waveEase = 0;
+  private lookTarget = new THREE.Vector3();
+  private readonly backgroundFrame: BackgroundFrame = { clock: 0, delta: 0, ambience: 0, reduced: false };
+  appliedBackground!: AppliedBackground;
+
+  constructor(canvas: HTMLCanvasElement, reducedMotion: boolean, background: BackgroundId) {
+    this.reducedMotion = reducedMotion;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    try {
+      this.setBackground(background);
+    } catch (error) {
+      this.renderer.dispose();
+      throw error;
+    }
+    this.resize();
+    this.snapCamera();
+  }
+
+  setBackground(id: BackgroundId): AppliedBackground {
+    this.appliedBackground = applyBackground(this.background, id);
+    this.renderer.setClearColor(this.appliedBackground.clearColor);
+    return this.appliedBackground;
+  }
+
+  frame(focusHeight: number, bodyHeight: number, extent: { bottom: number; top: number }): void {
+    this.focusHeight = focusHeight;
+    this.bodyHeight = bodyHeight;
+    this.footY = extent.bottom;
+    this.topY = extent.top;
+    this.keepFogBehindAvatar();
+  }
+
+  private keepFogBehindAvatar(): void {
+    this.background.setFogFloor(avatarClearDistance(this.bodyHeight, FOV, this.camera.aspect, FOG_MARGIN));
+  }
+
+  setCameraMode(mode: CameraMode): void {
+    this.orbit = { ...this.orbit, zoom: mode === "close" ? CLOSE_ZOOM : FULL_ZOOM };
+  }
+
+  mode(): CameraMode {
+    return this.orbit.zoom > (CLOSE_ZOOM + FULL_ZOOM) / 2 ? "full" : "close";
+  }
+
+  orbitState(): OrbitState {
+    return this.orbit;
+  }
+
+  setOrbit(next: OrbitState): void {
+    this.orbit = next;
+  }
+
+  setAmbience(level: number): void {
+    this.ambience = Math.min(1, Math.max(0, level));
+  }
+
+  resize(): void {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.keepFogBehindAvatar();
+  }
+
+  private cameraGoal(): { position: THREE.Vector3; look: THREE.Vector3 } {
+    const closeUp = closeUpFraming(this.focusHeight, this.bodyHeight, FOV, this.camera.aspect);
+    const full = fullLengthFraming(this.footY, this.topY, FOV, this.camera.aspect);
+    const pose = cameraPose(
+      { lookY: closeUp.lookY, distance: easeBetween(closeUp.distance, closeUp.waveDistance, this.waveEase), rise: closeUp.cameraY - closeUp.lookY },
+      { lookY: full.lookY, distance: full.distance, rise: 0 },
+      this.orbit,
+    );
+    return { position: new THREE.Vector3(pose.x, pose.y, pose.z), look: new THREE.Vector3(0, pose.lookY, 0) };
+  }
+
+  private snapCamera(): void {
+    const goal = this.cameraGoal();
+    this.camera.position.copy(goal.position);
+    this.lookTarget.copy(goal.look);
+    this.camera.lookAt(this.lookTarget);
+  }
+
+  setWaving(waving: boolean): void {
+    this.waving = waving;
+  }
+
+  render(deltaSeconds: number): void {
+    this.clock += deltaSeconds;
+    this.waveEase = this.reducedMotion ? 0 : stepWaveEase(this.waveEase, this.waving, deltaSeconds);
+    const goal = this.cameraGoal();
+    const blend = this.reducedMotion ? 1 : 1 - Math.exp(-CAMERA_SMOOTHING * deltaSeconds);
+    this.camera.position.lerp(goal.position, blend);
+    this.lookTarget.lerp(goal.look, blend);
+    this.camera.lookAt(this.lookTarget);
+    const frame = this.backgroundFrame;
+    frame.clock = this.clock;
+    frame.delta = deltaSeconds;
+    frame.ambience = this.ambience;
+    frame.reduced = this.reducedMotion;
+    this.background.update(frame);
+    this.renderer.render(this.scene, this.camera);
+    this.background.afterRender();
+  }
+
+  dispose(): void {
+    this.background.dispose();
+    this.renderer.dispose();
+  }
+}

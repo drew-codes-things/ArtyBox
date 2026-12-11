@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500" role="img" aria-label="Arty, static portrait">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="40%" r="60%">
+      <stop offset="0" stop-color="#2b3566"/>
+      <stop offset="1" stop-color="#05060f"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="500" fill="url(#glow)"/>
+  <ellipse cx="200" cy="470" rx="130" ry="90" fill="#1a1f3d"/>
+  <rect x="172" y="330" width="56" height="70" rx="20" fill="#d9b8a3"/>
+  <ellipse cx="200" cy="230" rx="92" ry="110" fill="#e3c4af"/>
+  <path d="M104 220 C100 110 160 80 204 84 C262 88 302 130 296 224 C280 170 240 150 200 150 C160 150 124 170 104 220 Z" fill="#14121c"/>
+  <ellipse cx="164" cy="238" rx="9" ry="11" fill="#14121c"/>
+  <ellipse cx="236" cy="238" rx="9" ry="11" fill="#14121c"/>
+  <path d="M170 292 Q200 312 230 292" fill="none" stroke="#7a4a4a" stroke-width="5" stroke-linecap="round"/>
+</svg>

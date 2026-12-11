@@ -1,0 +1,21 @@
+{
+  "format": "artybox-addons",
+  "version": 2,
+  "avatars": [
+    { "id": "wardrobe", "name": "Wardrobe", "file": "Avatars/wardrobe.vrm", "defaultOutfit": "casual" }
+  ],
+  "outfits": [
+    {
+      "id": "casual",
+      "name": "Casual",
+      "avatar": "wardrobe",
+      "hideMeshes": ["goth.skirt", "goth.boots", "goth.Body"]
+    },
+    {
+      "id": "goth",
+      "name": "Goth",
+      "avatar": "wardrobe",
+      "hideMeshes": ["casual.shorts", "casual.sweater", "casual.Body"]
+    }
+  ]
+}

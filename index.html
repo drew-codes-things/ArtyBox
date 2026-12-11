@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>ArtyBox</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body data-state="listening">
+    <canvas id="stage" aria-hidden="true"></canvas>
+    <img id="portrait" src="/portrait.svg" alt="Static portrait of Arty" hidden />
+
+    <header class="bar" id="bar">
+      <div class="title">
+        <strong>ArtyBox</strong>
+        <span class="badge" id="ai-badge">Arty is an AI assistant, not a person</span>
+      </div>
+      <div class="tools">
+        <button type="button" id="tools-toggle" class="tools-toggle" aria-expanded="false" aria-controls="tools-more">Menu</button>
+        <button type="button" id="camera-toggle" aria-pressed="false">Full length</button>
+        <button type="button" id="mute" aria-pressed="false">Mute</button>
+        <button type="button" id="exit" class="danger">Exit</button>
+      </div>
+      <div class="tools tools-more" id="tools-more">
+        <label class="check"><input type="checkbox" id="reduced-motion" /> Reduce motion</label>
+        <label class="check"><input type="checkbox" id="portrait-mode" /> Portrait mode</label>
+        <label class="check">Background <select id="background"></select></label>
+        <label class="check" id="character-choice" hidden>Character <select id="character"></select></label>
+        <button type="button" id="load-vrm">Load VRM</button>
+        <button type="button" id="addons-toggle" aria-expanded="false" aria-controls="addons">Add-ons</button>
+        <button type="button" id="connection">Connection</button>
+        <input type="file" id="vrm-file" accept=".vrm" hidden />
+      </div>
+      <p id="status" class="status" role="status" aria-live="polite">Listening</p>
+    </header>
+
+    <section id="addons" class="addons" role="region" aria-label="Add-ons" hidden>
+      <div class="addons-head">
+        <span class="addons-title">Add-ons</span>
+        <button type="button" id="addons-close">Close</button>
+      </div>
+      <p class="addons-note">Add-ons are read in this browser only. Nothing is uploaded or sent anywhere, and nothing in the folder is run.</p>
+      <div class="addons-actions">
+        <button type="button" id="addons-choose">Choose add-on folder</button>
+        <button type="button" id="addons-reopen" hidden>Reopen last folder</button>
+        <button type="button" id="addons-forget" hidden>Forget folder</button>
+      </div>
+      <div class="addons-actions">
+        <button type="button" id="setup-save">Save setup</button>
+        <button type="button" id="setup-load">Load setup</button>
+        <input type="file" id="setup-file" accept=".json,application/json" hidden />
+      </div>
+      <p id="setup-note" class="addons-note" hidden></p>
+      <p id="addons-status" class="addons-status" role="status" aria-live="polite"></p>
+      <div id="addons-list"></div>
+    </section>
+
+    <main class="bottom" id="bottom">
+      <p id="notice" class="notice" role="alert" hidden></p>
+      <div id="camera-controls" class="camera-controls" role="group" aria-label="Camera view">
+        <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
+        <button type="button" id="turn-left" aria-label="Turn view left">&#8630;</button>
+        <button type="button" id="turn-right" aria-label="Turn view right">&#8631;</button>
+        <button type="button" id="view-reset" aria-label="Reset view">Reset</button>
+      </div>
+      <p id="captions" class="captions" aria-hidden="true" data-testid="captions"></p>
+      <p id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="false"></p>
+      <form id="composer" class="composer" autocomplete="off">
+        <button type="button" id="ptt" class="ptt" hidden aria-label="Hold to talk">Hold to talk</button>
+        <input id="message" type="text" placeholder="Say something to Arty" aria-label="Message to Arty" maxlength="2000" />
+        <button type="submit" id="send">Send</button>
+        <button type="button" id="stop" class="danger" hidden aria-label="Stop response">Stop</button>
+      </form>
+    </main>
+
+    <section id="exited" class="exited" hidden>
+      <div>
+        <h1>You left ArtyBox</h1>
+        <p>The conversation stopped, the voice is silent and the microphone is released.</p>
+        <button type="button" id="reenter">Come back in</button>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

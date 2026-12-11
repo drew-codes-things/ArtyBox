@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+/config.local.json
+/local-assets/
+public/config.local.json
+public/local-assets/
+*.vrm
+!/public/avatars/default.vrm
+!/public/avatars/placeholder.vrm
+*.vrma
+.test-dist/
+!examples/addons/**/*.vrma

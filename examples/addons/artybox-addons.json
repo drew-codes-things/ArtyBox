@@ -1,0 +1,17 @@
+{
+  "format": "artybox-addons",
+  "version": 1,
+  "avatars": [],
+  "animations": [
+    { "id": "wave", "name": "Wave hello", "file": "Animations/wave.vrma" }
+  ],
+  "items": [
+    {
+      "id": "top-hat",
+      "name": "Top hat",
+      "file": "Items/top-hat.glb",
+      "attach": { "bone": "head", "position": [0, 0.2, 0], "rotation": [0, 0, 0], "scale": 1 }
+    }
+  ],
+  "outfits": []
+}

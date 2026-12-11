@@ -1,0 +1,126 @@
+# ArtyBox add-ons
+
+Add-ons let you bring your own characters, animations, items and outfits into ArtyBox. They are plain files in a folder you choose. ArtyBox reads them in your browser. Nothing is uploaded or sent anywhere, and nothing in the folder is ever run.
+
+The format is versioned so other tools can write the same folders. The machine-readable description is `docs/addon-manifest.schema.json`. A small working folder is in `examples/addons/`.
+
+## Choosing a folder
+
+Press Add-ons, then Choose add-on folder. Add-ons are off until you do this.
+
+- Browsers with `showDirectoryPicker` open a read-only folder picker. ArtyBox can remember the folder as a permission handle (never the files). Reopen last folder asks the browser for permission again, and Forget folder removes the handle. The files themselves are never stored.
+- Other browsers fall back to an `<input webkitdirectory>` picker. Nothing is remembered.
+- Hosted mode behaves the same. The folder is read locally in the browser.
+
+## Layout
+
+```
+my-addons/
+  artybox-addons.json    optional manifest
+  Avatars/               .vrm characters
+  Animations/            .vrma animations
+  Items/                 .glb items
+```
+
+Folder names match case-insensitively. The manifest must be UTF-8 text and its file name matches in any case. Files in these folders are listed even without a manifest, with the id taken from the file name (lower case, spaces and odd characters become dashes, a number is added on a clash) and the display name taken from the file name. When a manifest exists, ArtyBox also lists files in these folders that the manifest does not name.
+
+## Manifest, versions 1 and 2
+
+`artybox-addons.json` sits at the root of the folder. The example below needs only version 1. Version 2 adds two things for characters that hold several outfits in one file, described under Outfits and in the version rules.
+
+```json
+{
+  "format": "artybox-addons",
+  "version": 1,
+  "avatars": [{ "id": "arty", "name": "Arty", "file": "Avatars/arty.vrm", "thumbnail": "Avatars/arty.png" }],
+  "animations": [{ "id": "wave", "name": "Wave hello", "file": "Animations/wave.vrma" }],
+  "items": [
+    {
+      "id": "top-hat",
+      "name": "Top hat",
+      "file": "Items/top-hat.glb",
+      "attach": { "bone": "head", "position": [0, 0.2, 0], "rotation": [0, 0, 0], "scale": 1 }
+    }
+  ],
+  "outfits": [
+    {
+      "id": "formal",
+      "name": "Formal",
+      "avatar": "arty",
+      "hideMeshes": ["Hoodie"],
+      "showMeshes": ["Jacket"],
+      "hideMaterials": [],
+      "showMaterials": [],
+      "items": ["top-hat"]
+    }
+  ]
+}
+```
+
+Every entry needs `id`, `name` and `file` (outfits need `id`, `name` and `avatar`).
+
+- `id`: 1 to 64 characters of lower case letters, digits, `.`, `-` or `_`, starting with a letter or digit. Unique within its list.
+- `name`: display name, 1 to 80 characters.
+- `file`: path relative to the folder, using `/`. `.vrm` for avatars, `.vrma` for animations, `.glb` for items.
+- `thumbnail` (avatars and items, optional): a `.png`, `.jpg` or `.jpeg` path.
+- `attach` (items, optional): `bone` is a humanoid bone name such as `head` (default `head`), `position` is metres from the bone (each within 5), `rotation` is radians (each within 2 pi), `scale` is from 0.01 to 10.
+- Outfits: `avatar` is an avatar id. `showMeshes`, `hideMeshes`, `showMaterials` and `hideMaterials` list the names of that avatar's meshes or materials to show or hide. `items` lists item ids to attach. All lists are optional. An outfit is dropped if its avatar or any of its items is not available.
+- `defaultOutfit` (avatars, optional, version 2): the id of an outfit of that avatar. It is worn the moment the character is chosen, so a file that holds every outfit never shows them stacked. A character with a default outfit has no No outfit choice, and a saved setup that names no outfit brings the default back. A default that names no outfit of that avatar is ignored and listed under Skipped as not an outfit of the character; a default whose outfit needs an item that is missing is ignored and listed under Skipped as missing an item. A default that is not a valid id at all (a number, an empty string, or an id with forbidden characters) skips the whole character, like any other malformed field. A version 1 manifest cannot use it.
+
+### Outfit names
+
+Mesh lists match by name. In a version 1 manifest a name matches the mesh name three.js gives the object, which drops the characters `.` `:` `/` `[` `]` and turns spaces into `_`, so `goth.skirt` in Blender becomes `gothskirt` and a piece with several materials becomes a group of meshes with generated names.
+
+In a version 2 manifest a name also matches the glTF node name exactly as written in the modelling tool, and it applies to every mesh under that node. A manifest can use `goth.skirt` and `goth.Body` as they appear in Blender. The three.js name still matches too. `examples/wardrobe/artybox-addons.json` is a version 2 manifest for a single file that holds several outfits.
+
+## Rules for files
+
+Only these are read: `.vrm`, `.vrma`, `.glb`, `.json` (the manifest) and `.png`, `.jpg` or `.jpeg` thumbnails. Everything else is skipped.
+
+Paths must stay inside the folder. These are refused: `..` or `.` parts, absolute paths, drive letters, UNC paths, URLs, backslashes, empty parts, control characters, hidden direction and zero width characters (U+200B to U+200F, U+202A to U+202E, U+2060 to U+2064, U+2066 to U+2069, U+FEFF) and paths over 240 characters. A manifest path is only used if a file with that path is in the list of files you chose, so a path such as `%2e%2e/x.glb` simply finds nothing.
+
+Path matching: both sides are normalised to Unicode NFC and compared ignoring case. If two files differ only by case, the first in path order is used. Lengths of names and paths count Unicode code points, not UTF-16 units. Names are trimmed, must not be empty or whitespace, and must not hold hidden direction or zero width characters.
+
+A model file may not make ArtyBox fetch anything: all of its data must sit in the file's one binary chunk, so a buffer or image given by any URI, data: URIs included, is refused. A model may use only these extensions: KHR_materials_emissive_strength, KHR_materials_unlit, KHR_texture_transform, VRM (VRM 0.x), VRMC_materials_mtoon, VRMC_node_constraint, VRMC_springBone, VRMC_vrm and VRMC_vrm_animation. The JSON part of a model may be at most 4 MiB (16 MiB on the desktop app), an object in it at most 1024 keys and a primitive or morph target at most 32 attributes. Every list in the file has a length cap, every index must name an entry that exists, extras are accepted only on meshes, primitives, nodes, scenes and the file itself, and may come to at most 128 KiB (512 KiB on the desktop app) counting every copy the loader makes of a node and of each primitive of its mesh, and animation times and values must be 32-bit floats (values may also be normalized integers). The textures a model uses may decode to at most 64 million pixels in all (256 million on the desktop app), counting each image once for every sampler it is used with. Spring bones, expressions and animations have their own caps, which a normal character stays far below. Before a model is parsed, its declared buffer and accessor sizes must fit the file. Every texture must be a PNG or JPEG stored in the file's binary chunk (the normal layout of a .glb or .vrm) and at most 8192 pixels on a side. A texture given as a data: URI, kept in another buffer, or stored as GIF, WebP or BMP is refused, because its size cannot be checked before it is decoded. A model may place at most 2000 mesh nodes, since each one is a separate draw call.
+
+Size limits: avatars 64 MB (the same limit as Load VRM), animations 8 MB, items 32 MB, thumbnails 2 MB, manifest 1 MB. At most 200 entries per kind (writers must not exceed it; a reader reads the first 400 entries of a list, keeps the first 200 valid ones among them and notes the rest as ignored), 2000 files read in total and 5 levels of folders. The root manifest is always read first. The Skipped list shows 200 reasons and one line for the rest. Each file's first bytes must match its type (glTF binary for models, PNG or JPEG for thumbnails).
+
+An invalid entry never stops the rest. It is skipped, and the Add-ons panel lists it with the reason.
+
+## Version rules
+
+- `version` is the lowest reader version that can show the folder correctly. Writers write the lowest version whose features they use, so a folder that only uses version 1 features says `1` even if a newer tool wrote it.
+- A new version is only needed when a new field changes the meaning of existing data and an older reader cannot safely ignore it. A field that only adds something optional does not bump the version.
+- A reader refuses a manifest only when its `version` is higher than the reader supports, with a message asking the user to update ArtyBox. Nothing from that manifest is used.
+- Version 1 is frozen. Its fields and meanings never change, and a reader still shows a version 1 folder exactly as before: node name matching and `defaultOutfit` apply to version 2 manifests only.
+- Version 2 adds `defaultOutfit` and node name matching in outfit lists. Both change what the character looks like when an older reader ignores them (every outfit would show at once), so a manifest that uses either must say `2`.
+- Unknown fields are ignored at every level.
+- `format` must be `artybox-addons` and `version` must be a whole number of 1 or more.
+- Outfits may name avatars and items found by folder convention as well as manifest entries. An outfit is dropped, with the reason listed, when its avatar or any of its items is not available.
+
+## Regenerating the example
+
+`node scripts/make-example-addons.mjs` rewrites the example hat and wave animation.
+
+## On this server (client ready, switched off)
+
+ArtyBox can list characters, animations, items and outfits that live on the same server as Arty. The client is in `src/addons/server.ts` and stays off (`SERVER_LIBRARY_ENABLED` is `false`) until the endpoint exists.
+
+The endpoint sits behind the same login as chat: `Authorization: Bearer <key>` plus any access headers from the connection settings.
+
+`GET <baseUrl>/v1/artybox/addons` answers 200 with JSON:
+
+```json
+{
+  "manifest": { "format": "artybox-addons", "version": 1, "avatars": [], "animations": [], "items": [], "outfits": [] },
+  "files": [{ "path": "Avatars/robin.vrm", "size": 1234567 }]
+}
+```
+
+- `manifest` is exactly a version 1 manifest. Its `file` and `thumbnail` paths are relative to the server library root.
+- `files` lists every file the manifest names, with its size in bytes. Paths follow the same safety rules as a local folder.
+- 404 means the server has no library. 401 or 403 means the login was refused.
+
+`GET <baseUrl>/v1/artybox/addons/files/<path>` answers 200 with the file bytes. Each path segment is URL encoded. The same size and type limits apply as for a local folder.
+
+The server list goes through the same loader as a local folder, so invalid entries are skipped with a reason.

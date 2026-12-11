@@ -1,0 +1,772 @@
+import { BACKGROUNDS, failureNotice, parseBackground, type AppliedBackground, type BackgroundId } from "./backgrounds";
+import { Avatar, type AvatarState } from "./avatar";
+import { AudioQueue } from "./audio";
+import { streamChat } from "./brain";
+import { SentenceAnnouncer } from "./announcer";
+import { showCaption } from "./captions";
+import {
+  ConfigError,
+  MissingBaseUrlError,
+  STORED_API_KEY_KEY,
+  STORED_BASE_URL_KEY,
+  fallbackVrmUrls,
+  insecureKeyWarning,
+  loadConfig,
+  readStoredConnection,
+  saveConnection,
+  type RoomConfig,
+} from "./config";
+import { forgetConnection, forgetKey, isKeyRefusal, keyToKeepWhenAddressChanges, needsKeyPrompt, saveKey } from "./connection";
+import { Conversation } from "./conversation";
+import { Presence } from "./presence";
+import { PushToTalk, recognitionConstructor } from "./recognition";
+import { Room } from "./room";
+import {
+  MISSING_VRM_NOTICE,
+  authMode,
+  characterPath,
+  fetchCharacterList,
+  fetchHostedVrm,
+  hostedConfig,
+  mayPromptForKey,
+  nativeBridge,
+  nativeConfig,
+  seedSession,
+  type CharacterList,
+  type HostedVrm,
+} from "./hosted";
+import { ownAvatarAllowance } from "./allowance";
+import { CHARACTER_CHOICE_KEY, CharacterStage, characterChoices, chosenCharacter, folderOutfitRules } from "./characters";
+import { STANDARD_MODEL_LIMITS, type ModelLimits } from "./addons/modelguard";
+import { vrmFileProblem } from "./vrmfile";
+import { HoldTracker, abandonHold } from "./hold";
+import { GestureTracker } from "./gestures";
+import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
+import { AddonBrowser } from "./addons/browser";
+import type { VisibilityRules } from "./addons/outfit";
+
+const REDUCED_MOTION_KEY = "artybox.reduced-motion";
+const PORTRAIT_KEY = "artybox.portrait";
+const BACKGROUND_KEY = "artybox.background";
+const HOSTED = import.meta.env.VITE_ARTYBOX_HOSTED === "1";
+const AUTH_MODE = authMode(HOSTED, window.location.search);
+const OWN_AVATARS = ownAvatarAllowance(AUTH_MODE, window as unknown as Record<string, unknown>);
+const BYTES_PER_MB = 1024 * 1024;
+const HOSTED_REFUSED_NOTICE = "Arty refused the key, so the character was not loaded.";
+const NATIVE_REFUSED_NOTICE = "Arty refused the request. Close ArtyBox and open it again from the Arty app.";
+const CLIP_DIRECTORY = "/local-assets/clips";
+const CLIP_MANIFEST_URL = `${CLIP_DIRECTORY}/manifest.json`;
+const CLIP_NAMES = ["idle", "wave", "tilt", "bounce"] as const;
+const LITE_TICK_MS = 100;
+const MAX_FRAME_SECONDS = 0.1;
+const GREETING = "Hi, I'm Arty. I'm an AI assistant, so I can help and chat, but I'm not a person.";
+const BASE_URL_PROMPT = "Where is Arty's brain? Enter its address, for example https://arty.example";
+const BASE_URL_PROMPT_EDIT = "Brain address. Leave empty to forget the saved address and key.";
+const API_KEY_PROMPT = "API key for that brain (kept for this browser session only). Leave empty if it needs none.";
+const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
+const FORGOTTEN_NOTICE = "Connection forgotten. Use the Connection button to set a new one.";
+const STATE_LABELS: Record<AvatarState, string> = { listening: "Listening", thinking: "Thinking", speaking: "Speaking" };
+
+function element<T extends HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`index.html is missing #${id}`);
+  return found as T;
+}
+
+const dom = {
+  canvas: element<HTMLCanvasElement>("stage"),
+  portrait: element<HTMLImageElement>("portrait"),
+  status: element<HTMLElement>("status"),
+  notice: element<HTMLElement>("notice"),
+  captions: element<HTMLElement>("captions"),
+  announcer: element<HTMLElement>("announcer"),
+  composer: element<HTMLFormElement>("composer"),
+  message: element<HTMLInputElement>("message"),
+  stop: element<HTMLButtonElement>("stop"),
+  ptt: element<HTMLButtonElement>("ptt"),
+  mute: element<HTMLButtonElement>("mute"),
+  exit: element<HTMLButtonElement>("exit"),
+  reenter: element<HTMLButtonElement>("reenter"),
+  exited: element<HTMLElement>("exited"),
+  camera: element<HTMLButtonElement>("camera-toggle"),
+  toolsToggle: element<HTMLButtonElement>("tools-toggle"),
+  zoomIn: element<HTMLButtonElement>("zoom-in"),
+  zoomOut: element<HTMLButtonElement>("zoom-out"),
+  turnLeft: element<HTMLButtonElement>("turn-left"),
+  turnRight: element<HTMLButtonElement>("turn-right"),
+  viewReset: element<HTMLButtonElement>("view-reset"),
+  reduced: element<HTMLInputElement>("reduced-motion"),
+  portraitMode: element<HTMLInputElement>("portrait-mode"),
+  background: element<HTMLSelectElement>("background"),
+  characterChoice: element<HTMLElement>("character-choice"),
+  character: element<HTMLSelectElement>("character"),
+  file: element<HTMLInputElement>("vrm-file"),
+  loadVrm: element<HTMLButtonElement>("load-vrm"),
+  addonsToggle: element<HTMLButtonElement>("addons-toggle"),
+  addonsClose: element<HTMLButtonElement>("addons-close"),
+  addonsPanel: element<HTMLElement>("addons"),
+  addonsChoose: element<HTMLButtonElement>("addons-choose"),
+  addonsReopen: element<HTMLButtonElement>("addons-reopen"),
+  addonsForget: element<HTMLButtonElement>("addons-forget"),
+  addonsStatus: element<HTMLElement>("addons-status"),
+  addonsList: element<HTMLElement>("addons-list"),
+  setupSave: element<HTMLButtonElement>("setup-save"),
+  setupLoad: element<HTMLButtonElement>("setup-load"),
+  setupFile: element<HTMLInputElement>("setup-file"),
+  setupNote: element<HTMLElement>("setup-note"),
+  connection: element<HTMLButtonElement>("connection"),
+  header: element<HTMLElement>("bar"),
+  main: element<HTMLElement>("bottom"),
+};
+
+const publicEnv = {
+  VITE_ARTY_BASE_URL: import.meta.env.VITE_ARTY_BASE_URL,
+  VITE_ARTY_MODEL: import.meta.env.VITE_ARTY_MODEL,
+  VITE_ARTY_VRM_URL: import.meta.env.VITE_ARTY_VRM_URL,
+};
+
+function showNotice(message: string): void {
+  dom.notice.textContent = message;
+  dom.notice.hidden = message === "";
+}
+
+function storedFlag(key: string, fallback: boolean): boolean {
+  const stored = localStorage.getItem(key);
+  return stored === null ? fallback : stored === "1";
+}
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+interface Stage {
+  room: Room;
+  avatar: Avatar;
+}
+
+let stage: Stage | null = null;
+let config: RoomConfig | null = null;
+let lastFrame = performance.now();
+let frameHandle = 0;
+let liteTimer = 0;
+let greeted = false;
+
+const presence = new Presence([dom.header, dom.main]);
+const announcer = new SentenceAnnouncer();
+let lastSpoken = "";
+const audio = new AudioQueue();
+const reducedMotion = { value: storedFlag(REDUCED_MOTION_KEY, prefersReducedMotion()) };
+const portraitOnly = { value: storedFlag(PORTRAIT_KEY, false) };
+const backgroundChoice: { value: BackgroundId } = { value: parseBackground(localStorage.getItem(BACKGROUND_KEY)) };
+
+function announce(sentences: string[]): void {
+  for (const sentence of sentences) dom.announcer.append(document.createTextNode(`${sentence} `));
+}
+
+function setState(state: AvatarState): void {
+  if (state === "listening") announce(announcer.flush(lastSpoken));
+  document.body.dataset.state = state;
+  dom.status.textContent = STATE_LABELS[state];
+  stage?.avatar.setState(state);
+  dom.stop.hidden = !conversation.isBusy();
+}
+
+async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): AsyncGenerator<Event> {
+  try {
+    yield* source;
+  } catch (error) {
+    if (isKeyRefusal(error) && !mayPromptForKey(AUTH_MODE)) {
+      window.setTimeout(() => showNotice(NATIVE_REFUSED_NOTICE), 0);
+    } else if (isKeyRefusal(error)) {
+      forgetKey(sessionStorage);
+      if (config) config = { ...config, apiKey: "" };
+      window.setTimeout(() => {
+        if (promptForKey()) showNotice(KEY_SAVED_NOTICE);
+      }, 0);
+    }
+    throw error;
+  }
+}
+
+const conversation = new Conversation({
+  audio,
+  stream: (messages, signal) => {
+    if (!config) throw new ConfigError("ArtyBox has no config yet");
+    return recoverFromRefusedKey(streamChat(config, messages, signal));
+  },
+  events: {
+    onState: setState,
+    onCaption: (spoken) => {
+      lastSpoken = spoken;
+      showCaption(dom.captions, spoken);
+      announce(announcer.push(spoken));
+      dom.stop.hidden = !conversation.isBusy();
+    },
+    onTool: (name) => {
+      document.body.dataset.tool = name;
+      dom.status.textContent = `Checking: ${name}`;
+      stage?.avatar.triggerGesture("check");
+    },
+    onTurnStart: () => {
+      announcer.reset();
+      lastSpoken = "";
+      dom.announcer.textContent = "";
+      showNotice("");
+      delete document.body.dataset.tool;
+      dom.stop.hidden = false;
+      stage?.avatar.triggerGesture("tilt");
+    },
+    onError: (message) => showNotice(message),
+  },
+});
+
+function frame(now: number): void {
+  const elapsedMs = now - lastFrame;
+  const deltaSeconds = Math.min(MAX_FRAME_SECONDS, elapsedMs / 1000);
+  lastFrame = now;
+  const result = conversation.tick(elapsedMs);
+  if (stage && presence.inRoom && !portraitOnly.value) {
+    stage.avatar.setMouth(result.mouth);
+    stage.avatar.update(deltaSeconds);
+    stage.room.setAmbience(result.level);
+    stage.room.setWaving(stage.avatar.isWaving());
+    stage.room.render(deltaSeconds);
+  }
+  frameHandle = requestAnimationFrame(frame);
+}
+
+function startLoops(): void {
+  stopLoops();
+  lastFrame = performance.now();
+  if (portraitOnly.value) {
+    liteTimer = window.setInterval(() => {
+      const now = performance.now();
+      conversation.tick(now - lastFrame);
+      lastFrame = now;
+    }, LITE_TICK_MS);
+    return;
+  }
+  frameHandle = requestAnimationFrame(frame);
+}
+
+function stopLoops(): void {
+  cancelAnimationFrame(frameHandle);
+  window.clearInterval(liteTimer);
+}
+
+async function loadClips(avatar: Avatar): Promise<void> {
+  if (HOSTED) return;
+  let manifest: Record<string, string>;
+  try {
+    const response = await fetch(CLIP_MANIFEST_URL);
+    if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) return;
+    manifest = (await response.json()) as Record<string, string>;
+  } catch {
+    return;
+  }
+  for (const name of CLIP_NAMES) {
+    const file = manifest[name];
+    if (!file) continue;
+    try {
+      await avatar.loadClip(name, `${CLIP_DIRECTORY}/${file}`);
+    } catch (error) {
+      showNotice(`Could not load clip ${name}: ${(error as Error).message}`);
+    }
+  }
+  if (avatar.hasClip("idle")) avatar.playClip("idle", true);
+}
+
+function ensureStage(): Stage | null {
+  if (stage) return stage;
+  try {
+    const requested = backgroundChoice.value;
+    const room = new Room(dom.canvas, reducedMotion.value, requested);
+    if (room.appliedBackground.id !== requested) commitBackground(room.appliedBackground, requested);
+    const avatar = new Avatar({ reducedMotion: reducedMotion.value });
+    room.scene.add(avatar.root);
+    stage = { room, avatar };
+    return stage;
+  } catch (error) {
+    showNotice(`3D view unavailable (${(error as Error).message}). Switched to portrait mode.`);
+    setPortraitMode(true);
+    return null;
+  }
+}
+
+function frameModel(active: Stage): void {
+  active.room.frame(active.avatar.headHeight(), active.avatar.bodyHeight(), active.avatar.verticalExtent());
+}
+
+function showCharacterChoices(list: CharacterList): void {
+  const choices = characterChoices(list, OWN_AVATARS.maxBytes);
+  dom.character.replaceChildren(
+    ...choices.map((choice) => {
+      const option = new Option(choice.label, choice.value);
+      option.disabled = choice.disabled;
+      return option;
+    }),
+  );
+  dom.characterChoice.hidden = choices.length < 2;
+}
+
+interface OwnerCharacter {
+  id: string;
+  path: string;
+  rules: VisibilityRules | null;
+}
+
+interface ResolvedSource {
+  source: string | File;
+  rules: VisibilityRules | null;
+  character: string | null;
+}
+
+async function ownerCharacter(active: RoomConfig, pick: string | null): Promise<OwnerCharacter | null | false> {
+  const listed = await fetchCharacterList(active, (url, init) => fetch(url, init));
+  if (listed.kind === "refused") {
+    showNotice(HOSTED_REFUSED_NOTICE);
+    return false;
+  }
+  if (listed.kind === "failed") showNotice(`Could not list Arty's characters: Arty answered HTTP ${listed.status}. Showing the default character.`);
+  if (listed.kind !== "list" || listed.list.characters.length + listed.list.skipped.length === 0) return null;
+  showCharacterChoices(listed.list);
+  const chosen = chosenCharacter(listed.list, OWN_AVATARS.maxBytes, pick ?? localStorage.getItem(CHARACTER_CHOICE_KEY));
+  if (!chosen) {
+    if (listed.list.characters.length > 0) showNotice(`Every character on this Arty is too big for this device (${OWN_AVATARS.maxBytes / BYTES_PER_MB} MB). Showing the default character.`);
+    return null;
+  }
+  dom.character.value = chosen.id;
+  const outfit = folderOutfitRules(listed.list, chosen);
+  if (outfit.problem) showNotice(outfit.problem);
+  return { id: chosen.id, path: characterPath(chosen.id), rules: outfit.rules };
+}
+
+function hostedVrmNotice(hosted: Exclude<HostedVrm, { kind: "file" }>): string {
+  if (hosted.kind === "missing") return MISSING_VRM_NOTICE;
+  if (hosted.kind === "refused") return HOSTED_REFUSED_NOTICE;
+  if (hosted.kind === "tooBig") {
+    return `That character is ${Math.ceil(hosted.size / BYTES_PER_MB)} MB, more than this device loads (${OWN_AVATARS.maxBytes / BYTES_PER_MB} MB). Portrait mode is still available.`;
+  }
+  return `Could not load the character: Arty answered HTTP ${hosted.status}. Portrait mode is still available.`;
+}
+
+async function resolveModelSource(source: string | File, rules: VisibilityRules | null, isCurrent: () => boolean, pick: string | null): Promise<ResolvedSource | null> {
+  if (!HOSTED || typeof source !== "string" || !config) return { source, rules, character: null };
+  const owner = await ownerCharacter(config, pick);
+  if (owner === false || !isCurrent()) return null;
+  const hosted = await fetchHostedVrm(config, (url, init) => fetch(url, init), { path: owner?.path ?? source, maxBytes: OWN_AVATARS.maxBytes });
+  if (hosted.kind === "file") return { source: hosted.file, rules: owner?.rules ?? null, character: owner?.id ?? null };
+  showNotice(hostedVrmNotice(hosted));
+  return null;
+}
+
+const characterStage = new CharacterStage({
+  showPick: (id) => {
+    dom.character.value = id;
+  },
+  savePick: (id) => localStorage.setItem(CHARACTER_CHOICE_KEY, id),
+});
+
+async function loadModel(requested: string | File, rules: VisibilityRules | null = null, limits: Readonly<ModelLimits> = STANDARD_MODEL_LIMITS, pick: string | null = null): Promise<boolean> {
+  const active = ensureStage();
+  if (!active) return false;
+  const ticket = active.avatar.reserveLoad();
+  characterStage.started(ticket);
+  const isCurrent = () => active.avatar.isCurrentLoad(ticket);
+  let resolved: ResolvedSource | null;
+  try {
+    resolved = await resolveModelSource(requested, rules, isCurrent, pick);
+  } catch (error) {
+    showNotice(`Could not load the character: ${(error as Error).message}. Portrait mode is still available.`);
+    characterStage.failed(ticket);
+    return false;
+  }
+  if (resolved === null || !isCurrent()) {
+    characterStage.failed(ticket);
+    return false;
+  }
+  const { source } = resolved;
+  let adopted: boolean;
+  try {
+    adopted = typeof source === "string" ? await active.avatar.loadFromUrl(source, fallbackVrmUrls(source), ticket) : await active.avatar.loadFromFile(source, resolved.rules, limits, ticket);
+  } catch (error) {
+    showNotice(`Could not load the character: ${(error as Error).message}. Portrait mode is still available.`);
+    characterStage.failed(ticket);
+    return false;
+  }
+  if (!adopted) return false;
+  characterStage.adopted(ticket, resolved.character === null ? { kind: "other" } : { kind: "folder", id: resolved.character });
+  frameModel(active);
+  await loadClips(active.avatar);
+  if (!greeted) {
+    greeted = true;
+    showCaption(dom.captions, GREETING);
+    active.avatar.triggerGesture("wave");
+  }
+  return true;
+}
+
+function setPortraitMode(on: boolean): void {
+  portraitOnly.value = on;
+  localStorage.setItem(PORTRAIT_KEY, on ? "1" : "0");
+  dom.portraitMode.checked = on;
+  dom.portrait.hidden = !on;
+  dom.canvas.hidden = on;
+  document.body.dataset.mode = on ? "portrait" : "scene";
+  if (!on) {
+    const active = ensureStage();
+    if (active && !active.avatar.hasModel && config) void loadModel(config.vrmUrl, null, OWN_AVATARS.model);
+    if (active) active.room.resize();
+  }
+  startLoops();
+}
+
+function setReducedMotion(on: boolean): void {
+  localStorage.setItem(REDUCED_MOTION_KEY, on ? "1" : "0");
+  applyReducedMotion(on);
+}
+
+function commitBackground(applied: AppliedBackground, requested: BackgroundId): void {
+  backgroundChoice.value = applied.id;
+  localStorage.setItem(BACKGROUND_KEY, applied.id);
+  dom.background.value = applied.id;
+  if (applied.failure) showNotice(failureNotice(requested, applied.id, applied.defaultAlsoFailed));
+}
+
+function setBackground(id: BackgroundId): void {
+  const applied = stage ? stage.room.setBackground(id) : { id, clearColor: 0, failure: null, defaultAlsoFailed: false };
+  commitBackground(applied, id);
+}
+
+function fillBackgroundChoices(): void {
+  for (const entry of BACKGROUNDS) dom.background.add(new Option(entry.label, entry.id));
+  dom.background.value = backgroundChoice.value;
+}
+
+function applyReducedMotion(on: boolean): void {
+  reducedMotion.value = on;
+  dom.reduced.checked = on;
+  if (stage) {
+    stage.avatar.reducedMotion = on;
+    stage.room.reducedMotion = on;
+  }
+}
+
+const submit = presence.whenPresent((text: string): void => {
+  if (!config) {
+    showNotice("ArtyBox has no usable config. See the README.");
+    return;
+  }
+  dom.message.value = "";
+  void conversation.send(text);
+});
+
+function stopReply(reason: "stop" | "exit" | "barge-in"): void {
+  const record = conversation.stop(reason);
+  dom.stop.hidden = true;
+  if (record && record.failures.length > 0) showNotice(`Stopped, but part of it did not stop cleanly: ${record.failures.join("; ")}`);
+}
+
+function setupPushToTalk(): void {
+  const Recognition = recognitionConstructor();
+  if (!Recognition) return;
+  dom.ptt.hidden = false;
+  const talk = new PushToTalk(Recognition, {
+    onTranscript: (text) => {
+      dom.message.value = text;
+    },
+    onEnd: (finalText) => {
+      dom.ptt.dataset.active = "false";
+      if (finalText) submit(finalText);
+    },
+    onError: showNotice,
+  });
+  const hold = new HoldTracker();
+  const begin = presence.whenPresent((source: string | number): void => {
+    if (hold.press(source) !== "start") return;
+    if (conversation.isBusy()) stopReply("barge-in");
+    dom.ptt.dataset.active = "true";
+    talk.start();
+  });
+  const end = (source: string | number): void => {
+    if (hold.release(source) === "end") talk.stop();
+  };
+  const abandon = (): void => {
+    if (abandonHold(hold, talk)) dom.ptt.dataset.active = "false";
+  };
+  dom.ptt.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    dom.ptt.setPointerCapture(event.pointerId);
+    begin(event.pointerId);
+  });
+  dom.ptt.addEventListener("pointerup", (event) => end(event.pointerId));
+  dom.ptt.addEventListener("pointercancel", abandon);
+  dom.ptt.addEventListener("lostpointercapture", abandon);
+  dom.ptt.addEventListener("contextmenu", (event) => event.preventDefault());
+  dom.ptt.addEventListener("keydown", (event) => {
+    if ((event.key === " " || event.key === "Enter") && !event.repeat) begin(KEYBOARD_HOLD);
+  });
+  dom.ptt.addEventListener("keyup", (event) => {
+    if (event.key === " " || event.key === "Enter") end(KEYBOARD_HOLD);
+  });
+  const cancelAll = (): void => {
+    hold.cancel();
+    talk.cancel();
+  };
+  window.addEventListener("pagehide", cancelAll);
+  dom.exit.addEventListener("click", cancelAll);
+}
+
+function leaveRoom(): void {
+  stopReply("exit");
+  presence.leave();
+  audio.stop();
+  stopLoops();
+  dom.exited.hidden = false;
+  dom.reenter.focus();
+}
+
+function enterRoom(): void {
+  presence.enter();
+  dom.exited.hidden = true;
+  showCaption(dom.captions, "");
+  lastSpoken = "";
+  setState("listening");
+  startLoops();
+  dom.message.focus();
+}
+
+function changeOrbit(change: (state: OrbitState) => OrbitState): void {
+  const active = ensureStage();
+  if (!active) return;
+  active.room.setOrbit(change(active.room.orbitState()));
+  dom.camera.setAttribute("aria-pressed", String(active.room.mode() === "full"));
+}
+
+const KEYBOARD_HOLD = "keyboard";
+
+const KEY_ORBIT_CHANGES: Record<string, (state: OrbitState) => OrbitState> = {
+  ArrowLeft: (state) => rotateByStep(state, -1),
+  ArrowRight: (state) => rotateByStep(state, 1),
+  ArrowUp: (state) => zoomByStep(state, -1),
+  ArrowDown: (state) => zoomByStep(state, 1),
+  "+": (state) => zoomByStep(state, -1),
+  "-": (state) => zoomByStep(state, 1),
+};
+
+function wireCameraGestures(): void {
+  const gestures = new GestureTracker(
+    () => stage?.room.orbitState() ?? initialOrbit(),
+    () => window.innerHeight,
+  );
+  const apply = (next: OrbitState | null): void => {
+    if (next) changeOrbit(() => next);
+  };
+  dom.canvas.addEventListener("pointerdown", (event) => {
+    dom.canvas.setPointerCapture(event.pointerId);
+    gestures.down(event.pointerId, event.clientX, event.clientY);
+  });
+  dom.canvas.addEventListener("pointermove", (event) => apply(gestures.move(event.pointerId, event.clientX, event.clientY)));
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
+    dom.canvas.addEventListener(type, (event) => gestures.up(event.pointerId));
+  }
+  dom.canvas.addEventListener(
+    "wheel",
+    (event) => {
+      event.preventDefault();
+      apply(gestures.wheel(event.deltaY, event.deltaMode));
+    },
+    { passive: false },
+  );
+  dom.zoomIn.addEventListener("click", () => changeOrbit((state) => zoomByStep(state, -1)));
+  dom.zoomOut.addEventListener("click", () => changeOrbit((state) => zoomByStep(state, 1)));
+  dom.turnLeft.addEventListener("click", () => changeOrbit((state) => rotateByStep(state, -1)));
+  dom.turnRight.addEventListener("click", () => changeOrbit((state) => rotateByStep(state, 1)));
+  dom.viewReset.addEventListener("click", () => changeOrbit(() => initialOrbit()));
+  element("camera-controls").addEventListener("keydown", (event) => {
+    const change = KEY_ORBIT_CHANGES[event.key];
+    if (!change) return;
+    event.preventDefault();
+    changeOrbit(change);
+  });
+}
+
+function wireControls(): void {
+  wireCameraGestures();
+  dom.composer.addEventListener("submit", (event) => {
+    event.preventDefault();
+    submit(dom.message.value);
+  });
+  dom.stop.addEventListener("click", presence.whenPresent(() => stopReply("stop")));
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && presence.inRoom && conversation.isBusy()) stopReply("stop");
+  });
+  dom.exit.addEventListener("click", leaveRoom);
+  dom.reenter.addEventListener("click", enterRoom);
+  dom.mute.addEventListener("click", () => {
+    const muted = !audio.isMuted();
+    audio.setMuted(muted);
+    dom.mute.setAttribute("aria-pressed", String(muted));
+  });
+  dom.camera.addEventListener("click", () => {
+    const active = ensureStage();
+    if (!active) return;
+    const full = active.room.mode() === "close";
+    active.room.setCameraMode(full ? "full" : "close");
+    dom.camera.setAttribute("aria-pressed", String(full));
+  });
+  dom.toolsToggle.addEventListener("click", () => {
+    const open = dom.header.dataset.menu !== "open";
+    dom.header.dataset.menu = open ? "open" : "closed";
+    dom.toolsToggle.setAttribute("aria-expanded", String(open));
+  });
+  dom.reduced.addEventListener("change", () => setReducedMotion(dom.reduced.checked));
+  dom.portraitMode.addEventListener("change", () => setPortraitMode(dom.portraitMode.checked));
+  dom.background.addEventListener("change", () => setBackground(parseBackground(dom.background.value)));
+  dom.file.addEventListener("change", () => {
+    const chosen = dom.file.files?.[0];
+    dom.file.value = "";
+    if (!chosen) return;
+    const problem = vrmFileProblem(chosen, OWN_AVATARS.maxBytes);
+    if (problem) {
+      showNotice(problem);
+      return;
+    }
+    if (portraitOnly.value) setPortraitMode(false);
+    void loadModel(chosen, null, OWN_AVATARS.model);
+  });
+  dom.character.addEventListener("change", () => {
+    if (portraitOnly.value) setPortraitMode(false);
+    if (config) void loadModel(config.vrmUrl, null, OWN_AVATARS.model, dom.character.value);
+  });
+  dom.loadVrm.addEventListener("click", () => dom.file.click());
+  const addons = new AddonBrowser(
+    {
+      toggle: dom.addonsToggle,
+      close: dom.addonsClose,
+      panel: dom.addonsPanel,
+      choose: dom.addonsChoose,
+      reopen: dom.addonsReopen,
+      forget: dom.addonsForget,
+      saveSetup: dom.setupSave,
+      loadSetup: dom.setupLoad,
+      setupFile: dom.setupFile,
+      setupNote: dom.setupNote,
+      status: dom.addonsStatus,
+      list: dom.addonsList,
+    },
+    {
+      loadAvatar: (file, rules) => {
+        if (portraitOnly.value) setPortraitMode(false);
+        return loadModel(file, rules);
+      },
+      avatar: () => stage?.avatar ?? null,
+      background: () => backgroundChoice.value,
+      setBackground,
+      orbit: () => stage?.room.orbitState() ?? initialOrbit(),
+      setOrbit: (orbit) => changeOrbit(() => orbit),
+    },
+    window,
+    { nativeApp: AUTH_MODE === "native" },
+  );
+  dom.toolsToggle.addEventListener("click", () => {
+    if (dom.header.dataset.menu !== "open") addons.close();
+  });
+  dom.connection.addEventListener("click", () => void changeConnection());
+  window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", (event) => {
+    if (localStorage.getItem(REDUCED_MOTION_KEY) === null) applyReducedMotion(event.matches);
+  });
+  window.addEventListener("resize", () => stage?.room.resize());
+  window.addEventListener("pagehide", () => conversation.stop("exit"));
+}
+
+type ConnectionEdit = "saved" | "forgotten" | "cancelled";
+
+function promptForKey(): boolean {
+  const entered = window.prompt(API_KEY_PROMPT);
+  if (entered === null) return false;
+  const apiKey = entered.trim();
+  saveKey(sessionStorage, apiKey);
+  if (config) config = { ...config, apiKey };
+  return true;
+}
+
+function editConnection(): ConnectionEdit {
+  const current = localStorage.getItem(STORED_BASE_URL_KEY) ?? config?.baseUrl ?? "";
+  const entered = window.prompt(current ? BASE_URL_PROMPT_EDIT : BASE_URL_PROMPT, current);
+  if (entered === null) return "cancelled";
+  const baseUrl = entered.trim();
+  if (!baseUrl) {
+    forgetConnection(localStorage, sessionStorage);
+    return "forgotten";
+  }
+  const typedKey = window.prompt(API_KEY_PROMPT);
+  const apiKey = typedKey === null ? keyToKeepWhenAddressChanges(current, baseUrl, sessionStorage.getItem(STORED_API_KEY_KEY)) : typedKey.trim();
+  saveConnection(localStorage, sessionStorage, { baseUrl, apiKey });
+  return "saved";
+}
+
+async function readConfig(): Promise<RoomConfig> {
+  if (AUTH_MODE === "native") {
+    return nativeConfig(window.location.origin, nativeBridge(window as unknown as Record<string, unknown>), import.meta.env.VITE_ARTY_MODEL);
+  }
+  if (HOSTED) return hostedConfig(window.location.origin, sessionStorage, import.meta.env.VITE_ARTY_MODEL);
+  return loadConfig(publicEnv, (url) => fetch(url), readStoredConnection(localStorage, sessionStorage));
+}
+
+function canFixByAsking(error: unknown): boolean {
+  if (error instanceof MissingBaseUrlError) return true;
+  return error instanceof ConfigError && localStorage.getItem(STORED_BASE_URL_KEY) !== null;
+}
+
+async function readConfigOrAsk(): Promise<RoomConfig> {
+  try {
+    return await readConfig();
+  } catch (error) {
+    if (!canFixByAsking(error) || editConnection() !== "saved") throw error;
+    return readConfig();
+  }
+}
+
+async function connect(): Promise<void> {
+  showNotice("");
+  try {
+    config = await readConfigOrAsk();
+    const keyMissing = needsKeyPrompt(config, localStorage, sessionStorage) || (HOSTED && config.apiKey === "");
+    if (keyMissing && mayPromptForKey(AUTH_MODE)) promptForKey();
+    const warning = insecureKeyWarning(config);
+    if (warning) showNotice(warning);
+  } catch (error) {
+    showNotice(error instanceof ConfigError ? error.message : `Config failed: ${(error as Error).message}`);
+  }
+}
+
+async function changeConnection(): Promise<void> {
+  const outcome = editConnection();
+  if (outcome === "cancelled") return;
+  if (outcome === "forgotten") {
+    config = null;
+    showNotice(FORGOTTEN_NOTICE);
+    return;
+  }
+  await connect();
+}
+
+async function boot(): Promise<void> {
+  if (HOSTED) {
+    seedSession(window.location, localStorage, sessionStorage, (cleanUrl) => window.history.replaceState(null, "", cleanUrl));
+    dom.connection.hidden = true;
+  }
+  fillBackgroundChoices();
+  wireControls();
+  setupPushToTalk();
+  dom.reduced.checked = reducedMotion.value;
+  showCaption(dom.captions, GREETING);
+  announce([GREETING]);
+  await connect();
+  setPortraitMode(portraitOnly.value);
+  if (!portraitOnly.value && config) await loadModel(config.vrmUrl, null, OWN_AVATARS.model);
+  document.body.dataset.ready = "true";
+}
+
+void boot();

@@ -1,0 +1,78 @@
+import type { RoomConfig } from "./config";
+import { StreamParser, type StreamEvent } from "./stream";
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export const CHAT_PATH = "/v1/chat/completions";
+
+export class BrainError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "BrainError";
+    this.status = status;
+  }
+}
+
+export const HELD_BODY_HEADER = "X-ArtyBox-Body";
+
+export function chatRequest(config: RoomConfig, messages: ChatMessage[], signal: AbortSignal): [string, RequestInit] {
+  const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "text/event-stream", ...config.accessHeaders };
+  if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
+  const body = JSON.stringify({ model: config.model, messages, stream: true });
+  const heldId = config.holdBody?.(body);
+  if (heldId) headers[HELD_BODY_HEADER] = heldId;
+  return [config.baseUrl + CHAT_PATH, { method: "POST", headers, body, signal, cache: "no-store", redirect: "error" }];
+}
+
+export function describeFailure(status: number): string {
+  if (status === 401 || status === 403) return "Arty refused the key. Use the Connection button to enter it again.";
+  if (status === 503) return "Arty is busy with other chats. Try again in a moment.";
+  if (status >= 502) return "Arty's server is not answering.";
+  return `Arty answered HTTP ${status}.`;
+}
+
+async function discardBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {
+    return;
+  }
+}
+
+export async function* streamChat(
+  config: RoomConfig,
+  messages: ChatMessage[],
+  signal: AbortSignal,
+  fetchImpl: typeof fetch = (...args) => fetch(...args),
+): AsyncGenerator<StreamEvent> {
+  const [url, init] = chatRequest(config, messages, signal);
+  const response = await fetchImpl(url, init);
+  if (!response.ok) {
+    await discardBody(response);
+    throw new BrainError(response.status, describeFailure(response.status));
+  }
+  if (!response.body) throw new BrainError(0, "Arty sent no stream body.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const parser = new StreamParser();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      yield* parser.push(decoder.decode(value, { stream: true }));
+      if (parser.isEnded) {
+        await reader.cancel();
+        return;
+      }
+    }
+    yield* parser.push(decoder.decode());
+    yield* parser.finish();
+  } finally {
+    reader.releaseLock();
+  }
+}

@@ -1,0 +1,23 @@
+ArtyBox
+Copyright 2026 Drew (https://github.com/drew-codes-things)
+
+This product was created by Drew. You are free to use, change and share
+it under the Apache License 2.0 in the LICENSE file. If you share it, or
+anything built from it, keep this NOTICE file and the LICENSE with it
+and say what you changed. The name "ArtyBox" is not covered by the
+licence.
+
+Bundled default characters, in public/avatars/:
+
+- default.vrm is VRM1_Constraint_Twist_Sample, copyright 2022 pixiv Inc.,
+  shared under the VRM Public License 1.0. Its licence settings, stored in
+  the file, let everyone use, redistribute and change it, commercially
+  too, with no credit required. They do not allow antisocial or hate
+  use. It is credited here anyway. It is distributed unchanged.
+- placeholder.vrm is made by scripts/make-placeholder-vrm.mjs and is
+  shared under the VRM Public License 1.0, as its licence settings say.
+  They let everyone use, redistribute and change it, commercially too,
+  with no credit required. They set no usage permissions, which the
+  licence reads as no, so they do not allow antisocial or hate use,
+  excessively violent use, excessively sexual use, or political or
+  religious use.

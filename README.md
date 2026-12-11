@@ -1,0 +1,145 @@
+<div align="center">
+
+# ArtyBox
+
+**A web client for talking with Arty through an animated VRM character: captions, hold-to-talk, six procedural 3D backgrounds and a static portrait mode, with two freely licensed default characters bundled and no key in the build.**
+
+[![TypeScript](https://img.shields.io/badge/typescript-7-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
+[![three.js](https://img.shields.io/badge/three.js-0.187-black?style=flat-square&logo=threedotjs&logoColor=white)](https://threejs.org/)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](LICENSE)
+
+</div>
+
+![ArtyBox showing the starry night scene with a character, a caption and the message box](docs/screenshot.png)
+
+<sub>Screenshot character: the bundled default, VRM1_Constraint_Twist_Sample by pixiv Inc., VRM Public License 1.0 (see NOTICE).</sub>
+
+---
+
+## Contents
+
+- [What it does](#what-it-does)
+- [Setup](#setup)
+- [Run](#run)
+- [Fake brain](#fake-brain)
+- [Tests](#tests)
+- [Layout](#layout)
+- [License](#license)
+
+---
+
+ArtyBox is a client only: Arty's existing brain API owns identity, model choice, tools and conversation history. Arty is an AI, and the page says so in the header badge and in the first caption.
+
+---
+
+## What it does
+
+- Full-window scene: one VRM character, close-up camera with a switch to full length, and a Background picker with six procedural 3D scenes: Starry night (the default), Cosy room, Neon rooftop, Forest at dusk, Beach sunset and Goth chapel. The picker is a native select, so the arrow keys change it; the choice is saved in `localStorage` as `artybox.background` and applies live with no reload. Every scene is built from code (no downloaded models or textures), shares the same neutral key and fill light on the character so her skin looks the same everywhere, and respects the reduced motion option by standing still.
+- Captions under the character, revealed as the reply is "spoken".
+- Text box and a hold-to-talk button (browser Web Speech API; inside the Arty Android app, when its WebView offers none or refuses to start it, the app's own speech recogniser through its `ArtyBoxVoice` bridge; the button is hidden where neither is there).
+- Mute, Stop (also Escape) and Exit. Exit makes the whole page inert, so nothing behind the "You left ArtyBox" screen can be focused, sent or used to open the microphone.
+- Captions are capped in height and scroll to the newest text. Screen readers hear one sentence at a time from a separate live region, not every revealed character.
+- Character states: listening (breathing, glances, blinking), thinking (small head tilt, "checking" gesture when the stream reports a tool call), speaking (text-timed visemes today; the mouth follows the audio analyser once something feeds `AudioQueue`, which needs a voice source that does not exist yet).
+- Procedural idle and gestures (tilt, check, wave, bounce) with no clip files needed. VRMA clips override them when present.
+- Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
+- One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
+
+---
+
+## Setup
+
+Requires Node 22 or newer.
+
+```
+npm install
+```
+
+### Config
+
+The brain URL and key are never hard-coded, and the key is read at run time only. Per field, the first of these that has a value wins:
+
+1. `config.local.json` in the project root (gitignored), served by the dev server only and never copied to a build. Copy `config.example.json`.
+2. What you typed when the page asked (the address is remembered in local storage, the key only for the browser session). A saved address with no key for this session asks for the key again; a refused key (401 or 403) is forgotten and asked for again. The Connection button changes the address and key, or forgets both when you leave the address empty.
+3. `VITE_ARTY_BASE_URL`, `VITE_ARTY_MODEL`, `VITE_ARTY_VRM_URL` from a gitignored `.env.local`. See `.env.example`. There is deliberately no env variable for the key: Vite would copy it into the bundle.
+
+Fields: `baseUrl` (required, http or https), `apiKey` (sent as `Authorization: Bearer`), `model` (default `arty`), `vrmUrl` (empty means the bundled default character, `/avatars/default.vrm` under the page's base).
+
+A key sent over plain http to a host that is not loopback triggers a notice. The brain must allow the client's origin (CORS), or be reached through a same-origin proxy.
+
+### Build
+
+`npm run build` never ships the key or your own characters, only the two bundled defaults. Local files live outside `public/` (`config.local.json` and `local-assets/` in the project root) and are served by a dev-only middleware, so the build never copies them. The dist guard (`build/dist-guard.ts`) is a safety net: it refuses an `outDir` outside the project (links are followed) or overlapping `public/`, `src/`, `local-assets/` and other project folders, and after the bundle is written it fails the build and names the files, if a `.vrm` or `.vrma` file other than the two bundled defaults at their pinned paths with their pinned sha256 (`build/bundled-avatars.ts`), `config.local.json`, the configured key (16 characters or longer) or a value shaped like a bearer token is in the output. It removes an offending file only if that same build wrote it (a bundle file or a copy from `public/`). Any other file it finds, such as one you placed by hand in a kept output folder, is named in the error and left alone, and anything inside a `.git` folder is ignored. A built copy asks for the brain address and key on first load, shows the bundled default character, and other characters come from Load VRM.
+
+### Request shape
+
+The client reuses the brain's OpenAI-style streaming chat route: `POST {baseUrl}/v1/chat/completions` with `{ model, messages, stream: true }` and a Bearer key. It reads `data:` chunks (`delta.content` for text, `delta.tool_calls[].function.name` as a tool event, a `finish_reason` chunk with the `arty.steps` report as end of turn), treats `: working` comments as keepalives and stops at `[DONE]`.
+
+### Characters
+
+Two default characters are bundled in `public/avatars/` and listed in NOTICE: `default.vrm` loads at start, and `placeholder.vrm` (a simple generated figure) loads instead if the default cannot. Both are pinned by sha256 in `build/bundled-avatars.ts`, pass the model guard and are checked by the tests.
+
+To use your own character, set `vrmUrl` to it. Keep your own files in `local-assets/models/` (gitignored, never commit them) and set `vrmUrl` to `/local-assets/models/<name>.vrm` in dev. Load VRM picks any .vrm file from disk (up to 64 MB, or 256 MB in the Arty desktop app's ArtyBox window).
+
+When ArtyBox is served by Arty, the brain decides the character: the owner's folder (`ARTYBOX_VRM_DIR`), else the owner's file (`ARTYBOX_VRM_FILE`), else the bundled default. When the owner's folder offers more than one character, a Character picker appears next to Background; the choice is remembered on the device as `artybox.character`. A character over this device's limit is listed as too big for this device, and one the server skipped as too big says so. Every file still goes through the model guard. A folder character that holds several outfits in one file is shown in the `defaultOutfit` of the folder's `artybox-addons.json` (checked with the same rules as an add-on manifest, see [docs/addons.md](docs/addons.md)), so the outfits never show stacked.
+
+### Animation clips
+
+Drop VRMA files into `local-assets/clips/` (gitignored, dev only: a built copy uses the procedural gestures) and add `local-assets/clips/manifest.json`:
+
+```
+{ "idle": "idle.vrma", "wave": "wave.vrma", "tilt": "tilt.vrma", "bounce": "bounce.vrma" }
+```
+
+Any subset works. `idle` loops; the others play once when that gesture fires.
+
+---
+
+## Run
+
+```
+npm run dev:fake
+```
+
+starts the fake brain and the Vite dev server together (open http://127.0.0.1:5173 and set the config baseUrl to http://127.0.0.1:8787, or rely on the `VITE_ARTY_BASE_URL` that `dev:fake` sets). Stop it with Ctrl+C.
+
+To point at a real brain instead, set the config and run `npm run dev`.
+
+---
+
+## Fake brain
+
+`scripts/fake-brain.mjs` is a tiny Node server that streams a canned reply word by word in the same SSE format. It answers CORS only for http://127.0.0.1 and http://localhost origins and rejects bodies over 1 MB. A message containing "check", "weather" or "look up" first emits a tool call so the checking gesture can be seen. Options by environment: `PORT` (8787), `FAKE_BRAIN_KEY` (require this Bearer key), `FAKE_BRAIN_DELAY_MS` (60). It never contacts a real server.
+
+---
+
+## Tests
+
+```
+npm test        unit tests (vitest)
+npm run build   typecheck and production build
+npm run smoke   headless Chrome (CDP) against the fake brain
+```
+
+The smoke test needs Chrome or Chromium on PATH (or `CHROME_BIN`). Set `SMOKE_SHOTS=/some/dir` to save screenshots. It runs the scene mode, the portrait mode and a 390 by 844 phone layout: AI badge visible, caption cap, Load VRM by keyboard, send, Stop, tool event, Exit mid-reply (stream hung up, room inert, no microphone), and the request history after Exit.
+
+The unit tests run a real `vite build` of this project with a fake key set and assert that `dist/` has no key, model or local config, and build a small temporary project that holds a fake VRM, VRMA and config in the same places to check that none of them is copied or deleted, that a VRM in `public/` fails the build, and that `--outDir ../site` and `--outDir public` are refused without touching anything.
+
+---
+
+## Layout
+
+- `src/stream.ts` SSE parser. `src/brain.ts` request and streaming.
+- `src/conversation.ts` turn state, history, speech clock. `src/interrupt.ts` the interruption function.
+- `src/visemes.ts` text-timed fallback. `src/volume.ts` and `src/audio.ts` audio-driven mouth.
+- `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.
+- `src/main.ts` page wiring. `src/recognition.ts` push-to-talk. `src/presence.ts` Exit gate. `src/announcer.ts` sentence-wise screen reader text. `src/captions.ts`, `src/framing.ts` (close-up camera from the head bone), `src/latest.ts` (newest VRM load wins).
+- `build/dist-guard.ts` the Vite plugin that checks `dist/` and refuses unsafe output folders. `build/dev-local.ts` serves `local-assets/` and `config.local.json` in dev only. `src/connection.ts` key and address prompts logic.
+
+Add-ons (your own characters, animations, items and outfits) are described in [docs/addons.md](docs/addons.md).
+
+---
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).

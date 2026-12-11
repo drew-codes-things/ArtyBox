@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "artybox-addons-manifest-v2",
+  "title": "ArtyBox add-on manifest, format versions 1 and 2",
+  "type": "object",
+  "required": [
+    "format",
+    "version"
+  ],
+  "properties": {
+    "format": {
+      "const": "artybox-addons"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2,
+      "description": "The lowest reader version that can show this folder correctly. Write the lowest version whose features you use: 2 when an avatar has defaultOutfit or when outfit lists rely on glTF node names, otherwise 1. A reader refuses only a version above the one it supports."
+    },
+    "avatars": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/avatar"
+      },
+      "description": "At most 200 entries. A reader reads the first 400 entries, keeps the first 200 valid ones among them and notes the rest as ignored."
+    },
+    "animations": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/animation"
+      },
+      "description": "At most 200 entries. A reader reads the first 400 entries, keeps the first 200 valid ones among them and notes the rest as ignored."
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/item"
+      },
+      "description": "At most 200 entries. A reader reads the first 400 entries, keeps the first 200 valid ones among them and notes the rest as ignored."
+    },
+    "outfits": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "$ref": "#/$defs/outfit"
+      },
+      "description": "At most 200 entries. A reader reads the first 400 entries, keeps the first 200 valid ones among them and notes the rest as ignored."
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^(?![\\s\\S]*[\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff])[\\s\\S]*\\S[\\s\\S]*$",
+      "description": "Length counts Unicode code points. The reader trims the name first, so write it already trimmed. Hidden direction and zero width characters are refused."
+    },
+    "avatarFile": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^(?=.*\\.([vV][rR][mM])$)(?![A-Za-z]:)(?![A-Za-z][A-Za-z0-9+.-]*:)(?!/)(?!.*\\\\)(?!.*(^|/)\\.{1,2}(/|$))(?!.*//)(?!.*/$)[^\\u0000-\\u001f\\u007f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff]+$"
+    },
+    "animationFile": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^(?=.*\\.([vV][rR][mM][aA])$)(?![A-Za-z]:)(?![A-Za-z][A-Za-z0-9+.-]*:)(?!/)(?!.*\\\\)(?!.*(^|/)\\.{1,2}(/|$))(?!.*//)(?!.*/$)[^\\u0000-\\u001f\\u007f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff]+$"
+    },
+    "itemFile": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^(?=.*\\.([gG][lL][bB])$)(?![A-Za-z]:)(?![A-Za-z][A-Za-z0-9+.-]*:)(?!/)(?!.*\\\\)(?!.*(^|/)\\.{1,2}(/|$))(?!.*//)(?!.*/$)[^\\u0000-\\u001f\\u007f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff]+$"
+    },
+    "imageFile": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^(?=.*\\.([pP][nN][gG]|[jJ][pP][eE]?[gG])$)(?![A-Za-z]:)(?![A-Za-z][A-Za-z0-9+.-]*:)(?!/)(?!.*\\\\)(?!.*(^|/)\\.{1,2}(/|$))(?!.*//)(?!.*/$)[^\\u0000-\\u001f\\u007f\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u2064\\u2066-\\u2069\\ufeff]+$"
+    },
+    "meshNames": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "description": "Names of meshes or materials. Version 1 matches the mesh names three.js gives. Version 2 also matches the glTF node name exactly as written in the modelling tool, such as goth.skirt, and applies to every mesh under that node."
+    },
+    "attach": {
+      "type": "object",
+      "properties": {
+        "bone": {
+          "type": "string",
+          "pattern": "^[A-Za-z]{1,32}$"
+        },
+        "position": {
+          "$ref": "#/$defs/offsetVector"
+        },
+        "rotation": {
+          "$ref": "#/$defs/rotationVector"
+        },
+        "scale": {
+          "type": "number",
+          "minimum": 0.01,
+          "maximum": 10
+        }
+      }
+    },
+    "avatar": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "file"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "file": {
+          "$ref": "#/$defs/avatarFile"
+        },
+        "thumbnail": {
+          "$ref": "#/$defs/imageFile"
+        },
+        "defaultOutfit": {
+          "$ref": "#/$defs/id",
+          "description": "Version 2. The id of the outfit worn when this character is chosen. It must be an outfit of this character. A character with a default outfit has no No outfit choice."
+        }
+      }
+    },
+    "animation": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "file"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "file": {
+          "$ref": "#/$defs/animationFile"
+        }
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "file"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "file": {
+          "$ref": "#/$defs/itemFile"
+        },
+        "thumbnail": {
+          "$ref": "#/$defs/imageFile"
+        },
+        "attach": {
+          "$ref": "#/$defs/attach"
+        }
+      }
+    },
+    "outfit": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "avatar"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "avatar": {
+          "$ref": "#/$defs/id"
+        },
+        "showMeshes": {
+          "$ref": "#/$defs/meshNames"
+        },
+        "hideMeshes": {
+          "$ref": "#/$defs/meshNames"
+        },
+        "showMaterials": {
+          "$ref": "#/$defs/meshNames"
+        },
+        "hideMaterials": {
+          "$ref": "#/$defs/meshNames"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    },
+    "offsetVector": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number",
+        "minimum": -5,
+        "maximum": 5
+      }
+    },
+    "rotationVector": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "number",
+        "minimum": -6.283185307179586,
+        "maximum": 6.283185307179586
+      }
+    }
+  }
+}

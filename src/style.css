@@ -1,0 +1,243 @@
+:root {
+  color-scheme: dark;
+  --ink: #e8ecff;
+  --dim: #a3abd1;
+  --panel: rgba(12, 14, 32, 0.72);
+  --panel-solid: rgb(12, 14, 32);
+  --edge: rgba(160, 175, 255, 0.28);
+  --accent: #8fa8ff;
+  --danger: #ff8f9d;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #05060f;
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow: hidden;
+}
+
+#stage { touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+#stage:active { cursor: grabbing; }
+
+#stage, #portrait {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#portrait { object-fit: contain; background: #05060f; }
+
+button, label.check, select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+}
+
+button:focus-visible, input:focus-visible, label:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button.danger { border-color: var(--danger); color: var(--danger); }
+button[aria-pressed="true"] { background: rgba(143, 168, 255, 0.25); }
+label.check { display: inline-flex; gap: 0.4rem; align-items: center; }
+label.check:has(select) { padding: 0; background: none; border: 0; }
+
+.bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.7rem 1rem;
+  background: linear-gradient(rgba(5, 6, 15, 0.8), rgba(5, 6, 15, 0));
+}
+
+.title { display: flex; gap: 0.7rem; align-items: center; flex-wrap: wrap; }
+.badge { font-size: 0.8rem; color: var(--dim); border: 1px solid var(--edge); border-radius: 999px; padding: 0.2rem 0.6rem; }
+.tools-toggle { display: none; }
+.tools { order: 3; display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; font-size: 0.85rem; }
+.tools-more { order: 2; }
+
+.status {
+  order: 4;
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--dim);
+  font-size: 0.85rem;
+}
+
+.notice {
+  margin: 0;
+  padding: 0.5rem 0.9rem;
+  background: var(--panel);
+  border: 1px solid var(--danger);
+  border-radius: 12px;
+  max-width: min(92vw, 44rem);
+  max-height: 6rem;
+  overflow-y: auto;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.bottom {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 1rem calc(1rem + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.captions {
+  flex: 0 0 auto;
+  margin: 0;
+  width: min(92vw, 44rem);
+  max-height: 14rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0.7rem 1rem;
+  text-align: center;
+  font-size: clamp(1.05rem, 4.2vw, 1.3rem);
+  line-height: 1.45;
+  background: var(--panel);
+  border-radius: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.captions:empty { display: none; }
+
+@media (max-height: 560px) {
+  .captions { max-height: 7rem; }
+}
+
+.composer { display: flex; gap: 0.5rem; width: min(92vw, 44rem); }
+.composer button { flex: none; }
+.composer input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  padding: 0.6rem 1rem;
+}
+
+.camera-controls {
+  position: fixed;
+  right: 1rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.camera-controls button { min-width: 2.6rem; min-height: 2.6rem; padding: 0.3rem 0.6rem; }
+
+.addons {
+  position: fixed;
+  top: 4.5rem;
+  right: 1rem;
+  width: min(92vw, 26rem);
+  max-height: calc(100vh - 12rem);
+  overflow-y: auto;
+  padding: 0.8rem 1rem;
+  background: var(--panel-solid);
+  z-index: 5;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  font-size: 0.9rem;
+}
+
+.addons-head {
+  position: sticky;
+  top: -0.8rem;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: -0.8rem -1rem 0.5rem;
+  padding: 0.5rem 1rem;
+  background: var(--panel-solid);
+  border-bottom: 1px solid var(--edge);
+}
+
+.addons-title { font-weight: 600; }
+.addon-group { margin-bottom: 0.4rem; }
+.addon-checks { list-style: none; padding-left: 0; }
+.addons li { margin: 0.25rem 0; }
+.addons h2 { margin: 0.6rem 0 0.3rem; font-size: 0.95rem; }
+.addons ul { margin: 0; padding-left: 0; list-style: none; }
+.addons-note, .addons-status { margin: 0 0 0.5rem; color: var(--dim); }
+.addons-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.addon-skipped { color: var(--danger); }
+
+.ptt {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+
+.ptt[data-active="true"] { background: rgba(143, 168, 255, 0.35); }
+
+.exited {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background: #05060f;
+}
+
+[hidden] { display: none !important; }
+
+@media (max-width: 600px) {
+  .addons { top: 15.5rem; max-height: calc(100vh - 17rem); max-height: calc(100dvh - 17rem); }
+  .badge { font-size: 0.72rem; }
+  .bar { padding: 0.5rem 0.6rem; gap: 0.3rem; }
+  .title { gap: 0.4rem; }
+  .tools { gap: 0.3rem; font-size: 0.8rem; flex-wrap: nowrap; order: 1; }
+  .tools-toggle { display: inline-flex; }
+  .tools-more { display: none; order: 2; flex-basis: 100%; flex-wrap: wrap; }
+  .bar[data-menu="open"] .tools-more { display: flex; }
+  .status { order: 3; font-size: 0.78rem; }
+  .camera-controls { position: static; transform: none; flex-direction: row; align-self: flex-end; gap: 0.3rem; }
+  .camera-controls button { min-width: 2.4rem; min-height: 2.4rem; padding: 0.2rem 0.5rem; }
+  button, label.check, select { padding: 0.3rem 0.7rem; min-height: 40px; }
+  label.check:has(select) { padding: 0; min-height: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
