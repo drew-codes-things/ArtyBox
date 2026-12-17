@@ -122,7 +122,7 @@ npm run build   typecheck and production build
 npm run smoke   headless Chrome (CDP) against the fake brain
 ```
 
-The smoke test needs Chrome or Chromium on PATH (or `CHROME_BIN`). On macOS it looks for `/Applications/Google Chrome.app` first; set `CHROME_BIN` to use another Chromium based browser. Set `SMOKE_SHOTS=/some/dir` to save screenshots. It runs the scene mode, the portrait mode and a 390 by 844 phone layout: AI badge visible, caption cap, Load VRM by keyboard, send, Stop, tool event, Exit mid-reply (stream hung up, room inert, no microphone), and the request history after Exit.
+The smoke test needs Chrome or Chromium on PATH (or `CHROME_BIN`). On macOS it uses `/Applications/Google Chrome.app`; set `CHROME_BIN` to use another Chromium based browser. Set `SMOKE_SHOTS=/some/dir` to save screenshots. It runs the scene mode, the portrait mode and a 390 by 844 phone layout: AI badge visible, caption cap, Load VRM by keyboard, send, Stop, tool event, Exit mid-reply (stream hung up, room inert, no microphone), and the request history after Exit.
 
 The unit tests run a real `vite build` of this project with a fake key set and assert that `dist/` has no key, model or local config, and build a small temporary project that holds a fake VRM, VRMA and config in the same places to check that none of them is copied or deleted, that a VRM in `public/` fails the build, and that `--outDir ../site` and `--outDir public` are refused without touching anything.
 
@@ -130,10 +130,10 @@ The unit tests run a real `vite build` of this project with a fake key set and a
 
 ## macOS
 
-ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefox with WebGL2 turned on (the default). Setup, `npm run dev:fake`, `npm test` and `npm run build` use Node and npm and behave the same as on Linux.
+ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefox with WebGL2 turned on (the default). Setup, `npm run dev:fake`, `npm test` and `npm run build` use Node and npm and should behave the same as on Linux (not run on a Mac).
 
 - `npm run smoke` drives Chrome through its debugging port. On macOS it starts `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`; set `CHROME_BIN` to a different browser binary if yours lives elsewhere.
-- Push to talk needs the browser's speech recognition. If your browser has none, push to talk is not set up and you type instead. This has not been checked in Safari.
+- Push to talk needs the browser's speech recognition and the browser's microphone permission. If your browser has none, push to talk is not set up and you type instead. This has not been checked in Safari.
 - No app is installed and nothing is signed or notarised here, so there is nothing to approve in System Settings. Keep Gatekeeper on.
 - Apple Silicon is untested: nothing in this repository is architecture specific, but it has not been run on an M-series Mac.
 
