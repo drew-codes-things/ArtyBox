@@ -57,7 +57,7 @@ export function createFakeBrain({ apiKey = process.env.FAKE_BRAIN_KEY ?? "", del
     }
     if (request.method === "GET" && request.url === "/v1/models") {
       response.writeHead(200, { ...cors, "Content-Type": "application/json" });
-      response.end(JSON.stringify({ data: [{ id: "arty", name: "Arty" }] }));
+      response.end(JSON.stringify({ auto: { id: "auto", name: "Arty Auto" }, data: [{ id: "arty", name: "Arty" }] }));
       return;
     }
     if (request.method !== "POST" || request.url !== "/v1/chat/completions") {

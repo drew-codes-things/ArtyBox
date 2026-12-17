@@ -3,7 +3,7 @@ import { Avatar, type AvatarState } from "./avatar";
 import { AudioQueue } from "./audio";
 import { streamChat } from "./brain";
 import { fetchModels, ModelSelection } from "./models";
-import { chooseModel, chooseServer, detectServer, fetchModelList, parseServerSetting, readServerChoice, saveServerChoice, STORED_MODEL_KEY } from "./server";
+import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, saveServerChoice, STORED_MODEL_KEY } from "./server";
 import { SentenceAnnouncer } from "./announcer";
 import { showCaption } from "./captions";
 import {
@@ -11,7 +11,6 @@ import {
   MissingBaseUrlError,
   STORED_API_KEY_KEY,
   STORED_BASE_URL_KEY,
-  DEFAULT_MODEL,
   fallbackVrmUrls,
   insecureKeyWarning,
   loadConfig,
@@ -63,13 +62,16 @@ const CLIP_NAMES = ["idle", "wave", "tilt", "bounce"] as const;
 const LITE_TICK_MS = 100;
 const MAX_FRAME_SECONDS = 0.1;
 const GREETING = "Hello, I'm Arty, how can I help you today?";
+const PLAIN_GREETING = "Hello, how can I help you today?";
+const PLAIN_ASSISTANT_NAME = "The assistant";
 const BASE_URL_PROMPT = "Where is Arty's brain? Enter its address, for example https://arty.example";
 const BASE_URL_PROMPT_EDIT = "Brain address. Leave empty to forget the saved address and key.";
 const API_KEY_PROMPT = "API key for that brain (kept for this browser session only). Leave empty if it needs none.";
 const SERVER_PROMPT = "Server type: auto, arty or plain. Auto detects it. Plain turns off the Arty-only extras for any OpenAI-compatible chat server.";
 const MODEL_PROMPT = "Model name for this server (leave empty to choose from its list when it has one).";
 const MODEL_PROMPT_ASK = "This server did not list its models. Type the model name to chat with.";
-const PLAIN_NOTICE = "Plain chat server: Arty's character folder, step reports and checking gestures are off.";
+const PLAIN_NOTICE = "Plain chat server mode: the Arty-only extras are off.";
+const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type one if the server needs it.";
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
 const FORGOTTEN_NOTICE = "Connection forgotten. Use the Connection button to set a new one.";
 const STATE_LABELS: Record<AvatarState, string> = { listening: "Listening", thinking: "Thinking", speaking: "Speaking" };
@@ -228,7 +230,7 @@ const conversation = new Conversation({
       dom.stop.hidden = false;
       stage?.avatar.triggerGesture("tilt");
     },
-    onError: (message) => showNotice(message),
+    onError: (message) => showNotice(config?.plain ? plainWording(message) : message),
   },
 });
 
@@ -412,7 +414,7 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
   await loadClips(active.avatar);
   if (!greeted) {
     greeted = true;
-    showCaption(dom.captions, GREETING);
+    showCaption(dom.captions, greeting());
     active.avatar.triggerGesture("wave");
   }
   return true;
@@ -488,22 +490,28 @@ function showAssistantName(name: string): void {
   dom.message.setAttribute("aria-label", `Message to ${name}`);
 }
 
+function greeting(): string {
+  return config?.plain ? PLAIN_GREETING : GREETING;
+}
+
+function assistantName(active: RoomConfig): string {
+  if (!active.plain) return "Arty";
+  return active.model || PLAIN_ASSISTANT_NAME;
+}
+
 function askForModel(): string {
   const typed = window.prompt(MODEL_PROMPT_ASK)?.trim() ?? "";
   if (typed) localStorage.setItem(STORED_MODEL_KEY, typed);
-  return typed || DEFAULT_MODEL;
+  return typed;
 }
 
 async function adaptToServer(base: RoomConfig): Promise<RoomConfig> {
   if (HOSTED || AUTH_MODE === "native") return base;
   const choice = readServerChoice(localStorage);
-  const fetchLike = (url: string, init: RequestInit) => fetch(url, init);
-  const detected = choice.server === "auto" ? await detectServer(base, fetchLike) : "unknown";
-  if (chooseServer(choice.server, detected) === "arty") return base;
-  const listed = await fetchModelList(base, fetchLike);
-  const ids = listed.kind === "list" ? listed.ids : [];
-  const model = chooseModel({ configured: base.model, stored: choice.model, ids }) ?? askForModel();
-  return { ...base, model, plain: true };
+  const inspected = await inspectServer(base, choice.server, (url, init) => fetch(url, init));
+  const adapted = adaptConfig(base, choice, inspected.kind, inspected.listed);
+  if (adapted.needsName) adapted.config.model = askForModel();
+  return adapted.config;
 }
 
 function selectAiModel(): void {
@@ -815,23 +823,47 @@ async function readConfigOrAsk(): Promise<RoomConfig> {
   }
 }
 
+let connectVersion = 0;
+
+function showConnected(active: RoomConfig): void {
+  dom.aiModel.replaceChildren(new Option(active.model || assistantName(active), active.model));
+  showAssistantName(assistantName(active));
+  const notices = [active.plain ? PLAIN_NOTICE : null, active.plain && !active.model ? NO_MODEL_NOTICE : null, insecureKeyWarning(active)].filter((notice) => notice !== null);
+  if (notices.length > 0) showNotice(notices.join(" "));
+  if (active.plain && dom.captions.textContent === GREETING) showCaption(dom.captions, PLAIN_GREETING);
+  void fillModelChoices();
+}
+
+async function settleServerKind(base: RoomConfig, version: number): Promise<void> {
+  try {
+    const adapted = await adaptToServer(base);
+    if (version !== connectVersion || !config) return;
+    config = { ...adapted, apiKey: config.apiKey };
+    showConnected(config);
+  } catch (error) {
+    if (version === connectVersion) showNotice(`Server check failed: ${(error as Error).message}`);
+  }
+}
+
 async function connect(): Promise<void> {
   showNotice("");
+  const version = ++connectVersion;
   try {
     if (config) resetModelConversation();
     config = null;
     modelListVersion += 1;
     modelSelection = null;
     dom.aiModel.disabled = true;
-    config = await readConfigOrAsk();
-    const keyMissing = needsKeyPrompt(config, localStorage, sessionStorage) || (HOSTED && config.apiKey === "");
+    const base = await readConfigOrAsk();
+    config = base;
+    const keyMissing = needsKeyPrompt(base, localStorage, sessionStorage) || (HOSTED && base.apiKey === "");
     if (keyMissing && mayPromptForKey(AUTH_MODE)) promptForKey();
-    config = await adaptToServer(config);
     dom.aiModel.replaceChildren(new Option(config.model, config.model));
-    showAssistantName(config.plain ? config.model : "Arty");
-    const notices = [config.plain ? PLAIN_NOTICE : null, insecureKeyWarning(config)].filter((notice) => notice !== null);
-    if (notices.length > 0) showNotice(notices.join(" "));
+    showAssistantName("Arty");
+    const warning = insecureKeyWarning(config);
+    if (warning) showNotice(warning);
     void fillModelChoices();
+    void settleServerKind(config, version);
   } catch (error) {
     showNotice(error instanceof ConfigError ? error.message : `Config failed: ${(error as Error).message}`);
   }

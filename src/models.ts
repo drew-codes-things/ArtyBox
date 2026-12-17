@@ -27,10 +27,10 @@ export function parseModels(raw: unknown): BrainModel[] {
 
 export type ModelFetch = (url: string, init: RequestInit) => Promise<Pick<Response, "ok" | "status" | "json"> & { body?: Response["body"] }>;
 
-export function isArtyListing(raw: unknown, models: BrainModel[]): boolean {
-  const auto = raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>).auto : undefined;
-  if (auto !== null && typeof auto === "object") return true;
-  return models.some((model) => model.id.toLowerCase() === "arty" || model.id.toLowerCase().startsWith("arty/"));
+export function isArtyListing(raw: unknown): boolean {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const auto = (raw as Record<string, unknown>).auto;
+  return auto !== null && typeof auto === "object" && !Array.isArray(auto);
 }
 
 export async function fetchModelListing(config: RoomConfig, fetchImpl: ModelFetch = (url, init) => fetch(url, init)): Promise<unknown> {

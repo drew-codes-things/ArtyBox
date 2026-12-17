@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { describeFailure, streamChat } from "../src/brain";
 import { DEFAULT_MODEL, type KeyValueStore, type RoomConfig } from "../src/config";
 import { fetchModels, ModelSelection } from "../src/models";
-import { chooseModel, chooseServer, detectServer, fetchModelList, parseServerSetting, readServerChoice, saveServerChoice, STORED_MODEL_KEY, STORED_SERVER_KEY } from "../src/server";
+import { adaptConfig, chooseModel, chooseServer, detectServer, inspectServer, plainWording, fetchModelList, parseServerSetting, readServerChoice, saveServerChoice, STORED_MODEL_KEY, STORED_SERVER_KEY } from "../src/server";
 import type { StreamEvent } from "../src/stream";
 import { startPlainServer, stopServer, type PlainServer } from "./helpers/plain-server";
 
@@ -200,5 +200,81 @@ describe("model picker against a plain server", () => {
   it("rejects when the server has no model list", async () => {
     const server = await plain({ models: null });
     await expect(fetchModels(configFor(server.url), realFetch)).rejects.toThrow(/model list/);
+  });
+});
+
+describe("detection fixes", () => {
+  it("treats a server that answers every path with an HTML page as plain", async () => {
+    const server = await plain({ spaFallback: true });
+    expect(await detectServer(configFor(server.url), realFetch)).toBe("plain");
+  });
+
+  it("trusts a plain model list over a character route that answers", async () => {
+    const stub = async (url: string) =>
+      url.endsWith("/v1/models")
+        ? { ok: true, status: 200, json: async () => ({ data: [{ id: "m" }] }) }
+        : { ok: true, status: 200, json: async () => ({ characters: [] }) };
+    expect(await detectServer(configFor("http://x"), stub)).toBe("plain");
+  });
+
+  it("does not take a route answer without a characters array for Arty", async () => {
+    const stub = async (url: string) =>
+      url.endsWith("/v1/models") ? { ok: false, status: 404, json: async () => ({}) } : { ok: true, status: 200, json: async () => ({ hello: 1 }) };
+    expect(await detectServer(configFor("http://x"), stub)).toBe("plain");
+  });
+
+  it("does not take an arty model id alone for the Arty brain", async () => {
+    const stub = async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: "arty" }, { id: "arty/x" }] }) });
+    expect(await detectServer(configFor("http://x"), stub)).toBe("plain");
+  });
+
+  it("gives the route probe a timeout", async () => {
+    const signals: unknown[] = [];
+    const stub = async (url: string, init: RequestInit) => {
+      if (!url.endsWith("/v1/models")) signals.push(init.signal);
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+    await detectServer(configFor("http://x"), stub);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+  });
+
+  it("asks a plain server for its model list once", async () => {
+    const server = await plain();
+    const inspected = await inspectServer(configFor(server.url), "auto", realFetch);
+    expect(inspected.kind).toBe("plain");
+    expect(server.paths.filter((path) => path === "GET /v1/models")).toHaveLength(1);
+  });
+
+  it("does not probe at all when the setting is arty", async () => {
+    const server = await plain();
+    expect((await inspectServer(configFor(server.url), "arty", realFetch)).kind).toBe("arty");
+    expect(server.paths).toEqual([]);
+  });
+});
+
+describe("adaptConfig", () => {
+  const base = configFor("http://x");
+
+  it("picks the first listed model for a plain server", () => {
+    const adapted = adaptConfig(base, { server: "auto", model: "" }, "plain", { kind: "list", ids: ["a", "b"], arty: false });
+    expect(adapted).toEqual({ config: { ...base, model: "a", plain: true }, needsName: false });
+  });
+
+  it("asks for a name and leaves the model empty when a plain server names nothing", () => {
+    const adapted = adaptConfig(base, { server: "auto", model: "" }, "plain", { kind: "missing" });
+    expect(adapted).toEqual({ config: { ...base, model: "", plain: true }, needsName: true });
+  });
+
+  it("honours a typed model name with the Arty brain", () => {
+    expect(adaptConfig(base, { server: "auto", model: "Heretica" }, "arty", { kind: "failed" })).toEqual({ config: { ...base, model: "Heretica" }, needsName: false });
+    expect(adaptConfig(base, { server: "auto", model: "" }, "arty", { kind: "failed" })).toEqual({ config: base, needsName: false });
+  });
+});
+
+describe("plainWording", () => {
+  it("swaps the Arty name for the server", () => {
+    expect(plainWording("Arty sent no reply. Try again.")).toBe("The server sent no reply. Try again.");
+    expect(plainWording("Arty reported an error")).toBe("The server reported an error");
+    expect(plainWording("Something else")).toBe("Something else");
   });
 });

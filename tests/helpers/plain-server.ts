@@ -5,12 +5,14 @@ export interface PlainServerOptions {
   models?: string[] | null;
   apiKey?: string;
   reply?: string;
+  spaFallback?: boolean;
 }
 
 export interface PlainServer {
   server: Server;
   url: string;
   requests: { path: string; body: unknown }[];
+  paths: string[];
 }
 
 function readBody(request: IncomingMessage): Promise<string> {
@@ -26,10 +28,12 @@ function sse(delta: object, finish: string | null = null): string {
   return `data: ${JSON.stringify({ id: "chatcmpl-plain", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
 }
 
-export async function startPlainServer({ models = ["plain-7b", "plain-13b"], apiKey = "", reply = "Hello from a plain server" }: PlainServerOptions = {}): Promise<PlainServer> {
+export async function startPlainServer({ models = ["plain-7b", "plain-13b"], apiKey = "", reply = "Hello from a plain server", spaFallback = false }: PlainServerOptions = {}): Promise<PlainServer> {
   const requests: PlainServer["requests"] = [];
+  const paths: string[] = [];
   const server = createServer(async (request, response) => {
     const path = request.url ?? "";
+    paths.push(`${request.method} ${path}`);
     if (apiKey && request.headers.authorization !== `Bearer ${apiKey}`) {
       response.writeHead(401, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "bad key" } }));
       return;
@@ -49,10 +53,14 @@ export async function startPlainServer({ models = ["plain-7b", "plain-13b"], api
       response.end();
       return;
     }
+    if (spaFallback) {
+      response.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html><title>app</title>");
+      return;
+    }
     response.writeHead(404, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "not found" } }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, requests };
+  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, requests, paths };
 }
 
 export function stopServer(running: PlainServer): Promise<void> {

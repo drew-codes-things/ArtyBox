@@ -45,32 +45,55 @@ export async function fetchModelList(config: RoomConfig, fetchImpl: ModelFetch):
   try {
     const raw = await fetchModelListing(config, fetchImpl);
     const models = parseModels(raw);
-    return { kind: "list", ids: models.filter((model) => model.available).map((model) => model.id), arty: isArtyListing(raw, models) };
+    return { kind: "list", ids: models.filter((model) => model.available).map((model) => model.id), arty: isArtyListing(raw) };
   } catch (error) {
     return listFailure(error);
   }
 }
 
+const ROUTE_TIMEOUT_MS = 5000;
+
 type CharacterProbe = "present" | "absent" | "unknown";
+
+function listsCharacters(body: unknown): boolean {
+  return body !== null && typeof body === "object" && Array.isArray((body as { characters?: unknown }).characters);
+}
 
 async function probeCharacterRoute(config: RoomConfig, fetchImpl: ModelFetch): Promise<CharacterProbe> {
   try {
-    const response = await fetchImpl(config.baseUrl + HOSTED_CHARACTERS_PATH, keyedInit(config));
-    await response.body?.cancel();
-    if (response.ok) return "present";
-    return ABSENT_STATUSES.includes(response.status) ? "absent" : "unknown";
+    const response = await fetchImpl(config.baseUrl + HOSTED_CHARACTERS_PATH, { ...keyedInit(config), signal: AbortSignal.timeout(ROUTE_TIMEOUT_MS) });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return ABSENT_STATUSES.includes(response.status) ? "absent" : "unknown";
+    }
+    return listsCharacters(await response.json().catch(() => null)) ? "present" : "absent";
   } catch {
     return "unknown";
   }
 }
 
-export async function detectServer(config: RoomConfig, fetchImpl: ModelFetch): Promise<Detected> {
-  const listed = await fetchModelList(config, fetchImpl);
-  if (listed.kind === "list" && listed.arty) return "arty";
+export async function classifyServer(config: RoomConfig, listed: ModelList, fetchImpl: ModelFetch): Promise<Detected> {
+  if (listed.kind === "list") return listed.arty ? "arty" : "plain";
   const route = await probeCharacterRoute(config, fetchImpl);
   if (route === "present") return "arty";
-  if (listed.kind === "list" || listed.kind === "missing" || route === "absent") return "plain";
+  if (listed.kind === "missing" || route === "absent") return "plain";
   return "unknown";
+}
+
+export async function detectServer(config: RoomConfig, fetchImpl: ModelFetch): Promise<Detected> {
+  return classifyServer(config, await fetchModelList(config, fetchImpl), fetchImpl);
+}
+
+export interface Inspected {
+  kind: ServerKind;
+  listed: ModelList;
+}
+
+export async function inspectServer(config: RoomConfig, setting: ServerSetting, fetchImpl: ModelFetch): Promise<Inspected> {
+  if (setting === "arty") return { kind: "arty", listed: { kind: "failed" } };
+  const listed = await fetchModelList(config, fetchImpl);
+  if (setting === "plain") return { kind: "plain", listed };
+  return { kind: chooseServer("auto", await classifyServer(config, listed, fetchImpl)), listed };
 }
 
 export function chooseServer(setting: ServerSetting, detected: Detected): ServerKind {
@@ -88,4 +111,20 @@ export function chooseModel({ configured, stored, ids }: ModelInputs): string | 
   if (stored) return stored;
   if (configured !== DEFAULT_MODEL || ids.includes(configured)) return configured;
   return ids[0] ?? null;
+}
+
+export interface Adapted {
+  config: RoomConfig;
+  needsName: boolean;
+}
+
+export function adaptConfig(base: RoomConfig, choice: ServerChoice, kind: ServerKind, listed: ModelList): Adapted {
+  if (kind === "arty") return { config: choice.model ? { ...base, model: choice.model } : base, needsName: false };
+  const ids = listed.kind === "list" ? listed.ids : [];
+  const model = chooseModel({ configured: base.model, stored: choice.model, ids });
+  return { config: { ...base, model: model ?? "", plain: true }, needsName: model === null };
+}
+
+export function plainWording(message: string): string {
+  return message.replace(/^Arty /, "The server ");
 }
