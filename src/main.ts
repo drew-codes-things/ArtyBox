@@ -1,9 +1,9 @@
 import { BACKGROUNDS, failureNotice, parseBackground, type AppliedBackground, type BackgroundId } from "./backgrounds";
 import { Avatar, type AvatarState } from "./avatar";
 import { AudioQueue } from "./audio";
-import { streamChat } from "./brain";
-import { fetchModels, ModelSelection } from "./models";
-import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, saveServerChoice, STORED_MODEL_KEY } from "./server";
+import { fetchModels, ModelSelection, type BrainModel } from "./models";
+import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, ROUTE_TIMEOUT_MS, saveServerChoice, STORED_MODEL_KEY } from "./server";
+import { SettleGate, streamAfterSettle } from "./session";
 import { SentenceAnnouncer } from "./announcer";
 import { showCaption } from "./captions";
 import {
@@ -201,12 +201,11 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
   }
 }
 
+const serverGate = new SettleGate();
+
 const conversation = new Conversation({
   audio,
-  stream: (messages, signal) => {
-    if (!config) throw new ConfigError("ArtyBox has no config yet");
-    return recoverFromRefusedKey(streamChat(config, messages, signal));
-  },
+  stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config, messages, signal, ROUTE_TIMEOUT_MS)),
   events: {
     onState: setState,
     onCaption: (spoken) => {
@@ -461,12 +460,12 @@ function resetModelConversation(): void {
   showCaption(dom.captions, "");
 }
 
-async function fillModelChoices(): Promise<void> {
+async function fillModelChoices(known: BrainModel[] | null = null): Promise<void> {
   const current = config;
   if (!current) return;
   const version = ++modelListVersion;
   try {
-    const models = await fetchModels(current);
+    const models = known ?? (await fetchModels(current));
     if (config !== current || version !== modelListVersion) return;
     const options = models.map((model) => {
       const option = new Option(`${model.name}${model.available ? "" : " (offline)"}`, model.id);
@@ -505,13 +504,18 @@ function askForModel(): string {
   return typed;
 }
 
-async function adaptToServer(base: RoomConfig): Promise<RoomConfig> {
-  if (HOSTED || AUTH_MODE === "native") return base;
+interface Adaptation {
+  config: RoomConfig;
+  models: BrainModel[] | null;
+}
+
+async function adaptToServer(base: RoomConfig): Promise<Adaptation> {
+  if (HOSTED || AUTH_MODE === "native") return { config: base, models: null };
   const choice = readServerChoice(localStorage);
   const inspected = await inspectServer(base, choice.server, (url, init) => fetch(url, init));
   const adapted = adaptConfig(base, choice, inspected.kind, inspected.listed);
   if (adapted.needsName) adapted.config.model = askForModel();
-  return adapted.config;
+  return { config: adapted.config, models: inspected.models };
 }
 
 function selectAiModel(): void {
@@ -825,23 +829,25 @@ async function readConfigOrAsk(): Promise<RoomConfig> {
 
 let connectVersion = 0;
 
-function showConnected(active: RoomConfig): void {
+function showConnected(active: RoomConfig, models: BrainModel[] | null): void {
   dom.aiModel.replaceChildren(new Option(active.model || assistantName(active), active.model));
   showAssistantName(assistantName(active));
   const notices = [active.plain ? PLAIN_NOTICE : null, active.plain && !active.model ? NO_MODEL_NOTICE : null, insecureKeyWarning(active)].filter((notice) => notice !== null);
   if (notices.length > 0) showNotice(notices.join(" "));
   if (active.plain && dom.captions.textContent === GREETING) showCaption(dom.captions, PLAIN_GREETING);
-  void fillModelChoices();
+  void fillModelChoices(models);
 }
 
 async function settleServerKind(base: RoomConfig, version: number): Promise<void> {
   try {
     const adapted = await adaptToServer(base);
     if (version !== connectVersion || !config) return;
-    config = { ...adapted, apiKey: config.apiKey };
-    showConnected(config);
+    config = { ...adapted.config, apiKey: config.apiKey };
+    showConnected(config, adapted.models);
   } catch (error) {
-    if (version === connectVersion) showNotice(`Server check failed: ${(error as Error).message}`);
+    if (version !== connectVersion) return;
+    showNotice(`Server check failed: ${(error as Error).message}`);
+    void fillModelChoices();
   }
 }
 
@@ -862,8 +868,7 @@ async function connect(): Promise<void> {
     showAssistantName("Arty");
     const warning = insecureKeyWarning(config);
     if (warning) showNotice(warning);
-    void fillModelChoices();
-    void settleServerKind(config, version);
+    serverGate.hold(settleServerKind(config, version));
   } catch (error) {
     showNotice(error instanceof ConfigError ? error.message : `Config failed: ${(error as Error).message}`);
   }

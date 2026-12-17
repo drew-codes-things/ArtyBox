@@ -6,6 +6,7 @@ export interface PlainServerOptions {
   apiKey?: string;
   reply?: string;
   spaFallback?: boolean;
+  modelsDelayMs?: number;
 }
 
 export interface PlainServer {
@@ -28,7 +29,7 @@ function sse(delta: object, finish: string | null = null): string {
   return `data: ${JSON.stringify({ id: "chatcmpl-plain", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
 }
 
-export async function startPlainServer({ models = ["plain-7b", "plain-13b"], apiKey = "", reply = "Hello from a plain server", spaFallback = false }: PlainServerOptions = {}): Promise<PlainServer> {
+export async function startPlainServer({ models = ["plain-7b", "plain-13b"], apiKey = "", reply = "Hello from a plain server", spaFallback = false, modelsDelayMs = 0 }: PlainServerOptions = {}): Promise<PlainServer> {
   const requests: PlainServer["requests"] = [];
   const paths: string[] = [];
   const server = createServer(async (request, response) => {
@@ -39,6 +40,7 @@ export async function startPlainServer({ models = ["plain-7b", "plain-13b"], api
       return;
     }
     if (request.method === "GET" && path === "/v1/models" && models !== null) {
+      if (modelsDelayMs > 0) await new Promise((done) => setTimeout(done, modelsDelayMs));
       response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ object: "list", data: models.map((id) => ({ id, object: "model" })) }));
       return;
     }

@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { describeFailure, streamChat } from "../src/brain";
 import { DEFAULT_MODEL, type KeyValueStore, type RoomConfig } from "../src/config";
 import { fetchModels, ModelSelection } from "../src/models";
+import { SettleGate, streamAfterSettle } from "../src/session";
 import { adaptConfig, chooseModel, chooseServer, detectServer, inspectServer, plainWording, fetchModelList, parseServerSetting, readServerChoice, saveServerChoice, STORED_MODEL_KEY, STORED_SERVER_KEY } from "../src/server";
 import type { StreamEvent } from "../src/stream";
 import { startPlainServer, stopServer, type PlainServer } from "./helpers/plain-server";
@@ -84,7 +85,7 @@ describe("describeFailure for a plain server", () => {
 describe("model list", () => {
   it("lists the model ids a plain server offers", async () => {
     const server = await plain();
-    expect(await fetchModelList(configFor(server.url), realFetch)).toEqual({ kind: "list", ids: ["plain-7b", "plain-13b"], arty: false });
+    expect(await fetchModelList(configFor(server.url), realFetch)).toEqual({ kind: "list", ids: ["plain-7b", "plain-13b"], arty: false, models: [{ id: "plain-7b", name: "plain-7b", available: true }, { id: "plain-13b", name: "plain-13b", available: true }] });
   });
 
   it("reports a missing list when the server has no /v1/models", async () => {
@@ -100,7 +101,7 @@ describe("model list", () => {
 
   it("ignores junk entries and offline ones", async () => {
     const stub = async () => ({ ok: true, status: 200, json: async () => ({ data: [{ id: "a" }, { id: 3 }, null, { id: "" }, { id: "a" }, { id: "off", available: false }] }) });
-    expect(await fetchModelList(configFor("http://x"), stub)).toEqual({ kind: "list", ids: ["a"], arty: false });
+    expect(await fetchModelList(configFor("http://x"), stub)).toEqual({ kind: "list", ids: ["a"], arty: false, models: [{ id: "a", name: "a", available: true }, { id: "off", name: "off", available: false }] });
   });
 });
 
@@ -243,6 +244,13 @@ describe("detection fixes", () => {
     const inspected = await inspectServer(configFor(server.url), "auto", realFetch);
     expect(inspected.kind).toBe("plain");
     expect(server.paths.filter((path) => path === "GET /v1/models")).toHaveLength(1);
+    expect(inspected.models?.map((model) => model.id)).toEqual(["plain-7b", "plain-13b"]);
+  });
+
+  it("hands back the parsed list so nothing fetches it again, and none for the arty setting", async () => {
+    const server = await plain({ models: null });
+    expect((await inspectServer(configFor(server.url), "plain", realFetch)).models).toEqual([]);
+    expect((await inspectServer(configFor(server.url), "arty", realFetch)).models).toBeNull();
   });
 
   it("does not probe at all when the setting is arty", async () => {
@@ -256,7 +264,7 @@ describe("adaptConfig", () => {
   const base = configFor("http://x");
 
   it("picks the first listed model for a plain server", () => {
-    const adapted = adaptConfig(base, { server: "auto", model: "" }, "plain", { kind: "list", ids: ["a", "b"], arty: false });
+    const adapted = adaptConfig(base, { server: "auto", model: "" }, "plain", { kind: "list", ids: ["a", "b"], arty: false, models: [] });
     expect(adapted).toEqual({ config: { ...base, model: "a", plain: true }, needsName: false });
   });
 
@@ -265,9 +273,18 @@ describe("adaptConfig", () => {
     expect(adapted).toEqual({ config: { ...base, model: "", plain: true }, needsName: true });
   });
 
-  it("honours a typed model name with the Arty brain", () => {
-    expect(adaptConfig(base, { server: "auto", model: "Heretica" }, "arty", { kind: "failed" })).toEqual({ config: { ...base, model: "Heretica" }, needsName: false });
-    expect(adaptConfig(base, { server: "auto", model: "" }, "arty", { kind: "failed" })).toEqual({ config: base, needsName: false });
+  it("keeps the Arty brain on its own model whatever was typed for a plain server", () => {
+    expect(adaptConfig(base, { server: "auto", model: "Heretica" }, "arty", { kind: "failed" })).toEqual({ config: base, needsName: false });
+    expect(adaptConfig(base, { server: "arty", model: "" }, "arty", { kind: "failed" })).toEqual({ config: base, needsName: false });
+  });
+
+  it("applies the typed model to a plain server and leaves the saved choice alone", () => {
+    const store = memoryStore();
+    saveServerChoice(store, { server: "auto", model: "typed" });
+    const adapted = adaptConfig(base, readServerChoice(store), "plain", { kind: "list", ids: ["a"], arty: false, models: [] });
+    expect(adapted.config.model).toBe("typed");
+    adaptConfig(base, readServerChoice(store), "arty", { kind: "failed" });
+    expect(readServerChoice(store).model).toBe("typed");
   });
 });
 
@@ -276,5 +293,66 @@ describe("plainWording", () => {
     expect(plainWording("Arty sent no reply. Try again.")).toBe("The server sent no reply. Try again.");
     expect(plainWording("Arty reported an error")).toBe("The server reported an error");
     expect(plainWording("Something else")).toBe("Something else");
+  });
+});
+
+async function settleAgainst(url: string, hold: SettleGate, target: { config: RoomConfig | null; version?: number }): Promise<void> {
+  const base = configFor(url);
+  const version = (target.version = (target.version ?? 0) + 1);
+  target.config = base;
+  const work = (async () => {
+    const inspected = await inspectServer(base, "auto", realFetch);
+    if (version === target.version) target.config = adaptConfig(base, { server: "auto", model: "" }, inspected.kind, inspected.listed).config;
+  })();
+  hold.hold(work);
+}
+
+async function drain(stream: AsyncIterable<StreamEvent>): Promise<void> {
+  for await (const event of stream) void event;
+}
+
+describe("sending while the server kind is still being detected", () => {
+  const messages = [{ role: "user" as const, content: "hi" }];
+
+  it("waits for a slow model list and then sends the plain model with plain wording", async () => {
+    const server = await plain({ modelsDelayMs: 300 });
+    const gate = new SettleGate();
+    const target: { config: RoomConfig | null } = { config: null };
+    await settleAgainst(server.url, gate, target);
+    await drain(streamAfterSettle(gate, () => target.config, messages, new AbortController().signal, 5000));
+    expect(server.requests[0]?.body).toMatchObject({ model: "plain-7b" });
+    expect(target.config?.plain).toBe(true);
+    expect(plainWording("Arty sent no reply.")).toBe("The server sent no reply.");
+  });
+
+  it("stops waiting after the bound and sends with what it has", async () => {
+    const server = await plain({ modelsDelayMs: 600 });
+    const gate = new SettleGate();
+    const target: { config: RoomConfig | null } = { config: null };
+    await settleAgainst(server.url, gate, target);
+    const started = Date.now();
+    await drain(streamAfterSettle(gate, () => target.config, messages, new AbortController().signal, 80));
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(server.requests[0]?.body).toMatchObject({ model: DEFAULT_MODEL });
+    await gate.wait(2000);
+  });
+
+  it("uses the newest connect when a reconnect happens during the wait", async () => {
+    const slow = await plain({ modelsDelayMs: 400, models: ["slow-model"] });
+    const fast = await plain({ models: ["fast-model"] });
+    const gate = new SettleGate();
+    const target: { config: RoomConfig | null } = { config: null };
+    await settleAgainst(slow.url, gate, target);
+    const sending = drain(streamAfterSettle(gate, () => target.config, messages, new AbortController().signal, 5000));
+    await new Promise((done) => setTimeout(done, 50));
+    await settleAgainst(fast.url, gate, target);
+    await sending;
+    expect(slow.requests).toHaveLength(0);
+    expect(fast.requests[0]?.body).toMatchObject({ model: "fast-model" });
+    await gate.wait(2000);
+  });
+
+  it("reports a missing config when nothing is connected", async () => {
+    await expect(drain(streamAfterSettle(new SettleGate(), () => null, messages, new AbortController().signal, 50))).rejects.toThrow(/no config/);
   });
 });

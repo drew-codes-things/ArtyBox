@@ -1,7 +1,7 @@
 import { BrainError } from "./brain";
 import { DEFAULT_MODEL, type KeyValueStore, type RoomConfig } from "./config";
 import { HOSTED_CHARACTERS_PATH, keyedInit } from "./hosted";
-import { fetchModelListing, isArtyListing, parseModels, type ModelFetch } from "./models";
+import { fetchModelListing, isArtyListing, parseModels, type BrainModel, type ModelFetch } from "./models";
 
 export const STORED_MODEL_KEY = "artybox.model";
 export const STORED_SERVER_KEY = "artybox.server";
@@ -13,7 +13,7 @@ export type ServerSetting = "auto" | "arty" | "plain";
 export type ServerKind = "arty" | "plain";
 export type Detected = ServerKind | "unknown";
 
-export type ModelList = { kind: "list"; ids: string[]; arty: boolean } | { kind: "missing" } | { kind: "refused" } | { kind: "failed" };
+export type ModelList = { kind: "list"; ids: string[]; arty: boolean; models: BrainModel[] } | { kind: "missing" } | { kind: "refused" } | { kind: "failed" };
 
 export function parseServerSetting(value: string | null): ServerSetting {
   return value === "arty" || value === "plain" ? value : "auto";
@@ -45,13 +45,13 @@ export async function fetchModelList(config: RoomConfig, fetchImpl: ModelFetch):
   try {
     const raw = await fetchModelListing(config, fetchImpl);
     const models = parseModels(raw);
-    return { kind: "list", ids: models.filter((model) => model.available).map((model) => model.id), arty: isArtyListing(raw) };
+    return { kind: "list", ids: models.filter((model) => model.available).map((model) => model.id), arty: isArtyListing(raw), models };
   } catch (error) {
     return listFailure(error);
   }
 }
 
-const ROUTE_TIMEOUT_MS = 5000;
+export const ROUTE_TIMEOUT_MS = 5000;
 
 type CharacterProbe = "present" | "absent" | "unknown";
 
@@ -87,13 +87,18 @@ export async function detectServer(config: RoomConfig, fetchImpl: ModelFetch): P
 export interface Inspected {
   kind: ServerKind;
   listed: ModelList;
+  models: BrainModel[] | null;
+}
+
+function listedModels(listed: ModelList): BrainModel[] {
+  return listed.kind === "list" ? listed.models : [];
 }
 
 export async function inspectServer(config: RoomConfig, setting: ServerSetting, fetchImpl: ModelFetch): Promise<Inspected> {
-  if (setting === "arty") return { kind: "arty", listed: { kind: "failed" } };
+  if (setting === "arty") return { kind: "arty", listed: { kind: "failed" }, models: null };
   const listed = await fetchModelList(config, fetchImpl);
-  if (setting === "plain") return { kind: "plain", listed };
-  return { kind: chooseServer("auto", await classifyServer(config, listed, fetchImpl)), listed };
+  if (setting === "plain") return { kind: "plain", listed, models: listedModels(listed) };
+  return { kind: chooseServer("auto", await classifyServer(config, listed, fetchImpl)), listed, models: listedModels(listed) };
 }
 
 export function chooseServer(setting: ServerSetting, detected: Detected): ServerKind {
@@ -119,7 +124,7 @@ export interface Adapted {
 }
 
 export function adaptConfig(base: RoomConfig, choice: ServerChoice, kind: ServerKind, listed: ModelList): Adapted {
-  if (kind === "arty") return { config: choice.model ? { ...base, model: choice.model } : base, needsName: false };
+  if (kind === "arty") return { config: base, needsName: false };
   const ids = listed.kind === "list" ? listed.ids : [];
   const model = chooseModel({ configured: base.model, stored: choice.model, ids });
   return { config: { ...base, model: model ?? "", plain: true }, needsName: model === null };
