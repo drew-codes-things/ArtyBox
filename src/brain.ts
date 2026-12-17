@@ -29,7 +29,15 @@ export function chatRequest(config: RoomConfig, messages: ChatMessage[], signal:
   return [config.baseUrl + CHAT_PATH, { method: "POST", headers, body, signal, cache: "no-store", redirect: "error" }];
 }
 
-export function describeFailure(status: number): string {
+function describePlainFailure(status: number): string {
+  if (status === 401 || status === 403) return "The server refused the key. Use the Connection button to enter it again.";
+  if (status === 503) return "The server is busy with other chats. Try again in a moment.";
+  if (status >= 502) return "The server is not answering.";
+  return `The server answered HTTP ${status}.`;
+}
+
+export function describeFailure(status: number, plain = false): string {
+  if (plain) return describePlainFailure(status);
   if (status === 401 || status === 403) return "Arty refused the key. Use the Connection button to enter it again.";
   if (status === 503) return "Arty is busy with other chats. Try again in a moment.";
   if (status >= 502) return "Arty's server is not answering.";
@@ -54,9 +62,9 @@ export async function* streamChat(
   const response = await fetchImpl(url, init);
   if (!response.ok) {
     await discardBody(response);
-    throw new BrainError(response.status, describeFailure(response.status));
+    throw new BrainError(response.status, describeFailure(response.status, config.plain));
   }
-  if (!response.body) throw new BrainError(0, "Arty sent no stream body.");
+  if (!response.body) throw new BrainError(0, config.plain ? "The server sent no stream body." : "Arty sent no stream body.");
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   const parser = new StreamParser();

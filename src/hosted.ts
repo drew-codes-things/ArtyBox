@@ -164,7 +164,7 @@ export interface HostedVrmRequest {
   maxBytes: number;
 }
 
-function keyedInit(config: RoomConfig): { headers: Record<string, string>; redirect: RequestRedirect; cache: RequestCache } {
+export function keyedInit(config: RoomConfig): { headers: Record<string, string>; redirect: RequestRedirect; cache: RequestCache } {
   const headers: Record<string, string> = { ...config.accessHeaders };
   if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
   return { headers, redirect: "error", cache: "no-store" };

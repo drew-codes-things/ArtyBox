@@ -3,6 +3,7 @@ export interface RoomConfig {
   apiKey: string;
   model: string;
   vrmUrl: string;
+  plain?: boolean;
   accessHeaders?: Record<string, string>;
   holdBody?: (body: string) => string;
 }

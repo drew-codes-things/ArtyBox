@@ -22,6 +22,7 @@
 - [What it does](#what-it-does)
 - [Setup](#setup)
 - [Run](#run)
+- [Use with any chat server](#use-with-any-chat-server)
 - [Fake brain](#fake-brain)
 - [macOS](#macos)
 - [Tests](#tests)
@@ -64,6 +65,8 @@ The brain URL and key are never hard-coded, and the key is read at run time only
 2. What you typed when the page asked (the address is remembered in local storage, the key only for the browser session). A saved address with no key for this session asks for the key again; a refused key (401 or 403) is forgotten and asked for again. The Connection button changes the address and key, or forgets both when you leave the address empty.
 3. `VITE_ARTY_BASE_URL`, `VITE_ARTY_MODEL`, `VITE_ARTY_VRM_URL` from a gitignored `.env.local`. See `.env.example`. There is deliberately no env variable for the key: Vite would copy it into the bundle.
 
+The **AI model** picker in the menu lists the connected brain's models, including private personas when the brain offers them. Selecting a model stops the current reply and starts a fresh conversation with that model. Reopening the menu refreshes the list. Offline models are shown but cannot be selected.
+
 Fields: `baseUrl` (required, http or https), `apiKey` (sent as `Authorization: Bearer`), `model` (default `arty`), `vrmUrl` (empty means the bundled default character, `/avatars/default.vrm` under the page's base).
 
 A key sent over plain http to a host that is not loopback triggers a notice. The brain must allow the client's origin (CORS), or be reached through a same-origin proxy.
@@ -105,6 +108,14 @@ npm run dev:fake
 starts the fake brain and the Vite dev server together (open http://127.0.0.1:5173 and set the config baseUrl to http://127.0.0.1:8787, or rely on the `VITE_ARTY_BASE_URL` that `dev:fake` sets). Stop it with Ctrl+C.
 
 To point at a real brain instead, set the config and run `npm run dev`.
+
+---
+
+## Use with any chat server
+
+ArtyBox also works with any OpenAI-compatible chat server, with no Arty brain behind it. Enter its address (and key, if it needs one) in the Connection dialog. On connect ArtyBox probes the server: it reads `GET /v1/models` and asks for the Arty character route. When neither shows the Arty brain, it switches to plain mode and says so in a short notice. No setting is needed, but the Connection dialog also asks for a server type (`auto`, `arty` or `plain`) to override the probe, and for a model name.
+
+In plain mode chat streams through `POST /v1/chat/completions` as usual, and the model comes from the server's `/v1/models` list (the AI model picker shows it, with no personas and no offline entries). When the server has no model list, ArtyBox asks you to type the model name once and remembers it in `localStorage` as `artybox.model`. Off in plain mode: the character folder served by Arty, step reports, the "checking" gesture for tool calls, and the Arty wording of error messages. With the Arty brain nothing changes. The key handling and CORS notes above apply to any server.
 
 ---
 
