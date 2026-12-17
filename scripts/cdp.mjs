@@ -3,7 +3,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const DEBUG_PORT = Number(process.env.SMOKE_DEBUG_PORT ?? 9333);
-const CHROME = process.env.CHROME_BIN ?? "google-chrome";
+const MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+export function chromeBinary(env, platform) {
+  if (env.CHROME_BIN) return env.CHROME_BIN;
+  return platform === "darwin" ? MAC_CHROME : "google-chrome";
+}
+
+const CHROME = chromeBinary(process.env, process.platform);
 const SHOT_DIR = process.env.SMOKE_SHOTS ?? "";
 const WAIT_MS = 20000;
 
