@@ -24,6 +24,7 @@ function check(name, condition, detail = "") {
 const typeAndSend = (text) => `(() => { const box = document.getElementById("message"); box.value = ${JSON.stringify(text)}; document.getElementById("composer").requestSubmit(); })()`;
 const caption = "document.getElementById('captions').textContent";
 const FULL_REPLY_END = "How are you getting on today?";
+const SPOKEN_MS_PER_CHAR = 30;
 
 const rectOf = (id) => `(() => { const b = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height }; })()`;
 const insideViewport = (rect, viewport) => rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.top >= 0 && rect.right <= viewport.width && rect.bottom <= viewport.height;
@@ -213,6 +214,8 @@ async function run(cdp, brain, mode) {
   }
 
   await cdp.evaluate(`window.__mutations = { captions: 0, announcer: 0 }; window.__statuses = []; for (const key of ["captions", "announcer"]) { const node = document.getElementById(key); if (node) new MutationObserver((records) => { window.__mutations[key] += records.length; }).observe(node, { childList: true, characterData: true, subtree: true }); } new MutationObserver(() => { window.__statuses.push(document.getElementById("status").textContent); }).observe(document.getElementById("status"), { childList: true, characterData: true, subtree: true });`);
+  await cdp.evaluate("window.__mouths = []; new MutationObserver(() => window.__mouths.push(document.body.dataset.mouth)).observe(document.body, { attributes: true, attributeFilter: ['data-mouth'] });");
+  const speechesBefore = brain.speeches.length;
   await cdp.evaluate(typeAndSend("hello arty"));
   await cdp.waitFor(`${caption}.includes('Hello')`, "reply caption");
   check(`${mode}: caption appears from fake brain`, (await cdp.evaluate(caption)).includes("Hello"), await cdp.evaluate(caption));
@@ -237,6 +240,11 @@ async function run(cdp, brain, mode) {
   await cdp.screenshot(`${mode}-reply.png`);
   const announced = await cdp.evaluate("(document.getElementById('announcer') || { textContent: '' }).textContent");
   check(`${mode}: the finished reply was announced`, announced.includes(FULL_REPLY_END), announced);
+  check(`${mode}: the reply was spoken sentence by sentence`, brain.speeches.length - speechesBefore >= 3, JSON.stringify(brain.speeches.slice(speechesBefore)));
+  if (mode === "scene") {
+    const mouths = await cdp.evaluate("window.__mouths");
+    check(`${mode}: the mouth followed the real audio`, mouths.includes("audio") && mouths.at(-1) === "text", JSON.stringify(mouths));
+  }
 
   await exitMidReply(cdp, brain, mode);
   await exitAfterFullReply(cdp, brain, mode);
@@ -375,8 +383,8 @@ async function connectionPhase(cdp, keyed) {
 }
 
 async function main() {
-  const { server: brainServer, requests, stats } = createFakeBrain({ delayMs: 40 });
-  const brain = { requests, stats };
+  const { server: brainServer, requests, stats, speeches } = createFakeBrain({ delayMs: 40, speakMsPerChar: SPOKEN_MS_PER_CHAR });
+  const brain = { requests, stats, speeches };
   const { server: keyedServer, requests: keyedRequests } = createFakeBrain({ delayMs: 20, apiKey: BRAIN_KEY });
   const keyed = { requests: keyedRequests };
   await new Promise((resolve) => keyedServer.listen(KEYED_BRAIN_PORT, "127.0.0.1", resolve));

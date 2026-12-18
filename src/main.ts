@@ -20,6 +20,8 @@ import {
 } from "./config";
 import { forgetConnection, forgetKey, isKeyRefusal, keyToKeepWhenAddressChanges, needsKeyPrompt, saveKey } from "./connection";
 import { Conversation } from "./conversation";
+import { VoicedSpeech, type VoiceFallback } from "./voiced";
+import { fetchSentenceAudio } from "./voice";
 import { Presence } from "./presence";
 import { PushToTalk, recognitionConstructor } from "./recognition";
 import { Room } from "./room";
@@ -75,6 +77,10 @@ const PLAIN_NOTICE = "Plain chat server mode: the Arty-only extras are off.";
 const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type one if the server needs it.";
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
 const FORGOTTEN_NOTICE = "Connection forgotten. Use the Connection button to set a new one.";
+const VOICE_FALLBACK_NOTICES: Partial<Record<VoiceFallback, string>> = {
+  language: "Arty's voice does not speak this language, so this reply is shown as captions only.",
+  failed: "Arty's voice did not answer, so part of this reply is shown as captions only.",
+};
 const STATE_LABELS: Record<AvatarState, string> = { listening: "Listening", thinking: "Thinking", speaking: "Speaking" };
 
 function element<T extends HTMLElement>(id: string): T {
@@ -204,8 +210,23 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
 
 const serverGate = new SettleGate();
 
+function voiceKey(): string | null {
+  return config && !config.plain ? config.baseUrl : null;
+}
+
+const speech = new VoicedSpeech({
+  player: audio,
+  voiceKey,
+  fetchVoice: (text, signal) => (config && !config.plain ? fetchSentenceAudio(config, text, signal) : Promise.resolve({ kind: "absent" })),
+  onFallback: (reason) => {
+    const notice = VOICE_FALLBACK_NOTICES[reason];
+    if (notice) showNotice(notice);
+  },
+});
+
 const conversation = new Conversation({
   audio,
+  speech,
   stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config, messages, signal, SERVER_CHECK_WAIT_MS)),
   events: {
     onState: setState,
@@ -239,14 +260,21 @@ function frame(now: number): void {
   const deltaSeconds = Math.min(MAX_FRAME_SECONDS, elapsedMs / 1000);
   lastFrame = now;
   const result = conversation.tick(elapsedMs);
+  showMouthSource();
   if (stage && presence.inRoom && !portraitOnly.value) {
     stage.avatar.setMouth(result.mouth);
+    stage.avatar.setEmotion(result.emotion);
     stage.avatar.update(deltaSeconds);
     stage.room.setAmbience(result.level);
     stage.room.setWaving(stage.avatar.isWaving());
     stage.room.render(deltaSeconds);
   }
   frameHandle = requestAnimationFrame(frame);
+}
+
+function showMouthSource(): void {
+  const source = conversation.mouthSource();
+  if (document.body.dataset.mouth !== source) document.body.dataset.mouth = source;
 }
 
 function startLoops(): void {
@@ -575,6 +603,7 @@ function setupPushToTalk(): void {
   const hold = new HoldTracker();
   const begin = presence.whenPresent((source: string | number): void => {
     if (hold.press(source) !== "start") return;
+    audio.unlock();
     if (conversation.isBusy()) stopReply("barge-in");
     dom.ptt.dataset.active = "true";
     talk.start();
@@ -686,6 +715,7 @@ function wireControls(): void {
   wireCameraGestures();
   dom.composer.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (presence.inRoom) audio.unlock();
     submit(dom.message.value);
   });
   dom.stop.addEventListener("click", presence.whenPresent(() => stopReply("stop")));
@@ -697,6 +727,8 @@ function wireControls(): void {
   dom.mute.addEventListener("click", () => {
     const muted = !audio.isMuted();
     audio.setMuted(muted);
+    if (muted) conversation.silence();
+    else audio.unlock();
     dom.mute.setAttribute("aria-pressed", String(muted));
   });
   dom.camera.addEventListener("click", () => {

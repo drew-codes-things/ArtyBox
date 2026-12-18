@@ -2,6 +2,8 @@ import { rootMeanSquare } from "./volume";
 
 const ANALYSER_SIZE = 1024;
 
+export type ContextFactory = () => AudioContext;
+
 export class AudioQueue {
   private context: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;
@@ -12,9 +14,15 @@ export class AudioQueue {
   private muted = false;
   private generation = 0;
 
-  private ensureContext(): AudioContext {
-    if (this.context) return this.context;
-    const context = new AudioContext();
+  constructor(private readonly createContext: ContextFactory = () => new AudioContext()) {}
+
+  unlock(): void {
+    const context = this.context ?? this.openContext();
+    if (context.state === "suspended") void context.resume().catch(() => undefined);
+  }
+
+  private openContext(): AudioContext {
+    const context = this.createContext();
     const analyser = context.createAnalyser();
     analyser.fftSize = ANALYSER_SIZE;
     const gain = context.createGain();
@@ -27,13 +35,24 @@ export class AudioQueue {
     return context;
   }
 
-  async enqueue(encoded: ArrayBuffer): Promise<void> {
-    const context = this.ensureContext();
+  canPlay(): boolean {
+    return this.context !== null && this.context.state !== "closed" && !this.muted;
+  }
+
+  async enqueue(encoded: ArrayBuffer): Promise<number> {
+    const context = this.context;
+    if (!context || !this.canPlay()) return 0;
     const generation = this.generation;
-    const buffer = await context.decodeAudioData(encoded);
-    if (generation !== this.generation) return;
+    let buffer: AudioBuffer;
+    try {
+      buffer = await context.decodeAudioData(encoded);
+    } catch {
+      return 0;
+    }
+    if (generation !== this.generation || !this.canPlay()) return 0;
     this.queue.push(buffer);
     if (!this.current) this.playNext();
+    return buffer.duration;
   }
 
   private playNext(): void {
@@ -64,6 +83,7 @@ export class AudioQueue {
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.gain) this.gain.gain.value = muted ? 0 : 1;
+    if (muted) this.stop();
   }
 
   isMuted(): boolean {

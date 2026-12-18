@@ -7,6 +7,11 @@ export const TOOL_TRIGGER = /\b(check|weather|look up)\b/i;
 const TOOL_NAME = "web_search";
 
 export const MAX_BODY_BYTES = 1024 * 1024;
+export const SPEECH_PATH = "/v1/speech";
+const TONE_RATE = 8000;
+const TONE_HZ = 220;
+const TONE_LEVEL = 0.3;
+const WAV_HEADER_BYTES = 44;
 const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
 
 const CORS_BASE = {
@@ -38,6 +43,27 @@ function readBody(request) {
   });
 }
 
+export function toneWav(milliseconds) {
+  const samples = Math.max(1, Math.round((TONE_RATE * milliseconds) / 1000));
+  const wav = Buffer.alloc(WAV_HEADER_BYTES + samples * 2);
+  wav.write("RIFF", 0, "ascii");
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write("WAVEfmt ", 8, "ascii");
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(TONE_RATE, 24);
+  wav.writeUInt32LE(TONE_RATE * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36, "ascii");
+  wav.writeUInt32LE(samples * 2, 40);
+  for (let index = 0; index < samples; index += 1) {
+    wav.writeInt16LE(Math.round(Math.sin((2 * Math.PI * TONE_HZ * index) / TONE_RATE) * TONE_LEVEL * 32767), WAV_HEADER_BYTES + index * 2);
+  }
+  return wav;
+}
+
 function pieces(text) {
   return text.match(/\S+\s*/g) ?? [];
 }
@@ -46,8 +72,27 @@ function pause(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-export function createFakeBrain({ apiKey = process.env.FAKE_BRAIN_KEY ?? "", delayMs = Number(process.env.FAKE_BRAIN_DELAY_MS ?? 60), reply = CANNED_REPLY } = {}) {
+async function answerSpeech(request, response, cors, speakMsPerChar, speeches) {
+  let text = "";
+  try {
+    text = String(JSON.parse(await readBody(request)).text ?? "");
+  } catch {
+    response.writeHead(400, { ...cors, "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "bad json" } }));
+    return;
+  }
+  speeches.push(text);
+  response.writeHead(200, { ...cors, "Content-Type": "audio/wav", "Cache-Control": "private, no-store" });
+  response.end(toneWav(text.length * speakMsPerChar));
+}
+
+export function createFakeBrain({
+  apiKey = process.env.FAKE_BRAIN_KEY ?? "",
+  delayMs = Number(process.env.FAKE_BRAIN_DELAY_MS ?? 60),
+  reply = CANNED_REPLY,
+  speakMsPerChar = Number(process.env.FAKE_BRAIN_SPEAK_MS_PER_CHAR ?? 0),
+} = {}) {
   const requests = [];
+  const speeches = [];
   const stats = { aborted: 0 };
   const server = createServer(async (request, response) => {
     const cors = corsHeaders(request.headers.origin);
@@ -58,6 +103,15 @@ export function createFakeBrain({ apiKey = process.env.FAKE_BRAIN_KEY ?? "", del
     if (request.method === "GET" && request.url === "/v1/models") {
       response.writeHead(200, { ...cors, "Content-Type": "application/json" });
       response.end(JSON.stringify({ auto: { id: "auto", name: "Arty Auto" }, data: [{ id: "arty", name: "Arty" }] }));
+      return;
+    }
+    const speaks = speakMsPerChar > 0 && request.method === "POST" && request.url === SPEECH_PATH;
+    if (speaks && apiKey && request.headers.authorization !== `Bearer ${apiKey}`) {
+      response.writeHead(401, { ...cors, "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "bad key" } }));
+      return;
+    }
+    if (speaks) {
+      await answerSpeech(request, response, cors, speakMsPerChar, speeches);
       return;
     }
     if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
@@ -101,7 +155,7 @@ export function createFakeBrain({ apiKey = process.env.FAKE_BRAIN_KEY ?? "", del
     response.write("data: [DONE]\n\n");
     response.end();
   });
-  return { server, requests, stats };
+  return { server, requests, stats, speeches };
 }
 
 const invokedDirectly = process.argv[1] === fileURLToPath(import.meta.url);

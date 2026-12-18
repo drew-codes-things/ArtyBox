@@ -38,11 +38,11 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 ## What it does
 
 - Full-window scene: one VRM character, close-up camera with a switch to full length, and a Background picker with six procedural 3D scenes: Starry night (the default), Cosy room, Neon rooftop, Forest at dusk, Beach sunset and Goth chapel. The picker is a native select, so the arrow keys change it; the choice is saved in `localStorage` as `artybox.background` and applies live with no reload. Every scene is built from code (no downloaded models or textures), shares the same neutral key and fill light on the character so her skin looks the same everywhere, and respects the reduced motion option by standing still.
-- Captions under the character, revealed as the reply is "spoken".
+- Spoken replies with Arty's own voice, one sentence at a time (see [Speaking](#speaking)). Captions under the character are revealed with the voice, or text-timed when there is no voice.
 - Text box and a hold-to-talk button (browser Web Speech API; inside the Arty Android app, when its WebView offers none or refuses to start it, the app's own speech recogniser through its `ArtyBoxVoice` bridge; the button is hidden where neither is there).
-- Mute, Stop (also Escape) and Exit. Exit makes the whole page inert, so nothing behind the "You left ArtyBox" screen can be focused, sent or used to open the microphone.
+- Mute, Stop (also Escape) and Exit. Each one silences the voice at once; Stop and Exit also drop the sentences still waiting, and Mute shows the rest of the reply as captions only. Exit makes the whole page inert, so nothing behind the "You left ArtyBox" screen can be focused, sent or used to open the microphone.
 - Captions are capped in height and scroll to the newest text. Screen readers hear one sentence at a time from a separate live region, not every revealed character.
-- Character states: listening (breathing, glances, blinking), thinking (small head tilt, "checking" gesture when the stream reports a tool call), speaking (text-timed visemes today; the mouth follows the audio analyser once something feeds `AudioQueue`, which needs a voice source that does not exist yet).
+- Character states: listening (breathing, glances, blinking), thinking (small head tilt, "checking" gesture when the stream reports a tool call), speaking (the mouth follows the real audio through the `AudioQueue` analyser, with text-timed visemes when a sentence has no voice), and a light face expression for each spoken sentence.
 - Procedural idle and gestures (tilt, check, wave, bounce) with no clip files needed. VRMA clips override them when present.
 - Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
 - One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
@@ -78,6 +78,12 @@ A key sent over plain http to a host that is not loopback triggers a notice. The
 ### Request shape
 
 The client reuses the brain's OpenAI-style streaming chat route: `POST {baseUrl}/v1/chat/completions` with `{ model, messages, stream: true }` and a Bearer key. It reads `data:` chunks (`delta.content` for text, `delta.tool_calls[].function.name` as a tool event, a `finish_reason` chunk with the `arty.steps` report as end of turn), treats `: working` comments as keepalives and stops at `[DONE]`.
+
+### Speaking
+
+With an Arty brain, ArtyBox splits the streamed reply into sentences and asks `POST {baseUrl}/v1/speech` with `{ text }` for each one, a couple of sentences ahead. Each sentence then travels as one message `{ text, audio, emotion, pauseMs }`, and the next one starts only after the previous audio ended and its pause passed, so the caption, the mouth and the voice always belong to the same sentence. The caption is revealed along the audio's length, the mouth follows the audio's loudness, and the emotion (happy, sad, surprised or neutral) sets a light face expression.
+
+Sound starts only after a user gesture (sending a message, holding the talk button or unmuting), so the browser never blocks it. Before that, while muted, with a plain chat server, or when the brain has no voice (404 or 501), replies show as text-timed captions just like before. When the voice does not speak a sentence's language (422) or does not answer, that sentence is shown as captions only and a short notice says why. Holding the talk button while ArtyBox speaks stops the voice at once.
 
 ### Characters
 
@@ -155,6 +161,7 @@ ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefo
 - `src/stream.ts` SSE parser. `src/brain.ts` request and streaming.
 - `src/conversation.ts` turn state, history, speech clock. `src/interrupt.ts` the interruption function.
 - `src/visemes.ts` text-timed fallback. `src/volume.ts` and `src/audio.ts` audio-driven mouth.
+- `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
 - `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.
 - `src/main.ts` page wiring. `src/recognition.ts` push-to-talk. `src/presence.ts` Exit gate. `src/announcer.ts` sentence-wise screen reader text. `src/captions.ts`, `src/framing.ts` (close-up camera from the head bone), `src/latest.ts` (newest VRM load wins).
 - `build/dist-guard.ts` the Vite plugin that checks `dist/` and refuses unsafe output folders. `build/dev-local.ts` serves `local-assets/` and `config.local.json` in dev only. `src/connection.ts` key and address prompts logic.

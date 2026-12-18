@@ -3,6 +3,7 @@ import { interruptReply, type InterruptReason, type InterruptRecord, type Stoppa
 import { MouthDriver, type VolumeSource } from "./mouth";
 import type { StreamEvent } from "./stream";
 import { CLOSED_MOUTH, TextTimedSpeech, type MouthWeights } from "./visemes";
+import type { Emotion, Speech } from "./speech";
 import type { AvatarState } from "./avatar";
 
 export type StreamFactory = (messages: ChatMessage[], signal: AbortSignal) => AsyncIterable<StreamEvent>;
@@ -19,7 +20,7 @@ export interface ConversationDeps {
   stream: StreamFactory;
   audio: Stoppable & VolumeSource;
   events: ConversationEvents;
-  speech?: TextTimedSpeech;
+  speech?: Speech;
 }
 
 export const MAX_HISTORY_MESSAGES = 60;
@@ -29,13 +30,14 @@ export const EMPTY_TURN_MESSAGE = "Arty sent no reply. Try again.";
 export interface FrameResult {
   mouth: MouthWeights;
   level: number;
+  emotion: Emotion;
 }
 
 export class Conversation {
   readonly history: ChatMessage[] = [];
   readonly interruptions: InterruptRecord[] = [];
 
-  private readonly speech: TextTimedSpeech;
+  private readonly speech: Speech;
   private readonly mouth: MouthDriver;
   private controller: AbortController | null = null;
   private streamDone = true;
@@ -103,6 +105,7 @@ export class Conversation {
     }
     if (turn !== this.turn) return;
     if (!heardText && !reportedError) this.deps.events.onError(EMPTY_TURN_MESSAGE);
+    this.speech.end();
     this.streamDone = true;
     this.controller = null;
     this.settleIfFinished();
@@ -118,7 +121,11 @@ export class Conversation {
     this.settleIfFinished();
     const mouth = this.mouth.frame();
     const level = Math.max(mouth.aa, mouth.oh, mouth.ou, mouth.ee, mouth.ih);
-    return { mouth: level === 0 ? { ...CLOSED_MOUTH } : mouth, level };
+    return { mouth: level === 0 ? { ...CLOSED_MOUTH } : mouth, level, emotion: this.speech.emotion() };
+  }
+
+  silence(): void {
+    this.speech.silence();
   }
 
   private settleIfFinished(): void {

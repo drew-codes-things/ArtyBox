@@ -10,6 +10,8 @@ import { ARM_DOWN_ANGLE, T_POSE_REST, armSpreadFor, inFrame, isMirroredFrame, me
 import { CROWN_ABOVE_HEAD_BONE, REFERENCE_BODY_HEIGHT } from "./framing";
 import { halfWidthInBand } from "./bodywidth";
 import { CLOSED_MOUTH, type MouthWeights } from "./visemes";
+import { FACE_EXPRESSIONS, NEUTRAL_FACE, easeFace, faceFor, type FaceWeights } from "./expression";
+import type { Emotion } from "./speech";
 
 const MAX_REST_UPPER_FOR_SPREAD = 0.35;
 const HAND_BAND_MARGIN = 0.1;
@@ -93,6 +95,8 @@ export class Avatar {
   private lastBigGestureAt = -Infinity;
   private lastCheckAt = -Infinity;
   private mouth: MouthWeights = { ...CLOSED_MOUTH };
+  private face: FaceWeights = { ...NEUTRAL_FACE };
+  private faceTarget: FaceWeights = { ...NEUTRAL_FACE };
   private pose = emptyPose();
   private ownUrls = new Set<string>();
   private loadingManager = new THREE.LoadingManager();
@@ -215,6 +219,10 @@ export class Avatar {
 
   setMouth(weights: MouthWeights): void {
     this.mouth = weights;
+  }
+
+  setEmotion(emotion: Emotion): void {
+    this.faceTarget = faceFor(emotion);
   }
 
   headHeight(): number {
@@ -400,6 +408,7 @@ export class Avatar {
     this.updateGlance(deltaSeconds);
     if (!this.clipIsDriving()) this.updatePose(deltaSeconds);
     this.applyMouth();
+    this.applyFace(deltaSeconds);
     this.resetSpringsAfterFirstPose(this.vrm);
     this.vrm.update(deltaSeconds);
   }
@@ -558,6 +567,13 @@ export class Avatar {
   private mirroredFrame = false;
   private armSpread = 0;
   private armRests: Record<ArmSide, ArmRest> = { left: T_POSE_REST, right: T_POSE_REST };
+
+  private applyFace(deltaSeconds: number): void {
+    const expressions = this.vrm?.expressionManager;
+    if (!expressions) return;
+    this.face = easeFace(this.face, this.faceTarget, deltaSeconds);
+    for (const name of FACE_EXPRESSIONS) expressions.setValue(name, this.face[name]);
+  }
 
   private applyMouth(): void {
     const expressions = this.vrm?.expressionManager;

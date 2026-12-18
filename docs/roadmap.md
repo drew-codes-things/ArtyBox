@@ -4,10 +4,9 @@ Maps the remaining parts of checklist items 3 to 6 and 42.
 
 ## Item 3: an ordinary place to talk
 
-Done: starry scene, centred character, close-up and full-length camera, captions, reduced motion, AI disclosure, text path.
+Done: starry scene, centred character, close-up and full-length camera, captions, reduced motion, AI disclosure, text path, spoken replies sentence by sentence with the mouth following the real audio.
 
 Remaining:
-- Spoken reply voice: a TTS source feeding `AudioQueue.enqueue`. The mouth already switches to the analyser when audio plays.
 - Conversation style: short spoken replies, natural pauses, follow-up questions and silence while the user thinks. This belongs in the request (system hint) and the turn logic, not the brain.
 - Camera move from close-up to full length during a conversation, not only by the switch.
 - Per-user handoff from a chat thread (item 2), and returning the transcript.

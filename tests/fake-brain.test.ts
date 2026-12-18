@@ -9,13 +9,14 @@ interface FakeBrain {
   server: import("node:http").Server;
   requests: unknown[];
   stats: { aborted: number };
+  speeches: string[];
 }
 
 let running: FakeBrain | null = null;
 
-async function start(): Promise<string> {
+async function start(options: object = {}): Promise<string> {
   const module = (await import(BRAIN_MODULE)) as { createFakeBrain(options: object): FakeBrain };
-  running = module.createFakeBrain({ delayMs: 0, reply: "ok" });
+  running = module.createFakeBrain({ delayMs: 0, reply: "ok", ...options });
   await new Promise<void>((resolveListen) => running!.server.listen(0, "127.0.0.1", resolveListen));
   return `http://127.0.0.1:${(running.server.address() as AddressInfo).port}`;
 }
@@ -49,5 +50,26 @@ describe("fake brain request size", () => {
     );
     expect([400, "closed"]).toContain(outcome);
     expect(running?.requests).toHaveLength(0);
+  });
+});
+
+describe("fake brain voice", () => {
+  const speak = (base: string, text: string) =>
+    fetch(`${base}/v1/speech`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+
+  it("answers a sentence with a WAV as long as the text asks for", async () => {
+    const base = await start({ speakMsPerChar: 10 });
+    const response = await speak(base, "Hello there.");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("audio/wav");
+    expect(new TextDecoder().decode(bytes.slice(0, 4))).toBe("RIFF");
+    expect(new DataView(bytes.buffer).getUint32(40, true)).toBe(Math.round(8000 * 0.12) * 2);
+    expect(running?.speeches).toEqual(["Hello there."]);
+  });
+
+  it("has no voice unless asked, like an Arty without one", async () => {
+    const base = await start();
+    expect((await speak(base, "Hello.")).status).toBe(404);
   });
 });

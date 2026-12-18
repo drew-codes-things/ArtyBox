@@ -1,9 +1,13 @@
-import { CLOSED_MOUTH, type MouthWeights, type TextTimedSpeech } from "./visemes";
+import { CLOSED_MOUTH, type MouthWeights } from "./visemes";
 import { opennessToMouth, smoothOpenness, volumeToOpenness } from "./volume";
 
 export interface VolumeSource {
   isPlaying(): boolean;
   volume(): number;
+}
+
+export interface TimedMouth {
+  mouth(): MouthWeights;
 }
 
 export class MouthDriver {
@@ -12,7 +16,7 @@ export class MouthDriver {
 
   constructor(
     private readonly audio: VolumeSource,
-    private readonly speech: TextTimedSpeech,
+    private readonly speech: TimedMouth,
   ) {}
 
   frame(): MouthWeights {

@@ -1,3 +1,5 @@
+import type { Emotion, Speech } from "./speech";
+
 export interface MouthWeights {
   aa: number;
   ih: number;
@@ -55,7 +57,7 @@ export function timelineDurationMs(timeline: TimedViseme[]): number {
   return timeline.length === 0 ? 0 : timeline[timeline.length - 1].endMs;
 }
 
-export class TextTimedSpeech {
+export class TextTimedSpeech implements Speech {
   private text = "";
   private elapsedMs = 0;
   private stopped = false;
@@ -102,6 +104,14 @@ export class TextTimedSpeech {
   isFinished(): boolean {
     return this.spokenCount >= Array.from(this.text).length;
   }
+
+  end(): void {}
+
+  emotion(): Emotion {
+    return "neutral";
+  }
+
+  silence(): void {}
 
   stop(): void {
     this.text = this.spokenText();
