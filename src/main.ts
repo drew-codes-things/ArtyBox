@@ -2,7 +2,7 @@ import { BACKGROUNDS, failureNotice, parseBackground, type AppliedBackground, ty
 import { Avatar, type AvatarState } from "./avatar";
 import { AudioQueue } from "./audio";
 import { fetchModels, ModelSelection, type BrainModel } from "./models";
-import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, ROUTE_TIMEOUT_MS, saveServerChoice, STORED_MODEL_KEY } from "./server";
+import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, saveServerChoice, SERVER_CHECK_WAIT_MS, STORED_MODEL_KEY } from "./server";
 import { SettleGate, streamAfterSettle } from "./session";
 import { SentenceAnnouncer } from "./announcer";
 import { showCaption } from "./captions";
@@ -205,7 +205,7 @@ const serverGate = new SettleGate();
 
 const conversation = new Conversation({
   audio,
-  stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config, messages, signal, ROUTE_TIMEOUT_MS)),
+  stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config, messages, signal, SERVER_CHECK_WAIT_MS)),
   events: {
     onState: setState,
     onCaption: (spoken) => {

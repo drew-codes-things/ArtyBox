@@ -1,7 +1,7 @@
 import { BrainError } from "./brain";
 import { DEFAULT_MODEL, type KeyValueStore, type RoomConfig } from "./config";
 import { HOSTED_CHARACTERS_PATH, keyedInit } from "./hosted";
-import { fetchModelListing, isArtyListing, parseModels, type BrainModel, type ModelFetch } from "./models";
+import { fetchModelListing, isArtyListing, MODEL_LIST_TIMEOUT_MS, parseModels, type BrainModel, type ModelFetch } from "./models";
 
 export const STORED_MODEL_KEY = "artybox.model";
 export const STORED_SERVER_KEY = "artybox.server";
@@ -52,6 +52,7 @@ export async function fetchModelList(config: RoomConfig, fetchImpl: ModelFetch):
 }
 
 export const ROUTE_TIMEOUT_MS = 5000;
+export const SERVER_CHECK_WAIT_MS = MODEL_LIST_TIMEOUT_MS + ROUTE_TIMEOUT_MS;
 
 type CharacterProbe = "present" | "absent" | "unknown";
 

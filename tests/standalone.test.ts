@@ -4,9 +4,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { AddressInfo } from "node:net";
 import { describeFailure, streamChat } from "../src/brain";
 import { DEFAULT_MODEL, type KeyValueStore, type RoomConfig } from "../src/config";
-import { fetchModels, ModelSelection } from "../src/models";
+import { fetchModels, MODEL_LIST_TIMEOUT_MS, ModelSelection } from "../src/models";
 import { SettleGate, streamAfterSettle } from "../src/session";
-import { adaptConfig, chooseModel, chooseServer, detectServer, inspectServer, plainWording, fetchModelList, parseServerSetting, readServerChoice, saveServerChoice, STORED_MODEL_KEY, STORED_SERVER_KEY } from "../src/server";
+import { adaptConfig, chooseModel, chooseServer, detectServer, inspectServer, plainWording, fetchModelList, parseServerSetting, readServerChoice, ROUTE_TIMEOUT_MS, saveServerChoice, SERVER_CHECK_WAIT_MS, STORED_MODEL_KEY, STORED_SERVER_KEY } from "../src/server";
 import type { StreamEvent } from "../src/stream";
 import { startPlainServer, stopServer, type PlainServer } from "./helpers/plain-server";
 
@@ -350,6 +350,10 @@ describe("sending while the server kind is still being detected", () => {
     expect(slow.requests).toHaveLength(0);
     expect(fast.requests[0]?.body).toMatchObject({ model: "fast-model" });
     await gate.wait(2000);
+  });
+
+  it("holds a send for as long as the slowest server check can take", () => {
+    expect(SERVER_CHECK_WAIT_MS).toBeGreaterThanOrEqual(MODEL_LIST_TIMEOUT_MS + ROUTE_TIMEOUT_MS);
   });
 
   it("reports a missing config when nothing is connected", async () => {

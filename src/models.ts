@@ -27,6 +27,8 @@ export function parseModels(raw: unknown): BrainModel[] {
 
 export type ModelFetch = (url: string, init: RequestInit) => Promise<Pick<Response, "ok" | "status" | "json"> & { body?: Response["body"] }>;
 
+export const MODEL_LIST_TIMEOUT_MS = 15000;
+
 export function isArtyListing(raw: unknown): boolean {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return false;
   const auto = (raw as Record<string, unknown>).auto;
@@ -37,7 +39,7 @@ export async function fetchModelListing(config: RoomConfig, fetchImpl: ModelFetc
   const headers: Record<string, string> = { Accept: "application/json", ...config.accessHeaders };
   if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
   const response = await fetchImpl(`${config.baseUrl}/v1/models`, {
-    headers, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000),
+    headers, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(MODEL_LIST_TIMEOUT_MS),
   });
   if (!response.ok) {
     await response.body?.cancel();
