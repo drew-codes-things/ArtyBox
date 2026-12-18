@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { FETCHES_AHEAD, VoicedSpeech, type SentencePlayer, type VoiceFallback } from "../src/voiced";
+import { AUDIO_END_GRACE_MS, FETCHES_AHEAD, VoicedSpeech, type SentencePlayer, type VoiceFallback } from "../src/voiced";
 import { SENTENCE_PAUSE_MS } from "../src/speech";
 import type { VoiceAnswer } from "../src/voice";
 import { Conversation } from "../src/conversation";
@@ -237,6 +237,77 @@ describe("VoicedSpeech fallbacks", () => {
     speech.advance(25);
     expect(speech.spokenText()).toBe("He");
     expect(fallbacks).toEqual(["failed"]);
+  });
+});
+
+describe("VoicedSpeech when the audio is interrupted", () => {
+  it("shows the sentence at once, empties the player and finishes when the context is suspended mid-sentence", async () => {
+    const { speech, voice, played, player, state } = rig();
+    speech.reset();
+    speech.append("One. Two. ");
+    speech.end();
+    await voice.speakAll();
+    await startSentence(speech);
+    expect(played).toEqual(["One."]);
+    state.ready = false;
+    speech.advance(16);
+    expect(speech.spokenText()).toBe("One. ");
+    expect(player.stop).toHaveBeenCalled();
+    expect(player.isPlaying()).toBe(false);
+    for (let frame = 0; frame < 40; frame += 1) {
+      speech.advance(50);
+      await settle();
+    }
+    expect(played).toEqual(["One."]);
+    expect(speech.spokenText()).toBe("One. Two. ");
+    expect(speech.isFinished()).toBe(true);
+  });
+
+  it("stops a sentence the audio never finished once its time is up", async () => {
+    const { speech, voice, player } = rig();
+    speech.reset();
+    speech.append("Stuck one. ");
+    speech.end();
+    await voice.speakAll();
+    await startSentence(speech);
+    speech.advance(SECONDS_PER_SENTENCE * 1000 + AUDIO_END_GRACE_MS);
+    expect(speech.isFinished()).toBe(true);
+    expect(player.stop).toHaveBeenCalled();
+    expect(player.isPlaying()).toBe(false);
+  });
+
+  it("a new turn silences whatever the player still holds", () => {
+    const { speech, player } = rig();
+    speech.reset();
+    expect(player.stop).toHaveBeenCalledOnce();
+  });
+
+  it("after mute and unmute the later sentences are asked again without a false notice", async () => {
+    const { speech, voice, state, fallbacks } = rig();
+    speech.reset();
+    speech.append("One. Two. Three. Four. ");
+    speech.end();
+    state.ready = false;
+    speech.silence();
+    state.ready = true;
+    for (let frame = 0; frame < 60; frame += 1) {
+      speech.advance(50);
+      await settle();
+    }
+    const later = voice.asked.slice(FETCHES_AHEAD);
+    expect(later.length).toBeGreaterThan(0);
+    expect(later.every((entry) => !entry.signal.aborted)).toBe(true);
+    for (const entry of later) entry.answer({ kind: "audio", audio: new ArrayBuffer(2) });
+    await settle();
+    expect(fallbacks).toEqual([]);
+  });
+});
+
+describe("Conversation Stop with nothing in flight", () => {
+  it("still silences the player", () => {
+    const { conversation, audio } = voicedConversation([]);
+    expect(conversation.stop("stop")).toBeNull();
+    expect(audio.stop).toHaveBeenCalledOnce();
   });
 });
 

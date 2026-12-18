@@ -145,6 +145,7 @@ export class VoicedSpeech implements Speech {
   }
 
   reset(): void {
+    this.options.player.stop();
     this.dropPending();
     this.generation += 1;
     this.stream.reset();
@@ -240,15 +241,22 @@ export class VoicedSpeech implements Speech {
   }
 
   private advanceCurrent(track: Track, deltaMs: number): void {
+    if (track instanceof AudioTrack && !this.options.player.canPlay()) this.cutAudio(track);
     track.advance(deltaMs);
     if (!track.isDone()) return;
+    if (track instanceof AudioTrack && this.options.player.isPlaying()) this.options.player.stop();
     this.spoken += track.message.text;
     this.pauseLeftMs = track.message.pauseMs;
     this.current = null;
   }
 
+  private cutAudio(track: AudioTrack): void {
+    this.options.player.stop();
+    track.finishNow();
+  }
+
   private begin(message: SpokenSentence): void {
-    if (!message.audio) {
+    if (!message.audio || !this.options.player.canPlay()) {
       this.current = new TextTrack(message, this.msPerChar);
       return;
     }
@@ -292,9 +300,9 @@ export class VoicedSpeech implements Speech {
     this.options.player.stop();
     if (!this.sentenceMode || this.stopped) return;
     if (this.current instanceof AudioTrack) this.current.finishNow();
-    for (const entry of this.pending) {
+    for (const entry of this.pending.filter((pending) => pending.asked)) {
       entry.controller.abort();
-      if (entry.asked) entry.message = toSentence(entry.raw, null);
+      entry.message = toSentence(entry.raw, null);
     }
   }
 

@@ -12,6 +12,7 @@ export class AudioQueue {
   private queue: AudioBuffer[] = [];
   private current: AudioBufferSourceNode | null = null;
   private startedAt = 0;
+  private waking = false;
   private muted = false;
   private generation = 0;
 
@@ -19,7 +20,12 @@ export class AudioQueue {
 
   unlock(): void {
     const context = this.context ?? this.openContext();
-    if (context.state === "suspended") void context.resume().catch(() => undefined);
+    if (context.state === "running" || context.state === "closed") return;
+    this.waking = true;
+    const awake = (): void => {
+      this.waking = false;
+    };
+    context.resume().then(awake, awake);
   }
 
   private openContext(): AudioContext {
@@ -37,7 +43,8 @@ export class AudioQueue {
   }
 
   canPlay(): boolean {
-    return this.context !== null && this.context.state !== "closed" && !this.muted;
+    if (!this.context || this.muted) return false;
+    return this.context.state === "running" || (this.waking && this.context.state === "suspended");
   }
 
   async enqueue(encoded: ArrayBuffer): Promise<number> {

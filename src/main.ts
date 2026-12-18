@@ -604,7 +604,7 @@ function setupPushToTalk(): void {
   const begin = presence.whenPresent((source: string | number): void => {
     if (hold.press(source) !== "start") return;
     audio.unlock();
-    if (conversation.isBusy()) stopReply("barge-in");
+    stopReply("barge-in");
     dom.ptt.dataset.active = "true";
     talk.start();
   });
@@ -720,7 +720,7 @@ function wireControls(): void {
   });
   dom.stop.addEventListener("click", presence.whenPresent(() => stopReply("stop")));
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && presence.inRoom && conversation.isBusy()) stopReply("stop");
+    if (event.key === "Escape" && presence.inRoom) stopReply("stop");
   });
   dom.exit.addEventListener("click", leaveRoom);
   dom.reenter.addEventListener("click", enterRoom);

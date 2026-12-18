@@ -143,7 +143,10 @@ export class Conversation {
   }
 
   stop(reason: InterruptReason): InterruptRecord | null {
-    if (!this.isBusy()) return null;
+    if (!this.isBusy()) {
+      this.deps.audio.stop();
+      return null;
+    }
     const controller = this.controller;
     const record = interruptReply(
       {

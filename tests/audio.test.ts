@@ -70,6 +70,20 @@ describe("AudioQueue", () => {
     expect(context.resume).toHaveBeenCalledOnce();
   });
 
+  it("does not count a context that stays suspended or is interrupted as playable", async () => {
+    const { factory, context } = fakeContext("suspended");
+    context.resume = vi.fn(async () => {});
+    const queue = new AudioQueue(factory);
+    queue.unlock();
+    expect(queue.canPlay()).toBe(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(queue.canPlay()).toBe(false);
+    expect(await queue.enqueue(new ArrayBuffer(20))).toBe(0);
+    (context as { state: string }).state = "interrupted";
+    expect(queue.canPlay()).toBe(false);
+  });
+
   it("mute stops the sound at once and refuses more", async () => {
     const { factory, sources } = fakeContext();
     const queue = new AudioQueue(factory);
