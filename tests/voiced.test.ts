@@ -10,7 +10,7 @@ const MS_PER_CHAR = 10;
 
 function fakePlayer() {
   const played: string[] = [];
-  const state = { playing: false, ready: true };
+  const state = { playing: false, ready: true, position: 0 };
   const player: SentencePlayer & { finish(): void } = {
     enqueue: vi.fn(async (audio: ArrayBuffer) => {
       if (!state.ready) return 0;
@@ -19,6 +19,7 @@ function fakePlayer() {
       return SECONDS_PER_SENTENCE;
     }),
     isPlaying: () => state.playing,
+    position: () => (state.playing ? state.position : 0),
     canPlay: () => state.ready,
     stop: vi.fn(() => {
       state.playing = false;
@@ -71,7 +72,7 @@ async function startSentence(speech: VoicedSpeech): Promise<void> {
 
 describe("VoicedSpeech sentence messages", () => {
   it("plays each sentence as one message in order, captions following the audio", async () => {
-    const { speech, player, played, voice } = rig();
+    const { speech, player, played, voice, state } = rig();
     speech.reset();
     speech.append("Hello there. How are you? Fine");
     speech.end();
@@ -81,6 +82,7 @@ describe("VoicedSpeech sentence messages", () => {
     await startSentence(speech);
     expect(played).toEqual(["Hello there."]);
     expect(speech.spokenText()).toBe("");
+    state.position = 0.5;
     speech.advance(500);
     expect(speech.spokenText()).toBe("Hello ");
     player.finish();
@@ -95,16 +97,34 @@ describe("VoicedSpeech sentence messages", () => {
   });
 
   it("never starts the next sentence while the previous audio is still playing", async () => {
-    const { speech, played, voice } = rig();
+    const { speech, played, voice, state } = rig();
     speech.reset();
     speech.append("One. Two. ");
     speech.end();
     await voice.speakAll();
     await startSentence(speech);
+    state.position = 0.8;
     speech.advance(800);
     await settle();
     expect(played).toEqual(["One."]);
     expect(speech.spokenText()).toBe("One.");
+  });
+
+  it("follows the audio's own clock and never completes the caption before the audio ends", async () => {
+    const { speech, player, voice, state } = rig();
+    speech.reset();
+    speech.append("Short one. ");
+    speech.end();
+    await voice.speakAll();
+    await startSentence(speech);
+    speech.advance(1500);
+    expect(speech.spokenText()).toBe("");
+    state.position = 2;
+    speech.advance(16);
+    expect(speech.spokenText()).toBe("Short one.");
+    player.finish();
+    speech.advance(16);
+    expect(speech.spokenText()).toBe("Short one. ");
   });
 
   it("asks for at most a few sentences ahead", () => {
@@ -222,7 +242,7 @@ describe("VoicedSpeech fallbacks", () => {
 
 describe("VoicedSpeech stopping", () => {
   it("stop drops queued sentences, aborts their audio and nothing plays after", async () => {
-    const { speech, voice, played, player } = rig();
+    const { speech, voice, played, player, state } = rig();
     speech.reset();
     speech.append("One. Two. Three. ");
     speech.end();
@@ -230,6 +250,7 @@ describe("VoicedSpeech stopping", () => {
     first.answer({ kind: "audio", audio: new TextEncoder().encode(first.text).buffer as ArrayBuffer });
     await settle();
     await startSentence(speech);
+    state.position = 0.5;
     speech.advance(500);
     speech.stop();
     expect(player.stop).toHaveBeenCalled();
@@ -281,8 +302,9 @@ describe("VoicedSpeech stopping", () => {
 });
 
 function voicedConversation(events: StreamEvent[]) {
-  const { speech, player, played, voice } = rig();
+  const { speech, player, played, voice, state } = rig();
   const states: string[] = [];
+  const captions: string[] = [];
   const audio = { stop: vi.fn(() => player.stop()), isPlaying: () => player.isPlaying(), volume: () => (player.isPlaying() ? 0.2 : 0) };
   const conversation = new Conversation({
     audio,
@@ -292,13 +314,13 @@ function voicedConversation(events: StreamEvent[]) {
     },
     events: {
       onState: (state) => states.push(state),
-      onCaption: () => {},
+      onCaption: (spoken) => captions.push(spoken),
       onTool: () => {},
       onTurnStart: () => {},
       onError: () => {},
     },
   });
-  return { conversation, speech, player, played, voice, states, audio };
+  return { conversation, speech, player, played, voice, states, captions, audio, state };
 }
 
 describe("Conversation with a voice", () => {
@@ -328,6 +350,21 @@ describe("Conversation with a voice", () => {
     const frame = conversation.tick(16);
     expect(frame.level).toBeGreaterThan(0);
     expect(frame.emotion).toBe("happy");
+  });
+
+  it("Stop keeps the caption at what was heard, even though the audio clock stops with it", async () => {
+    const { conversation, voice, captions, state } = voicedConversation([{ type: "text", text: "Hello there friend. Bye. " }]);
+    await conversation.send("hello");
+    await voice.speakAll();
+    conversation.tick(16);
+    await settle();
+    state.position = 0.5;
+    conversation.tick(16);
+    const record = conversation.stop("stop");
+    expect(record?.spokenText).toBe("Hello ther");
+    for (let frame = 0; frame < 20; frame += 1) conversation.tick(50);
+    expect(captions.at(-1)).toBe("Hello ther");
+    expect(conversation.history.at(-1)).toEqual({ role: "assistant", content: "Hello ther" });
   });
 
   it("hold-to-talk barge-in stops the voice and drops what was queued", async () => {

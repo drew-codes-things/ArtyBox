@@ -13,6 +13,7 @@ function fakeContext(state: AudioContextState = "running", decode = (data: Array
   const sources: FakeSource[] = [];
   const context = {
     state,
+    currentTime: 0,
     destination: {},
     resume: vi.fn(async () => {
       context.state = "running";
@@ -48,6 +49,18 @@ describe("AudioQueue", () => {
     expect(queue.isPlaying()).toBe(true);
     sources[0].onended?.();
     expect(queue.isPlaying()).toBe(false);
+  });
+
+  it("reports how far the current sentence has played on the audio clock", async () => {
+    const { factory, context, sources } = fakeContext();
+    const queue = new AudioQueue(factory);
+    queue.unlock();
+    context.currentTime = 5;
+    await queue.enqueue(new ArrayBuffer(20));
+    context.currentTime = 6.5;
+    expect(queue.position()).toBe(1.5);
+    sources[0].onended?.();
+    expect(queue.position()).toBe(0);
   });
 
   it("resumes a suspended context on the gesture", () => {

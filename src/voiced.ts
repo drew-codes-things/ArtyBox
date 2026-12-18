@@ -5,6 +5,7 @@ import { CLOSED_MOUTH, MS_PER_CHAR, TextTimedSpeech, type MouthWeights } from ".
 export interface SentencePlayer {
   enqueue(encoded: ArrayBuffer): Promise<number>;
   isPlaying(): boolean;
+  position(): number;
   canPlay(): boolean;
   stop(): void;
 }
@@ -68,6 +69,7 @@ class AudioTrack implements Track {
   private elapsedMs = 0;
   private started = false;
   private cutShort = false;
+  private shown = 0;
 
   constructor(
     readonly message: SpokenSentence,
@@ -89,8 +91,10 @@ class AudioTrack implements Track {
   revealed(): string {
     if (this.cutShort) return this.message.text;
     if (!this.started) return "";
-    const share = Math.min(1, this.elapsedMs / this.durationMs);
-    return firstCharacters(this.message.text, Math.floor(Array.from(this.message.text).length * share));
+    const characters = Array.from(this.message.text).length;
+    const share = Math.min(1, (this.player.position() * MS_PER_SECOND) / this.durationMs);
+    this.shown = Math.max(this.shown, Math.min(characters - 1, Math.floor(characters * share)));
+    return firstCharacters(this.message.text, this.shown);
   }
 
   mouth(): MouthWeights {

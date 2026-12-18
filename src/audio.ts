@@ -11,6 +11,7 @@ export class AudioQueue {
   private samples = new Float32Array(ANALYSER_SIZE);
   private queue: AudioBuffer[] = [];
   private current: AudioBufferSourceNode | null = null;
+  private startedAt = 0;
   private muted = false;
   private generation = 0;
 
@@ -67,11 +68,17 @@ export class AudioQueue {
       this.playNext();
     };
     this.current = source;
+    this.startedAt = this.context.currentTime;
     source.start();
   }
 
   isPlaying(): boolean {
     return this.current !== null;
+  }
+
+  position(): number {
+    if (!this.current || !this.context) return 0;
+    return Math.max(0, this.context.currentTime - this.startedAt);
   }
 
   volume(): number {
