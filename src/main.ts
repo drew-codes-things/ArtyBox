@@ -23,6 +23,7 @@ import { Conversation } from "./conversation";
 import { Presence } from "./presence";
 import { PushToTalk, recognitionConstructor } from "./recognition";
 import { Room } from "./room";
+import { followViewport } from "./visiblearea";
 import {
   MISSING_VRM_NOTICE,
   authMode,
@@ -768,7 +769,9 @@ function wireControls(): void {
   window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", (event) => {
     if (localStorage.getItem(REDUCED_MOTION_KEY) === null) applyReducedMotion(event.matches);
   });
-  window.addEventListener("resize", () => stage?.room.resize());
+  const resizeStage = (): void => stage?.room.resize();
+  window.addEventListener("resize", resizeStage);
+  followViewport(window.visualViewport, resizeStage);
   window.addEventListener("pagehide", () => conversation.stop("exit"));
 }
 

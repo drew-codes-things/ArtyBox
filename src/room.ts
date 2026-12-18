@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { BackgroundHost, applyBackground, type AppliedBackground, type BackgroundFrame, type BackgroundId } from "./backgrounds";
 import { avatarClearDistance, closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "./framing";
+import { visibleArea } from "./visiblearea";
 import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type OrbitState } from "./orbit";
 
 export type CameraMode = "close" | "full";
@@ -82,8 +83,10 @@ export class Room {
   }
 
   resize(): void {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
+    const { width, height, top, keyboardOpen } = visibleArea(window.innerWidth, window.innerHeight, window.visualViewport);
+    const canvas = this.renderer.domElement;
+    canvas.style.top = keyboardOpen ? `${top}px` : "";
+    canvas.style.height = keyboardOpen ? `${height}px` : "";
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
