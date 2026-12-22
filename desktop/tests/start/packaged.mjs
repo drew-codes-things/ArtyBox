@@ -1,15 +1,23 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Cdp, sleep } from "../../../scripts/cdp.mjs";
 import { startStrictServer } from "./server.mjs";
 
-const PROGRAM = process.env.ARTYBOX_PROGRAM ?? fileURLToPath(new URL("../../dist/win-unpacked/ArtyBox.exe", import.meta.url));
+const PACKED = fileURLToPath(new URL("../../dist", import.meta.url));
+const OTHER_ARCH = process.arch === "x64" ? "" : `-${process.arch}`;
+const PROGRAMS = {
+  win32: `win${OTHER_ARCH}-unpacked/ArtyBox.exe`,
+  linux: `linux${OTHER_ARCH}-unpacked/artybox-desktop`,
+  darwin: `mac${OTHER_ARCH}/ArtyBox.app/Contents/MacOS/ArtyBox`,
+};
+const PROGRAM = process.env.ARTYBOX_PROGRAM ?? join(PACKED, PROGRAMS[process.platform]);
+const TEXTS = join(dirname(PROGRAM), process.platform === "darwin" ? ".." : ".");
 const DEBUG_PORT = Number(process.env.SMOKE_DEBUG_PORT ?? 9377);
 const WAIT_MS = 60000;
 const KEY = `made-up-${randomBytes(24).toString("hex")}`;
@@ -40,6 +48,12 @@ async function answer(value) {
   await closed;
 }
 
+test("the licence texts are packed with the program", () => {
+  assert.ok(existsSync(PROGRAM), `pack the program first: npm run pack:folder makes ${PROGRAM}`);
+  const texts = { LICENSE: /Apache License/, NOTICE: /ArtyBox/, "licenses/three.txt": /three\.js authors/, "licenses/three-vrm.txt": /pixiv/, "licenses/three-vrm-animation.txt": /pixiv/ };
+  for (const [name, words] of Object.entries(texts)) assert.match(readFileSync(join(TEXTS, name), "utf8"), words, name);
+});
+
 test("the packaged program starts hidden, connects and shows its page", async () => {
   const folder = mkdtempSync(join(tmpdir(), "artybox-packaged-"));
   const data = join(folder, "data");
@@ -51,6 +65,7 @@ test("the packaged program starts hidden, connects and shows its page", async ()
   try {
     await answer(address);
     await answer(KEY);
+    await answer("");
     const { cdp } = await pageAt("artybox://app/");
     await cdp.waitFor("document.body?.dataset.ready === 'true'", "the page", WAIT_MS);
     assert.equal(await cdp.evaluate("document.body.dataset.mode"), "scene");

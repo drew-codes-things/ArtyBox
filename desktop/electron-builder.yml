@@ -13,6 +13,14 @@ files:
 extraFiles:
   - from: ../LICENSE
     to: LICENSE
+  - from: ../NOTICE
+    to: NOTICE
+  - from: ../node_modules/three/LICENSE
+    to: licenses/three.txt
+  - from: ../node_modules/@pixiv/three-vrm/LICENSE
+    to: licenses/three-vrm.txt
+  - from: ../node_modules/@pixiv/three-vrm-animation/LICENSE
+    to: licenses/three-vrm-animation.txt
 extraMetadata:
   homepage: https://artybox.invalid
 electronFuses:
