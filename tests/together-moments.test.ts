@@ -337,3 +337,24 @@ describe("dropping and stopping", () => {
     expect(r.state.hushed).toBe(0);
   });
 });
+
+describe("busy checks", () => {
+  it("asks for nothing by itself while a reply is running or the app is not ready", async () => {
+    for (const blocked of [{ busy: true }, { ready: false }]) {
+      const r = rig();
+      Object.assign(r.state, blocked);
+      r.commentary.setFrequency("often");
+      await r.run(interval + 5);
+      expect(r.requests).toHaveLength(0);
+    }
+  });
+
+  it("refuses to ask on demand while a reply or the person is talking", () => {
+    for (const talking of ["busy", "speaking"] as const) {
+      const r = rig();
+      r.state[talking] = true;
+      expect(r.commentary.askNow({ position: 1, playing: true })).toBe("busy");
+      expect(r.requests).toHaveLength(0);
+    }
+  });
+});
