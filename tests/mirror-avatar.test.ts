@@ -34,6 +34,20 @@ describe("mirroring a character", () => {
     expect(Object.keys(pose.bones)).toContain("head");
   });
 
+  it("leaves out where the character looks when its owner stands in the room", async () => {
+    const main = (await loaded()).avatar;
+    const headOf = async (look: number) => {
+      main.lookYaw = look;
+      for (let frame = 0; frame < 120; frame += 1) main.update(1 / 30);
+      return { sent: samplePose(main.vrm!, false, true).bones.head, whole: samplePose(main.vrm!, false).bones.head };
+    };
+    const left = await headOf(-0.5);
+    const right = await headOf(0.5);
+    expect(Math.abs(left.whole[1] - right.whole[1])).toBeGreaterThan(0.3);
+    for (const { sent } of [left, right]) expect(Math.abs(sent[1])).toBeLessThan(0.01);
+    expect(main.vrm!.humanoid.getNormalizedBoneNode("head")!.rotation.y).toBeGreaterThan(0.3);
+  });
+
   it("remembers the file, the outfit rules and the attached items it is showing", async () => {
     const { avatar, file } = await loaded();
     expect(avatar.modelSource).toBe(file);

@@ -4,12 +4,14 @@ export interface RoomConfig {
   model: string;
   vrmUrl: string;
   plain?: boolean;
+  listsArty?: boolean;
   accessHeaders?: Record<string, string>;
   holdBody?: (body: string) => string;
   turnId?: string;
   toolsOff?: boolean;
   unremembered?: boolean;
   outfitIds?: readonly string[];
+  moves?: boolean;
 }
 
 export const DEFAULT_VRM_URL = `${import.meta.env.BASE_URL}avatars/default.vrm`;

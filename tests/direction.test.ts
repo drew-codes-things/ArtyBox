@@ -181,6 +181,16 @@ describe("moving the character", () => {
     expect(seen.shot).toBe("full");
   });
 
+  it("asks for the body pose to be let go before it poses the legs of a walk", () => {
+    const { direction, stage, run, boneNode } = rig("1");
+    const legWhenReleased: number[] = [];
+    stage.avatar.releasePose = () => void legWhenReleased.push(boneNode("leftUpperLeg").rotation.x);
+    direction.command("Step closer.");
+    run(0.3);
+    expect(legWhenReleased[0]).toBe(0);
+    expect(boneNode("leftUpperLeg").rotation.x).not.toBe(0);
+  });
+
   it("steps closer on the bare command and settles with straight legs", () => {
     const { direction, stage, seen, run, boneNode } = rig("1");
     expect(direction.command("Step closer.")).toBe(true);

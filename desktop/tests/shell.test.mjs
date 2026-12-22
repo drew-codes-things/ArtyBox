@@ -145,6 +145,15 @@ test("the server question closes a question of the page, which cannot cover it",
   await opening;
 });
 
+test("a question blocks the window it belongs to", async () => {
+  const { window, contents, event } = await open();
+  contents.ipc.emit("shell:ask", event, "Address?", "");
+  await settle();
+  const [dialog] = questions();
+  assert.equal(dialog.options.modal, true);
+  assert.equal(dialog.options.parent, window);
+});
+
 test("a server allowed at an earlier start is opened without a question", async () => {
   const { call } = await open({ servers: [SERVER] });
   assert.equal(await call("shell:open-server", SERVER), null);

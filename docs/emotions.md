@@ -83,25 +83,35 @@ data: {"object":"chat.completion.chunk","choices":[],"arty":{"cues":[{"type":"ou
 
 Unknown types, names, ids and fields are ignored, never shown and never an error.
 
+A cue of type `move` describes a new motion. It has no tag, so it can only be sent as an event; see [gestures.md](gestures.md).
+
 ## What ArtyBox does with a cue
 
-- **Feelings** follow the sentences and blend over about 0.3 s. One lasts for its length, until the next one, or until the reply is stopped. `neutral` ends the one before it. While she speaks the face is shown at half size and never blocks the mouth shapes.
+- **Feelings** follow the sentences and blend over about 0.3 s. One lasts for its length, until the next one, or until the reply is stopped. `neutral` ends the one before it. While the character speaks the face is shown at half size and never blocks the mouth shapes.
 - **Gestures** play only when nothing else moves the body, at least 8 s after the last gesture a reply asked for, and never the same one a reply asked for last. Movements ArtyBox makes by itself, such as the head tilt on sending, do not count for either rule. A wave or a bounce also has a 45 s pause, however it was started. A gesture that cannot start within 1.5 s is dropped. With reduced motion or in portrait mode none play.
 - **Outfits**: ArtyBox asks "Change into the outfit "Evening dress"?" with the name from the character's own outfit list, and changes only after a yes, every time. The question goes away on Stop, on the next message and when the character changes. At most one question per reply. An id the character does not have, or is already wearing, is ignored and does not use up that question. In portrait mode no outfit is asked about. For a character served by Arty, only outfits without `items` can be worn this way.
 - A remark beside a playing file uses at most one feeling, at strength 0.5 or less, and one `nod` or `tilt` every 3 minutes. Its request has an empty outfit list and an open outfit question stays.
 - At most 40 cues are used per reply.
-- Stop, Escape, talking over her, a new message and Exit clear everything that is waiting at once.
+- Stop, Escape, talking over it, a new message and Exit clear everything that is waiting at once.
 - If a reply carries no emotion, a light guess from the words may move the face a little. The person can turn that off.
 
 A character that lacks a face gets the nearest one it has. A face named like the emotion itself is used first, then these, in order: laughing, proud: happy, relaxed. Happy: relaxed. Worried: sad, surprised. Surprised: happy. Curious: surprised, happy, relaxed. Thinking: relaxed, sad. Shy, calm: relaxed, happy. Annoyed: angry, sad. VRM 0 names (joy, sorrow, fun) are read as their VRM 1 names (happy, sad, relaxed).
 
 ## How a server knows the page reads tags
 
-When the server type is Arty, every chat request body from ArtyBox carries one extra field. A plain server is sent nothing, and a server that does not know the field can ignore it.
+When the server type is Arty, the chat request for a reply carries one extra field. A film remark request carries it too, and the request the Moves panel makes does not. A plain server is sent nothing, and a server that does not know the field can ignore it.
 
 ```json
 {"reply_tags":{"version":1,"outfits":["day","evening"]}}
 ```
+
+When the page can show a move at that moment, the field also holds `"moves": true`:
+
+```
+{"reply_tags":{"version":1,"outfits":["day","evening"],"moves":true}}
+```
+
+It is there only while a character is loaded, nothing else holds its body, reduced motion is off and the page is not in portrait mode. Otherwise it is left out, never `false`. Film remarks never carry it. Send a `move` cue only for a request that has it, and only when the person asks for a move or one clearly fits. The format, an example event and the limits are in [gestures.md](gestures.md).
 
 `outfits` holds the ids the reply can ask for at that moment: outfits without `items` of the character served by Arty that is on screen, including the one being worn. They are plain ids (the form described above), at most 32. The list is empty in portrait mode, for a character loaded from a file or an add-on folder, and before a character has loaded. Ids from add-ons a person opened in the browser are never sent.
 

@@ -35,7 +35,7 @@ export class FakeElement extends FakeTarget {
   readonly attributes = new Map<string, string>();
   readonly style = { setProperty: () => undefined };
   readonly selectedOptions: FakeElement[] = [];
-  readonly ownerDocument = { activeElement: null };
+  readonly ownerDocument = { activeElement: null, createElementNS: (): FakeElement => new FakeElement() };
   private readonly parts = new Map<string, FakeElement>();
 
   constructor(private readonly createPart: (selector: string) => FakeElement = () => new FakeElement()) {
@@ -66,6 +66,10 @@ export class FakeElement extends FakeTarget {
 
   contains(): boolean {
     return false;
+  }
+
+  querySelectorAll(): FakeElement[] {
+    return [];
   }
 
   focus(): void {}

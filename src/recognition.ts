@@ -18,6 +18,7 @@ interface RecognitionInstance {
   onresult: ((event: RecognitionEvent) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
+  onaudiostart?: (() => void) | null;
   start(): void;
   stop(): void;
   abort(): void;
@@ -132,6 +133,7 @@ function retire(instance: RecognitionInstance): void {
   instance.onresult = null;
   instance.onerror = null;
   instance.onend = null;
+  instance.onaudiostart = null;
   instance.abort();
 }
 
@@ -145,6 +147,7 @@ function browserThenBridge(Browser: RecognitionConstructor, bridge: VoiceBridge)
     onresult: ((event: RecognitionEvent) => void) | null = null;
     onerror: ((event: { error: string }) => void) | null = null;
     onend: (() => void) | null = null;
+    onaudiostart: (() => void) | null = null;
     private current: RecognitionInstance | null = null;
     private released = false;
 
@@ -183,6 +186,7 @@ function browserThenBridge(Browser: RecognitionConstructor, bridge: VoiceBridge)
         this.run(new Bridge(), false);
       };
       instance.onend = () => this.end();
+      instance.onaudiostart = () => this.onaudiostart?.();
       instance.start();
     }
 
@@ -204,6 +208,7 @@ export interface PushToTalkHandlers {
   onTranscript(text: string, final: boolean): void;
   onEnd(finalText: string): void;
   onError(message: string, code?: string): void;
+  onWorking?(): void;
 }
 
 export class PushToTalk {
@@ -240,6 +245,7 @@ export class PushToTalk {
       this.instance = null;
       this.handlers.onEnd(this.heard);
     };
+    instance.onaudiostart = () => this.handlers.onWorking?.();
     this.instance = instance;
     instance.start();
   }

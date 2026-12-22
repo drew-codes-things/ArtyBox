@@ -1,4 +1,5 @@
 import type { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
+import { type Object3D, Quaternion } from "three";
 import { BONE_NAMES, type Pose, type Quaternion4 } from "./message";
 
 const PRECISION = 10000;
@@ -7,11 +8,18 @@ function round(value: number): number {
   return Math.round(value * PRECISION) / PRECISION;
 }
 
-export function samplePose(vrm: VRM, waving: boolean): Pose {
+function withoutTurn(node: Object3D): Quaternion {
+  const facing = node.rotation.clone();
+  facing.y = 0;
+  return new Quaternion().setFromEuler(facing);
+}
+
+export function samplePose(vrm: VRM, waving: boolean, hidesFacing = false): Pose {
   const bones: Record<string, Quaternion4> = {};
   for (const name of BONE_NAMES) {
     const node = vrm.humanoid.getNormalizedBoneNode(name as VRMHumanBoneName);
-    if (node) bones[name] = node.quaternion.toArray().map((part) => round(part as number)) as Quaternion4;
+    const rotation = node && hidesFacing && name === "head" ? withoutTurn(node) : node?.quaternion;
+    if (rotation) bones[name] = rotation.toArray().map((part) => round(part as number)) as Quaternion4;
   }
   const hips = vrm.humanoid.getNormalizedBoneNode("hips");
   const expressions: Record<string, number> = {};

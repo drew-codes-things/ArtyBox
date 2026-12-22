@@ -34,9 +34,14 @@
         <label class="check" id="character-choice" hidden>Character <select id="character"></select></label>
         <button type="button" id="load-vrm">Load VRM</button>
         <button type="button" id="addons-toggle" aria-expanded="false" aria-controls="addons">Add-ons</button>
+        <button type="button" id="gestures-toggle" aria-expanded="false" aria-controls="gestures-panel">Moves</button>
         <button type="button" id="stream-toggle" aria-expanded="false" aria-controls="stream-panel">Stream</button>
         <button type="button" id="together-toggle" aria-expanded="false" aria-controls="together">Together</button>
         <button type="button" id="connection">Connection</button>
+        <label class="check"><input type="checkbox" id="status-badge-setting" /> Status badge</label>
+        <button type="button" id="photo-open">Photo mode</button>
+        <button type="button" id="room-view" hidden>Put me in your room</button>
+        <span class="badge" id="room-secure" hidden></span>
         <label class="check"><input type="checkbox" id="face-guess" checked /> Guess feelings</label>
         <label class="check"><input type="checkbox" id="auto-camera" aria-label="Camera director" /> Director</label>
         <span class="moves" id="moves" role="group" aria-label="Move the character" aria-describedby="moves-note" hidden>
@@ -74,7 +79,9 @@
       <div id="addons-list"></div>
     </section>
 
+    <div id="status-badge" class="status-badge" aria-hidden="true" hidden></div>
     <section id="stream-panel" class="addons" role="region" aria-label="Stream output" hidden></section>
+    <section id="gestures-panel" class="addons" role="region" aria-label="Moves" hidden></section>
 
     <main class="bottom" id="bottom">
       <p id="notice" class="notice" role="alert" hidden></p>
@@ -91,6 +98,52 @@
         <button type="button" id="view-reset" aria-label="Reset view">Reset</button>
         <button type="button" id="camera-director" aria-pressed="true" aria-label="Auto camera director" hidden>Auto</button>
       </div>
+      <div id="room-controls" class="room-controls" role="group" aria-label="Character in your room" hidden>
+        <button type="button" id="room-move" data-room-action="move">Move</button>
+        <button type="button" data-room-action="turn-left" aria-label="Turn character left">&#8630;</button>
+        <button type="button" data-room-action="turn-right" aria-label="Turn character right">&#8631;</button>
+        <button type="button" data-room-action="smaller">Smaller</button>
+        <button type="button" data-room-action="bigger">Bigger</button>
+        <button type="button" data-room-action="real-size">Real size</button>
+        <button type="button" data-room-action="leave">Leave room</button>
+      </div>
+      <div id="touch-keys" class="touch-keys" role="group" aria-label="Touch the character">
+        <button type="button" data-touch="head">Pat head</button>
+        <button type="button" data-touch="arm">Tap arm</button>
+        <button type="button" data-touch="body">Poke body</button>
+      </div>
+      <p id="touch-announcer" class="sr-only" role="status" aria-live="polite"></p>
+      <section id="photo-panel" class="photo-panel" aria-label="Photo mode" hidden>
+        <label>Pose
+          <select id="photo-pose">
+            <option value="current">As it was</option>
+            <option value="relaxed">Relaxed</option>
+            <option value="wave">Wave</option>
+            <option value="tilt">Head tilt</option>
+            <option value="cheer">Cheer</option>
+          </select>
+        </label>
+        <label>Expression
+          <select id="photo-expression">
+            <option value="current">As it was</option>
+            <option value="neutral">Neutral</option>
+            <option value="happy">Happy</option>
+            <option value="sad">Sad</option>
+            <option value="surprised">Surprised</option>
+          </select>
+        </label>
+        <label>Backdrop
+          <select id="photo-backdrop">
+            <option value="scene">Scene</option>
+            <option value="plain">Plain colour</option>
+            <option value="clear">See-through</option>
+          </select>
+        </label>
+        <label id="photo-color-field" hidden>Colour <input type="color" id="photo-color" value="#5a6a9a" /></label>
+        <button type="button" id="photo-save">Save photo</button>
+        <button type="button" id="photo-close">Done</button>
+        <p id="photo-status" role="status" aria-live="polite"></p>
+      </section>
       <p id="captions" class="captions" aria-hidden="true" data-testid="captions"></p>
       <p id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="false"></p>
       <p id="handsfree-note" class="handsfree-note" hidden>Hands-free keeps the mic open. Your browser or app may send the audio to its speech service.</p>

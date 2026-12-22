@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
+    "smoke:continue": "node scripts/smoke-continue.mjs",
     "flash": "node scripts/flash.mjs",
     "sound": "node scripts/sound.mjs"
   },

@@ -2,7 +2,9 @@ import { ConfigError, STORED_API_KEY_KEY, type KeyValueStore, type RoomConfig } 
 
 export const SHELL_BRIDGE_NAME = "ArtyBoxShell";
 export const SHELL_KEY_PROMPT = "API key for that brain (kept in this computer's own secret store). Leave empty if it needs none.";
-export const KEY_NOT_KEPT_NOTICE = "This computer has no safe place for the key, so ArtyBox forgets it when you quit.";
+export const KEY_NOT_KEPT_NOTICE = "This computer has no safe place for the key, so ArtyBox forgets it when you quit, or when you close or minimise the window after using the microphone.";
+export const CHAT_LOST_ON_HIDE_NOTICE = "Closing or minimising this window now starts the chat afresh, because the microphone was used.";
+export const CHAT_AND_KEY_LOST_ON_HIDE_NOTICE = "Closing or minimising this window now loses the chat and the key, because the microphone was used.";
 
 export class ServerNotAllowedError extends ConfigError {
   constructor() {
@@ -37,6 +39,10 @@ export class ShellSession implements KeyValueStore {
 
   keyNotice(): string | null {
     return this.notKept ? KEY_NOT_KEPT_NOTICE : null;
+  }
+
+  hideWarning(): string {
+    return this.notKept ? CHAT_AND_KEY_LOST_ON_HIDE_NOTICE : CHAT_LOST_ON_HIDE_NOTICE;
   }
 
   getItem(key: string): string | null {

@@ -1,4 +1,5 @@
 import { ID_PATTERN } from "../addons/format";
+import { parseMove, type Move } from "../moves/format";
 
 export const CUE_PROTOCOL_VERSION = 1;
 
@@ -42,7 +43,12 @@ export interface OutfitCue {
   id: string;
 }
 
-export type Cue = EmotionCue | GestureCue | OutfitCue;
+export interface MoveCue {
+  type: "move";
+  move: Move;
+}
+
+export type Cue = EmotionCue | GestureCue | OutfitCue | MoveCue;
 
 export interface Feeling {
   emotion: Emotion;
@@ -74,9 +80,16 @@ export function makeCue(type: unknown, value: unknown, strength?: unknown, secon
   return null;
 }
 
+function moveCue(raw: unknown): MoveCue | null {
+  const move = parseMove(raw);
+  return move ? { type: "move", move } : null;
+}
+
 function cueFromEntry(entry: unknown): Cue | null {
   if (entry === null || typeof entry !== "object") return null;
-  const { type, name, id, strength, seconds } = entry as Record<string, unknown>;
+  const { type, ...rest } = entry as Record<string, unknown>;
+  if (type === "move") return moveCue(rest);
+  const { name, id, strength, seconds } = rest;
   return makeCue(type, type === "outfit" ? id : name, strength, seconds);
 }
 

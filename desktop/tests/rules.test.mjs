@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holdsPermission, hostEnd, isShellPage, mayAskForPermission, mayRequest, outsideLink, serverOrigin, staysInWindow } from "../src/rules.mjs";
+import { holdsPermission, hostEnd, isShellPage, mayAskForPermission, mayRequest, outsideLink, serverOrigin, SHARED_HOSTING, staysInWindow } from "../src/rules.mjs";
 
 const PAGE = "artybox://app/";
 const SERVER = "https://brain.example:8443";
@@ -36,9 +36,110 @@ test("the end of a host is what tells who owns it", () => {
     "http://192.0.2.7:8787": "192.0.2.7",
     "http://[2001:db8::1]:8787": "[2001:db8::1]",
     "https://brain.ex\u0430mple.test": "xn--exmple-4nf.test",
+    "https://brain.bank.com.xn--p1ai": "bank.com.xn--p1ai",
   };
   for (const [address, end] of Object.entries(ends)) assert.equal(hostEnd(address), end, address);
   assert.equal(serverOrigin("https://ex\u0430mple.test"), "https://xn--exmple-4nf.test");
+});
+
+test("under shared hosting the name shown is the one somebody registered, with the hosting name", () => {
+  const owners = {
+    "api.openai.com.evil.duckdns.org": "evil.duckdns.org",
+    "someone.github.io": "someone.github.io",
+    "a.b.pages.dev": "b.pages.dev",
+    "api.openai.com.someone-space.hf.space": "someone-space.hf.space",
+    "login.someone-space.static.hf.space": "someone-space.static.hf.space",
+    "a.bank.replit.app": "bank.replit.app",
+    "a.id-00-x.spock.replit.dev": "id-00-x.spock.replit.dev",
+    "bank.test.someone.ngrok.app": "someone.ngrok.app",
+    "bank.test.someone.ngrok.dev": "someone.ngrok.dev",
+    "bank.test.someone.ngrok-free.dev": "someone.ngrok-free.dev",
+    "bank.test.someone.loca.lt": "someone.loca.lt",
+    "bank.test.someone.deno.dev": "someone.deno.dev",
+    "bank.test.someone.glitch.me": "someone.glitch.me",
+    "bank.test.someone.surge.sh": "someone.surge.sh",
+    "bank.test.someone.ddns.net": "someone.ddns.net",
+    "bank.test.someone.hopto.org": "someone.hopto.org",
+    "x.s3.amazonaws.com": "x.s3.amazonaws.com",
+    "x.s3.eu-west-1.amazonaws.com": "x.s3.eu-west-1.amazonaws.com",
+    "x.s3.amazonaws.com.cn": "x.s3.amazonaws.com.cn",
+    "api.openai.com.s3.amazonaws.com": "com.s3.amazonaws.com",
+    "bank.test.evil.eu-west-1.elasticbeanstalk.com": "evil.eu-west-1.elasticbeanstalk.com",
+    "d111.cloudfront.net": "d111.cloudfront.net",
+    "x.blob.core.windows.net": "x.blob.core.windows.net",
+    "x.azurewebsites.net": "x.azurewebsites.net",
+    "x-abc123.westeurope-01.azurewebsites.net": "x-abc123.westeurope-01.azurewebsites.net",
+    "x.westeurope.cloudapp.azure.com": "x.westeurope.cloudapp.azure.com",
+    "x.web.app": "x.web.app",
+    "x.appspot.com": "x.appspot.com",
+    "x.uc.r.appspot.com": "x.uc.r.appspot.com",
+    "x-123.europe-west1.run.app": "x-123.europe-west1.run.app",
+    "x-abc-uc.a.run.app": "x-abc-uc.a.run.app",
+  };
+  for (const [host, owner] of Object.entries(owners)) assert.equal(hostEnd(`https://${host}/x`), owner, host);
+  assert.equal(hostEnd("https://brain.notcloudfront.net"), "notcloudfront.net");
+  assert.equal(hostEnd("https://github.io.evil.test"), "evil.test");
+  assert.equal(hostEnd("https://duckdns.org"), "duckdns.org");
+});
+
+const NGROK_REGIONS = ["", "ap.", "au.", "eu.", "in.", "jp.", "sa.", "us."];
+const ngrokOwners = (name) => NGROK_REGIONS.map((region) => `evil.${region}${name}`);
+const OWNERS_BY_HOSTING = {
+  "amazonaws.com": ["evil.s3.amazonaws.com", "evil.s3.eu-west-1.amazonaws.com", "evil.eu-west-1.compute.amazonaws.com"],
+  "amazonaws.com.cn": ["evil.s3.amazonaws.com.cn"],
+  "app.github.dev": ["evil.app.github.dev"],
+  "appspot.com": ["evil.appspot.com", "evil.uc.r.appspot.com"],
+  "azureedge.net": ["evil.azureedge.net"],
+  "azurewebsites.net": ["evil.azurewebsites.net", "evil.scm.azurewebsites.net", "evil.westeurope-01.azurewebsites.net", "evil.westus2-01.azurewebsites.net", "evil.scm.eastus2-01.azurewebsites.net"],
+  "blogspot.com": ["evil.blogspot.com"],
+  "cloudapp.azure.com": ["evil.westus2.cloudapp.azure.com"],
+  "cloudfront.net": ["evil.cloudfront.net"],
+  "core.windows.net": ["evil.blob.core.windows.net", "evil.z13.web.core.windows.net"],
+  "ddns.net": ["evil.ddns.net"],
+  "deno.dev": ["evil.deno.dev"],
+  "deno.net": ["evil.deno.net"],
+  "duckdns.org": ["evil.duckdns.org"],
+  "dynv6.net": ["evil.dynv6.net"],
+  "elasticbeanstalk.com": ["evil.elasticbeanstalk.com", "evil.eu-west-1.elasticbeanstalk.com"],
+  "firebaseapp.com": ["evil.firebaseapp.com"],
+  "fly.dev": ["evil.fly.dev"],
+  "github.io": ["evil.github.io"],
+  "gitlab.io": ["evil.gitlab.io"],
+  "glitch.me": ["evil.glitch.me"],
+  "herokuapp.com": ["evil.herokuapp.com"],
+  "hf.space": ["evil.hf.space", "evil.static.hf.space"],
+  "hopto.org": ["evil.hopto.org"],
+  "loca.lt": ["evil.loca.lt"],
+  "netlify.app": ["evil.netlify.app"],
+  "ngrok-free.app": ngrokOwners("ngrok-free.app"),
+  "ngrok-free.dev": ngrokOwners("ngrok-free.dev"),
+  "ngrok.app": ngrokOwners("ngrok.app"),
+  "ngrok.dev": ngrokOwners("ngrok.dev"),
+  "ngrok.io": ngrokOwners("ngrok.io"),
+  "ondigitalocean.app": ["evil.ondigitalocean.app"],
+  "onrender.com": ["evil.onrender.com"],
+  "pages.dev": ["evil.pages.dev"],
+  "r2.dev": ["evil.r2.dev"],
+  "repl.co": ["evil.repl.co"],
+  "replit.app": ["evil.replit.app"],
+  "replit.dev": ["evil.spock.replit.dev"],
+  "run.app": ["evil.run.app", "evil.a.run.app", "evil.europe-west1.run.app", "evil.europe-west10.run.app"],
+  "surge.sh": ["evil.surge.sh"],
+  "sytes.net": ["evil.sytes.net"],
+  "trycloudflare.com": ["evil.trycloudflare.com"],
+  "ts.net": ["evil.ts.net"],
+  "up.railway.app": ["evil.up.railway.app"],
+  "vercel.app": ["evil.vercel.app"],
+  "web.app": ["evil.web.app"],
+  "wixsite.com": ["evil.wixsite.com"],
+  "wordpress.com": ["evil.wordpress.com"],
+  "workers.dev": ["evil.workers.dev"],
+  "zapto.org": ["evil.zapto.org"],
+};
+
+test("every shared hosting name shows who owns the address under it", () => {
+  assert.deepEqual(Object.keys(SHARED_HOSTING).sort(), Object.keys(OWNERS_BY_HOSTING).sort());
+  for (const owner of Object.values(OWNERS_BY_HOSTING).flat()) assert.equal(hostEnd(`https://bank.test.${owner}/x`), owner, owner);
 });
 
 test("only http and https links open in the browser", () => {

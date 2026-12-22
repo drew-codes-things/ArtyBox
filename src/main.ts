@@ -12,6 +12,7 @@ import { TurnReporter } from "./turnreport";
 import { fetchModels, ModelSelection, type BrainModel } from "./models";
 import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, saveServerChoice, SERVER_CHECK_WAIT_MS, STORED_MODEL_KEY } from "./server";
 import { SettleGate, streamAfterSettle } from "./session";
+import { setupContinue } from "./continue";
 import { SHELL_KEY_PROMPT, ServerNotAllowedError, ShellSession, shellBridge } from "./shell";
 import { SentenceAnnouncer } from "./announcer";
 import { showCaption } from "./captions";
@@ -59,6 +60,11 @@ import { STANDARD_MODEL_LIMITS, type ModelLimits } from "./addons/modelguard";
 import { vrmFileProblem } from "./vrmfile";
 import { HoldTracker, abandonHold } from "./hold";
 import { GestureTracker } from "./gestures";
+import { ActivityTracker, watchActivity, watchOffline } from "./activity";
+import { StatusBadge } from "./statusbadge";
+import { wireTouch } from "./touch";
+import { PhotoMode } from "./photomode";
+import { mayTouch, photoStageFor } from "./stagerules";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
 import { HeardLine, heardInFilm } from "./together/heardline";
@@ -67,7 +73,12 @@ import type { FilmHold } from "./together/watch";
 import { wireDirection } from "./directorpanel";
 import type { VisibilityRules } from "./addons/outfit";
 import { setupStream } from "./mirror/controls";
+import type { Move } from "./moves/format";
+import { setupMoves } from "./moves/panel";
+import type { ChatMessage } from "./brain";
 import { sampleLights } from "./mirror/lights";
+import { MixedReality } from "./mixed/session";
+import { keepFocus, offerRoomView, wireRoomView } from "./mixed/setup";
 
 const REDUCED_MOTION_KEY = "artybox.reduced-motion";
 const PORTRAIT_KEY = "artybox.portrait";
@@ -95,6 +106,9 @@ const API_KEY_PROMPT = SHELL ? SHELL_KEY_PROMPT : "API key for that brain (kept 
 const SERVER_PROMPT = "Server type: auto, arty or plain. Auto detects it. Plain turns off the Arty-only extras for any OpenAI-compatible chat server.";
 const MODEL_PROMPT = "Model name for this server (leave empty to choose from its list when it has one).";
 const MODEL_PROMPT_ASK = "This server did not list its models. Type the model name to chat with.";
+const PORTRAIT_MOVE_NOTICE = "Moves are not shown in portrait mode.";
+const STILL_MOVE_NOTICE = "Reduce motion is on, so moves are not played.";
+const UNPLAYABLE_MOVE_NOTICE = "Not played: the character is busy, or the move is too fast to finish in 10 seconds.";
 const PLAIN_NOTICE = "Plain chat server mode: the Arty-only extras are off.";
 const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type one if the server needs it.";
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
@@ -217,7 +231,16 @@ function showConnectionNotice(...parts: (string | null)[]): void {
   showNotice(text.includes(keyNotice) ? text : `${text} ${keyNotice}`.trim());
 }
 
+function warnThatHidingLosesTheChat(): void {
+  if (!shellSession) return;
+  dom.handsFreeNote.textContent = shellSession.hideWarning();
+  dom.handsFreeNote.hidden = false;
+}
+
+const PAGE_QUESTION_NOTICE = "Left your room because ArtyBox had a question for you that only the page can show.";
+
 function ask(message: string, initial = ""): string | null {
+  mixed.leave(PAGE_QUESTION_NOTICE);
   return SHELL ? SHELL.ask(message, initial) : window.prompt(message, initial);
 }
 
@@ -225,9 +248,50 @@ const presence = new Presence([dom.header, dom.main]);
 const announcer = new SentenceAnnouncer();
 let lastSpoken = "";
 const audio = new AudioQueue();
+const activity = new ActivityTracker();
+const badge = new StatusBadge(element("status-badge"), dom.header, activity, element<HTMLInputElement>("status-badge-setting"), localStorage);
+const photo = new PhotoMode(
+  {
+    open: element<HTMLButtonElement>("photo-open"),
+    panel: element("photo-panel"),
+    pose: element<HTMLSelectElement>("photo-pose"),
+    expression: element<HTMLSelectElement>("photo-expression"),
+    backdrop: element<HTMLSelectElement>("photo-backdrop"),
+    color: element<HTMLInputElement>("photo-color"),
+    colorField: element("photo-color-field"),
+    save: element<HTMLButtonElement>("photo-save"),
+    close: element<HTMLButtonElement>("photo-close"),
+    status: element("photo-status"),
+  },
+  {
+    stage: () => photoStageFor(portraitOnly.value || mixed.active, stage),
+    restoreOrbit: (orbit) => stage?.room.setOrbit(orbit),
+    notice: showNotice,
+  },
+);
 const reducedMotion = { value: storedFlag(REDUCED_MOTION_KEY, prefersReducedMotion()) };
 const portraitOnly = { value: storedFlag(PORTRAIT_KEY, false) };
 const backgroundChoice: { value: BackgroundId } = { value: parseBackground(localStorage.getItem(BACKGROUND_KEY)) };
+
+const continuing = setupContinue({
+  messages: () => conversation.history,
+  isPresent: () => presence.inRoom,
+  isOpen: () => conversation.history.length > 0 || conversation.isBusy(),
+  replace: (messages) => {
+    resetModelConversation();
+    conversation.history.push(...messages);
+  },
+  notify: showNotice,
+  toggleAfter: dom.connection,
+  panelBefore: dom.captions,
+  fallbackFocus: dom.message,
+  bar: dom.header,
+  closeMenu: () => {
+    const isOpen = dom.header.dataset.menu === "open";
+    if (isOpen) dom.toolsToggle.click();
+    return isOpen;
+  },
+});
 
 function announce(sentences: string[]): void {
   for (const sentence of sentences) dom.announcer.append(document.createTextNode(`${sentence} `));
@@ -239,6 +303,7 @@ function setState(state: AvatarState): void {
   dom.status.textContent = STATE_LABELS[state];
   stage?.avatar.setState(state);
   dom.stop.hidden = !conversation.isBusy();
+  continuing.changed();
   together?.followSpeech();
 }
 
@@ -284,9 +349,13 @@ function askableOutfitIds(): string[] {
   return folderWardrobe.ids(stage.avatar.modelGeneration);
 }
 
+function canShowMove(): boolean {
+  return !portraitOnly.value && (stage?.avatar.canShowMoves() ?? false);
+}
+
 function turnConfig(toolsOff: boolean): RoomConfig | null {
   const turn = turns.tag(config, handsFree?.isOn() ?? false);
-  return turn && { ...turn, toolsOff, outfitIds: askableOutfitIds() };
+  return turn && { ...turn, toolsOff, outfitIds: askableOutfitIds(), moves: canShowMove() };
 }
 
 const speech = new VoicedSpeech({
@@ -315,16 +384,32 @@ const streamOutput = setupStream(
   { toggle: element<HTMLButtonElement>("stream-toggle"), pause: element<HTMLButtonElement>("stream-pause"), panel: element("stream-panel") },
   {
     avatar: () => (portraitOnly.value ? null : (stage?.avatar ?? null)),
-    lights: () => (stage ? sampleLights(stage.room.scene) : undefined),
+    lights: () => (stage && !mixed.active ? sampleLights(stage.room.scene) : undefined),
+    hidesFacing: () => mixed.active,
     advanceUnseen: () => advance(performance.now(), false),
     notify: showNotice,
   },
 );
 
+function sendQuietly(messages: ChatMessage[], signal: AbortSignal, outfitIds?: readonly string[]) {
+  return recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true, unremembered: true, outfitIds }, messages, signal, SERVER_CHECK_WAIT_MS));
+}
+
+function playAskedMove(move: Move): string | null {
+  if (portraitOnly.value) return PORTRAIT_MOVE_NOTICE;
+  if (reducedMotion.value) return STILL_MOVE_NOTICE;
+  return stage?.avatar.playMove(move) ? null : UNPLAYABLE_MOVE_NOTICE;
+}
+
+const moves = setupMoves(
+  { toggle: element<HTMLButtonElement>("gestures-toggle"), panel: element("gestures-panel") },
+  { request: (messages, signal) => sendQuietly(messages, signal), ready: () => config !== null && presence.inRoom, play: playAskedMove, storage: localStorage },
+);
+
 const conversation = new Conversation({
   audio,
   speech,
-  stream: (messages, signal, toolsOff) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => turnConfig(toolsOff), messages, signal, SERVER_CHECK_WAIT_MS)),
+  stream: (messages, signal, toolsOff) => watchActivity(recoverFromRefusedKey(streamAfterSettle(serverGate, () => turnConfig(toolsOff), messages, signal, SERVER_CHECK_WAIT_MS)), activity, signal),
   events: {
     onState: setState,
     onCaption: (spoken) => {
@@ -342,9 +427,11 @@ const conversation = new Conversation({
     },
     onGesture: (name) => portraitOnly.value || (stage?.avatar.playCuedGesture(name) ?? false),
     onOutfit: (id) => outfitAsk.ask(id),
+    onMove: (move) => portraitOnly.value || (stage?.avatar.playCuedMove(move) ?? false),
     onTurnStart: (aside) => {
       streamOutput.replyStarted();
       if (!aside) outfitAsk.dismiss();
+      continuing.turnStarted();
       announcer.reset();
       lastSpoken = "";
       dom.announcer.textContent = "";
@@ -357,6 +444,47 @@ const conversation = new Conversation({
       showNotice(config?.plain ? plainWording(message) : message);
       void light.check();
     },
+  },
+});
+
+const mixed = new MixedReality({
+  xr: () => navigator.xr,
+  stage: () => stage,
+  overlayRoot: () => document.body,
+  cannotStart: () => {
+    if (portraitOnly.value) return "Turn portrait mode off first.";
+    return stage?.avatar.isReady ? null : "The character is still loading. Try again in a moment.";
+  },
+  unlockAudio: () => audio.unlock(),
+  notify: showNotice,
+  message: () => (dom.notice.hidden ? dom.captions.textContent : dom.notice.textContent) ?? "",
+  cardOpen: () => !element("outfit-ask").hidden,
+  reducedMotion: () => reducedMotion.value,
+  mic: {
+    label: () => {
+      if (dom.handsFree.hidden) return null;
+      return dom.handsFree.dataset.state === "off" ? "Mic off" : "Mic on";
+    },
+    press: () => dom.handsFree.click(),
+  },
+  stop: () => stopReply("stop"),
+  createCanvas: () => document.createElement("canvas"),
+  entering: () => {
+    photo.leave();
+    stopLoops();
+    lastFrame = performance.now();
+    direction.halt();
+    direction.goHome();
+  },
+  frame: () => advance(performance.now(), true),
+  left: () => {
+    direction.goHome();
+    if (presence.inRoom) startLoops();
+  },
+  changed: ({ active, overlay }) => {
+    document.body.dataset.room = active ? "ar" : "page";
+    element("room-controls").hidden = !active || !overlay;
+    keepFocus(document, { enter: element("room-view"), first: element("room-move"), controls: element("room-controls"), fallback: dom.toolsToggle }, { active, overlay });
   },
 });
 
@@ -389,8 +517,11 @@ function advance(now: number, draw: boolean): void {
   if (stage && presence.inRoom && !portraitOnly.value) {
     stage.avatar.setMouth(result.mouth);
     stage.avatar.setFeeling(result);
-    direction.tick(deltaSeconds);
-    together?.animate(stage.avatar, stage.room, deltaSeconds, reducedMotion.value);
+    if (!photo.active) {
+      direction.tick(deltaSeconds);
+      together?.animate(stage.avatar, stage.room, deltaSeconds, reducedMotion.value);
+    }
+    mixed.lookAtPerson(stage.avatar);
     stage.avatar.setSpeech(result.level, lastSpoken);
     stage.avatar.update(deltaSeconds, elapsedMs / 1000);
     stage.room.setAmbience(result.level);
@@ -398,6 +529,7 @@ function advance(now: number, draw: boolean): void {
     stage.room.setWaving(stage.avatar.isWaving());
     stage.room.render(deltaSeconds, draw, stage.avatar.look, elapsedMs / 1000);
     showCameraMode(stage.room);
+    if (draw && !mixed.active) badge.frame(now, stage.avatar, stage.room.camera, dom.canvas);
   }
   streamOutput.tick();
 }
@@ -429,6 +561,7 @@ function startLoops(): void {
 
 function stopLoops(): void {
   cancelAnimationFrame(frameHandle);
+  badge.hide();
   window.clearInterval(liteTimer);
 }
 
@@ -462,7 +595,10 @@ function ensureStage(): Stage | null {
     if (room.appliedBackground.id !== requested) commitBackground(room.appliedBackground, requested);
     room.setScenery(storedScenery(localStorage));
     const avatar = new Avatar({ reducedMotion: reducedMotion.value });
-    avatar.onReadyChange = () => characterChanged();
+    avatar.onReadyChange = () => {
+      if (!avatar.isReady) mixed.characterChanging();
+      characterChanged();
+    };
     room.scene.add(avatar.root);
     avatar.bodyMotionStrength = BODY_MOTION_STRENGTH[parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY))];
     stage = { room, avatar };
@@ -595,6 +731,7 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
 }
 
 function setPortraitMode(on: boolean): void {
+  if (on) mixed.leave();
   portraitOnly.value = on;
   if (on) streamOutput.characterHidden();
   localStorage.setItem(PORTRAIT_KEY, on ? "1" : "0");
@@ -646,6 +783,7 @@ function resetModelConversation(): void {
   lastSpoken = "";
   dom.announcer.textContent = "";
   showCaption(dom.captions, "");
+  continuing.cleared();
   streamOutput.clearCaption();
 }
 
@@ -779,6 +917,8 @@ function stopReply(reason: "stop" | "exit" | "barge-in"): InterruptRecord | null
   outfitAsk.dismiss();
   direction.halt();
   stage?.avatar.stopSpeechMotion();
+  moves.cancel();
+  stage?.avatar.stopMove();
   dom.stop.hidden = true;
   if (record && record.failures.length > 0) showNotice(`Stopped, but part of it did not stop cleanly: ${record.failures.join("; ")}`);
   return record;
@@ -812,7 +952,7 @@ function holdSpeech(text: string, film: boolean): void {
 function setupComments(): Together {
   return setupTogether({
     toggle: dom.together,
-    request: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true, unremembered: true, outfitIds: [] }, messages, signal, SERVER_CHECK_WAIT_MS)),
+    request: (messages, signal) => sendQuietly(messages, signal, []),
     ready: () => config !== null && presence.inRoom,
     busy: () => conversation.isBusy(),
     personSpeaking: () => dom.ptt.dataset.active === "true" || dom.handsFree.dataset.state === "hearing",
@@ -864,12 +1004,23 @@ function setupVoiceSwitch(cancelHold: () => void): void {
       noteHeardLine();
       if (light.health.micProblem() === "muted") light.health.setMic(null);
     },
-    onWorking: () => light.health.setMic(null),
+    onWorking: () => {
+      light.health.setMic(null);
+      warnThatHidingLosesTheChat();
+    },
     onProblem: (problem) => {
       light.health.setMic(problem);
       showNotice(`Hands-free is off. ${micTrouble(problem).what} The status light says what to do.`);
     },
   });
+}
+
+function capturePointer(target: Element, pointerId: number): void {
+  try {
+    target.setPointerCapture(pointerId);
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error;
+  }
 }
 
 function setupPushToTalk(): () => void {
@@ -886,6 +1037,7 @@ function setupPushToTalk(): () => void {
     return audible;
   };
   const talk = new PushToTalk(Recognition, {
+    onWorking: warnThatHidingLosesTheChat,
     onTranscript: (text) => {
       light.health.setMic(null);
       if (filmHold?.wasAudible()) showPushedFilmWords(text);
@@ -928,7 +1080,7 @@ function setupPushToTalk(): () => void {
   };
   dom.ptt.addEventListener("pointerdown", (event) => {
     event.preventDefault();
-    dom.ptt.setPointerCapture(event.pointerId);
+    capturePointer(dom.ptt, event.pointerId);
     begin(event.pointerId);
   });
   dom.ptt.addEventListener("pointerup", (event) => end(event.pointerId));
@@ -956,8 +1108,10 @@ function setupPushToTalk(): () => void {
 }
 
 function leaveRoom(): void {
+  mixed.leave();
   streamOutput.switchOff();
   streamOutput.closePanel();
+  moves.closePanel();
   together?.close();
   handsFree?.off();
   stopReply("exit");
@@ -1006,7 +1160,7 @@ function wireCameraGestures(): void {
     if (next) changeOrbit(() => next);
   };
   dom.canvas.addEventListener("pointerdown", (event) => {
-    dom.canvas.setPointerCapture(event.pointerId);
+    capturePointer(dom.canvas, event.pointerId);
     gestures.down(event.pointerId, event.clientX, event.clientY);
   });
   dom.canvas.addEventListener("pointermove", (event) => apply(gestures.move(event.pointerId, event.clientX, event.clientY)));
@@ -1037,6 +1191,14 @@ function wireCameraGestures(): void {
 
 function wireControls(): void {
   wireCameraGestures();
+  wireTouch({
+    canvas: dom.canvas,
+    keys: element("touch-keys"),
+    announcer: element("touch-announcer"),
+    stage: () => stage,
+    allowed: () => mayTouch({ inRoom: presence.inRoom, photoActive: photo.active, portraitOnly: portraitOnly.value, mixedReality: mixed.active }),
+  });
+  watchOffline(window, activity, () => config?.baseUrl);
   bindScenery(element<HTMLSelectElement>("scenery"), localStorage, (choice) => stage?.room.setScenery(choice));
   dom.composer.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -1045,7 +1207,8 @@ function wireControls(): void {
   });
   dom.stop.addEventListener("click", presence.whenPresent(() => stopReply("stop")));
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && presence.inRoom) stopReply("stop");
+    if (event.key !== "Escape" || !presence.inRoom) return;
+    if (!photo.leave()) stopReply("stop");
   });
   dom.heardSend.addEventListener("click", sendHeardLine);
   dom.heardDrop.addEventListener("click", dropHeardLine);
@@ -1072,7 +1235,9 @@ function wireControls(): void {
     const open = dom.header.dataset.menu !== "open";
     dom.header.dataset.menu = open ? "open" : "closed";
     dom.toolsToggle.setAttribute("aria-expanded", String(open));
-    if (open) void fillModelChoices();
+    if (!open) return;
+    continuing.menuOpened();
+    void fillModelChoices();
   });
   dom.reduced.addEventListener("change", () => setReducedMotion(dom.reduced.checked));
   dom.portraitMode.addEventListener("change", () => setPortraitMode(dom.portraitMode.checked));
@@ -1097,6 +1262,12 @@ function wireControls(): void {
     if (config) void loadModel(config.vrmUrl, null, OWN_AVATARS.model, dom.character.value);
   });
   dom.loadVrm.addEventListener("click", () => dom.file.click());
+  wireRoomView(
+    { enter: element<HTMLButtonElement>("room-view"), secureNote: element("room-secure"), controls: element("room-controls"), body: document.body },
+    mixed,
+    document,
+    window,
+  );
   const browser = new AddonBrowser(
     {
       toggle: dom.addonsToggle,
@@ -1134,6 +1305,7 @@ function wireControls(): void {
     if (dom.header.dataset.menu !== "open") {
       browser.close();
       streamOutput.closePanel();
+      moves.closePanel();
     }
   });
   dom.exit.addEventListener("click", () => browser.leaveRoom());
@@ -1286,8 +1458,9 @@ async function boot(): Promise<void> {
   fillBackgroundChoices();
   wireControls();
   setupVoiceSwitch(setupPushToTalk());
-  jobHelper = setupJobHelper({ config: () => config, settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS), inRoom: () => presence.inRoom });
   together = setupComments();
+  jobHelper = setupJobHelper({ config: () => config, settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS), inRoom: () => presence.inRoom, announced: (news) => mixed.say(news) });
+  void offerRoomView(window, { enter: element<HTMLButtonElement>("room-view"), secureNote: element("room-secure") });
   dom.reduced.checked = reducedMotion.value;
   dom.bodyMotion.value = parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY));
   dom.faceGuess.checked = storedFlag(FACE_GUESS_KEY, true);
@@ -1295,6 +1468,7 @@ async function boot(): Promise<void> {
   showCaption(dom.captions, GREETING);
   announce([GREETING]);
   await connect();
+  continuing.announce();
   setPortraitMode(portraitOnly.value);
   if (!portraitOnly.value && config) await loadModel(config.vrmUrl, null, OWN_AVATARS.model);
   document.body.dataset.ready = "true";

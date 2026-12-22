@@ -20,6 +20,7 @@ export interface ConversationEvents {
   onError(message: string): void;
   onGesture?: CueActions["playGesture"];
   onOutfit?: CueActions["askOutfit"];
+  onMove?: CueActions["playMove"];
 }
 
 export interface ConversationDeps {
@@ -62,6 +63,7 @@ export class Conversation {
     this.cues = new CueDirector({
       playGesture: (name) => deps.events.onGesture?.(name) ?? true,
       askOutfit: (id) => deps.events.onOutfit?.(id) ?? false,
+      playMove: (move) => deps.events.onMove?.(move) ?? true,
     });
   }
 

@@ -43,6 +43,10 @@ export class ModelFaces {
     }
   }
 
+  expressionNames(): string[] {
+    return [...this.names.values()];
+  }
+
   faceFor({ emotion, strength }: Feeling, isSpeaking: boolean): FaceWeights {
     if (emotion === "neutral") return NEUTRAL_FACE;
     const choices: readonly FaceChoice[] = [[emotion, OWN_FACE_WEIGHT], ...NEAREST_FACES[emotion]];

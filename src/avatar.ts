@@ -6,7 +6,7 @@ import { BLOCKED_URL, STANDARD_MODEL_LIMITS, isAllowedModelUrl, modelFileProblem
 import { applyVisibility, restoreVisibility, type VisibilityRules } from "./addons/outfit";
 import type { ItemAttach } from "./addons/manifest";
 import { LatestOnly } from "./latest";
-import { ARM_DOWN_ANGLE, T_POSE_REST, armSpreadFor, inFrame, isMirroredFrame, measureArmRest, relativeToRest, relaxedArm, waveArm, waveRaise, type ArmAngles, type ArmRest, type ArmSide } from "./wave";
+import { ARM_DOWN_ANGLE, T_POSE_REST, armSpreadFor, inFrame, isMirroredFrame, measureArmRest, mirrorArm, relativeToRest, relaxedArm, waveArm, waveRaise, type ArmAngles, type ArmRest, type ArmSide } from "./wave";
 import { CROWN_ABOVE_HEAD_BONE, REFERENCE_BODY_HEIGHT } from "./framing";
 import { halfWidthInBand } from "./bodywidth";
 import { CLOSED_MOUTH, type MouthWeights } from "./visemes";
@@ -17,6 +17,11 @@ import { GestureGate } from "./cues/gesturegate";
 import { SpeechMotion } from "./speechmotion";
 import { SpeechOverlay } from "./speechoverlay";
 import { PoseFade, PoseLayer } from "./poselayers";
+import type { Move } from "./moves/format";
+import { MovePlayer } from "./moves/player";
+import { ReactionTrack } from "./reactions";
+import { PHOTO_NEUTRAL_FACE, capturePose, photoFace, restorePose, type PhotoLook, type PhotoPose, type PoseSnapshot } from "./photo";
+import type { TouchArea, TouchSide } from "./bodyarea";
 
 const MAX_REST_UPPER_FOR_SPREAD = 0.35;
 const HAND_BAND_MARGIN = 0.1;
@@ -24,6 +29,7 @@ const HAND_BAND_TOP_SHARE = 0.6;
 
 export type AvatarState = "listening" | "thinking" | "speaking";
 export type GestureName = CueGesture | "check";
+export type ReactionShown = "all" | "body" | "face";
 
 const BREATH_HZ = 0.27;
 const BREATH_CHEST = 0.018;
@@ -47,6 +53,14 @@ const SHIFT_SPINE_COUNTER = 0.015;
 const SHIFT_CHEST_COUNTER = 0.01;
 const SHIFT_HEAD_COUNTER = 0.012;
 const MIN_BODY_SCALE = 0.5;
+const MOUTH_SHAPES = ["aa", "ih", "ou", "ee", "oh"] as const;
+const PHOTO_WAVE_PROGRESS = 0.5;
+const PHOTO_TILT = 0.22;
+
+interface PhotoHold {
+  look: PhotoLook;
+  saved: { pose: PoseSnapshot; expressions: Map<string, number> } | null;
+}
 const NOD_ANGLE = 0.24;
 const SHAKE_ANGLE = 0.32;
 
@@ -84,6 +98,10 @@ export interface ClipPlayback {
 
 const PLAY_ONCE: ClipPlayback = { loop: false, holdsStill: false, calm: false };
 
+function repetition(loop: boolean): [THREE.AnimationActionLoopStyles, number] {
+  return loop ? [THREE.LoopRepeat, Infinity] : [THREE.LoopOnce, 1];
+}
+
 export interface AvatarOptions {
   reducedMotion: boolean;
 }
@@ -118,6 +136,7 @@ export class Avatar {
   private sinceMovingStart = Infinity;
   private readonly clipFade = new PoseFade();
   private readonly gestureLayer = new PoseLayer();
+  private readonly moves = new MovePlayer();
   private settledLoad = 0;
   private attachedItems = new Map<string, THREE.Object3D>();
   private activeAction: THREE.AnimationAction | null = null;
@@ -130,6 +149,9 @@ export class Avatar {
   private glanceTarget = new THREE.Vector2();
   private glance = new THREE.Vector2();
   private gesture: { name: GestureName; age: number } | null = null;
+  private readonly reactions = new ReactionTrack();
+  private photo: PhotoHold | null = null;
+  private cachedScale: number | null = null;
   private lastBigGestureAt = -Infinity;
   private lastCheckAt = -Infinity;
   private mouth: MouthWeights = { ...CLOSED_MOUTH };
@@ -261,9 +283,13 @@ export class Avatar {
     this.sinceClipStart = Infinity;
     this.sinceMovingStart = Infinity;
     this.clipFade.attach(this.humanoidJoints(vrm));
-    this.restHipsY = null;
+    this.restHips = vrm.humanoid.getNormalizedBoneNode("hips")?.position.clone() ?? new THREE.Vector3();
     this.springsNeedReset = true;
+    this.cachedScale = null;
+    this.reactions.stop();
+    if (this.photo) this.photo.saved = null;
     this.speechBody.attach(vrm, this.mirroredFrame);
+    this.moves.attach(vrm, this.mirroredFrame);
   }
 
   private humanoidJoints(vrm: VRM): THREE.Object3D[] {
@@ -273,6 +299,7 @@ export class Avatar {
 
   dispose(): void {
     if (!this.vrm) return;
+    this.moves.cancel();
     this.mixer?.stopAllAction();
     this.root.remove(this.vrm.scene);
     VRMUtils.deepDispose(this.vrm.scene);
@@ -331,6 +358,84 @@ export class Avatar {
     return { bottom, top: this.headHeight() + crown };
   }
 
+  bodyScale(): number {
+    this.cachedScale ??= Math.max(MIN_BODY_SCALE, this.bodyHeight() / REFERENCE_BODY_HEIGHT);
+    return this.cachedScale;
+  }
+
+  bonePoint(name: VRMHumanBoneName): THREE.Vector3 | null {
+    const bone = this.vrm?.humanoid.getRawBoneNode(name);
+    return bone ? bone.getWorldPosition(new THREE.Vector3()) : null;
+  }
+
+  react(area: TouchArea, side: TouchSide): ReactionShown | null {
+    if (!this.vrm || this.photo || this.gesture) return null;
+    const body = !this.isGesturing() && !this.bodyHeld;
+    const face = this.state !== "speaking";
+    if ((!body && !face) || !this.reactions.start(area, side)) return null;
+    if (body && face) return "all";
+    return body ? "body" : "face";
+  }
+
+  holdForPhoto(look: PhotoLook): void {
+    this.reactions.stop();
+    const struck = this.photo?.look.pose ?? "current";
+    this.photo = { look, saved: this.photo?.saved ?? null };
+    if (!this.vrm) return;
+    this.applyPhoto(this.vrm, this.photo, 0);
+    if (look.pose !== struck) this.settleSprings(this.vrm);
+  }
+
+  releasePhoto(): void {
+    const saved = this.photo?.saved;
+    this.photo = null;
+    if (!this.vrm || !saved) return;
+    restorePose(saved.pose);
+    for (const [name, value] of saved.expressions) this.vrm.expressionManager?.setValue(name, value);
+    this.vrm.update(0);
+  }
+
+  private applyPhoto(vrm: VRM, hold: PhotoHold, deltaSeconds: number): void {
+    const expressions = vrm.expressionManager;
+    if (this.springsNeedReset) this.strikePose(vrm, "relaxed");
+    hold.saved ??= {
+      pose: capturePose(this.humanoidNodes(vrm)),
+      expressions: new Map(this.photoExpressionNames().map((name) => [name, expressions?.getValue(name) ?? 0])),
+    };
+    restorePose(hold.saved.pose);
+    if (hold.look.pose !== "current") this.strikePose(vrm, hold.look.pose);
+    const chosen = hold.look.expression === "current" ? null : photoFace(hold.look.expression);
+    for (const [name, saved] of hold.saved.expressions) {
+      expressions?.setValue(name, chosen ? (chosen[name] ?? 0) : saved);
+    }
+    this.resetSpringsAfterFirstPose(vrm);
+    vrm.update(deltaSeconds);
+  }
+
+  private photoExpressionNames(): string[] {
+    return [...new Set([...MOUTH_SHAPES, ...Object.keys(PHOTO_NEUTRAL_FACE), ...this.faces.expressionNames(), "blink"])];
+  }
+
+  private humanoidNodes(vrm: VRM): THREE.Object3D[] {
+    const names = Object.keys(vrm.humanoid.normalizedHumanBones) as VRMHumanBoneName[];
+    return names.map((name) => vrm.humanoid.getNormalizedBoneNode(name)).filter((node) => node !== null);
+  }
+
+  private strikePose(vrm: VRM, pose: Exclude<PhotoPose, "current">): void {
+    for (const node of this.humanoidNodes(vrm)) node.quaternion.identity();
+    vrm.humanoid.getNormalizedBoneNode("hips")?.position.copy(this.restHips);
+    const target = emptyPose();
+    this.addArmsDown(target);
+    const raised = waveArm(PHOTO_WAVE_PROGRESS, this.armSpread);
+    if (pose === "tilt") target.rotations.get("head")!.z = PHOTO_TILT;
+    if (pose === "wave" || pose === "cheer") this.setArm(target, "right", raised);
+    if (pose === "cheer") this.setArm(target, "left", mirrorArm(raised));
+    for (const [bone, angles] of target.rotations) {
+      const local = inFrame(angles, this.mirroredFrame);
+      vrm.humanoid.getNormalizedBoneNode(bone)?.rotation.set(local.x, local.y, local.z);
+    }
+  }
+
   registerClip(name: string, vrma: VRMAnimation): void {
     if (!this.vrm) throw new Error("load a VRM before registering clips");
     const clip = createVRMAnimationClip(vrma, this.vrm);
@@ -381,11 +486,13 @@ export class Avatar {
   }
 
   isWaving(): boolean {
+    if (this.photo) return false;
     if (this.gesture?.name === "wave") return true;
     return this.clipIsDriving() && this.activeAction?.getClip().name === "wave";
   }
 
   needsWholeBody(): boolean {
+    if (this.moves.active) return this.moves.wholeBody;
     if (this.gesture) return BIG_GESTURES.has(this.gesture.name);
     if (!this.activeAction?.isRunning()) return false;
     const clip = this.activeAction.getClip();
@@ -405,7 +512,10 @@ export class Avatar {
   private chooseClip(clip: THREE.AnimationClip, loop: boolean): boolean {
     if (!this.mixer) return false;
     this.waitingClip = null;
-    if (this.activeAction?.getClip() === clip && this.activeAction.isRunning()) return true;
+    if (this.activeAction?.getClip() === clip && this.activeAction.isRunning()) {
+      this.activeAction.setLoop(...repetition(loop));
+      return true;
+    }
     if (this.sinceClipStart >= CLIP_SPACING_S) return this.runClip(clip, loop);
     this.waitingClip = { clip, loop };
     return true;
@@ -423,7 +533,7 @@ export class Avatar {
     this.beginClipChange();
     const next = this.mixer.clipAction(clip);
     next.reset();
-    next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    next.setLoop(...repetition(loop));
     next.clampWhenFinished = false;
     next.play();
     this.activeAction = next;
@@ -431,6 +541,7 @@ export class Avatar {
     if (!this.isCalmClip(clip)) {
       this.sinceMovingStart = 0;
       this.gesture = null;
+      this.moves.cancel();
     }
     return true;
   }
@@ -443,8 +554,13 @@ export class Avatar {
     this.returnTo = null;
   }
 
+  releasePose(): void {
+    this.restoreLayers();
+  }
+
   private restoreLayers(): void {
     this.clipFade.restore();
+    this.moves.restore();
     this.speechBody.restore();
     this.gestureLayer.restore();
   }
@@ -532,6 +648,7 @@ export class Avatar {
     else restoreVisibility(this.vrm.scene);
     this.look += 1;
     this.armSpread = this.measureArmSpread(this.vrm);
+    this.cachedScale = null;
   }
 
   private measureArmSpread(vrm: VRM): number {
@@ -547,6 +664,8 @@ export class Avatar {
   private withStraightBody<Result>(measure: () => Result): Result {
     const position = this.root.position.clone();
     const rotation = this.root.rotation.clone();
+    const parent = this.root.parent;
+    this.root.removeFromParent();
     this.root.position.set(0, 0, 0);
     this.root.rotation.set(0, 0, 0);
     this.root.updateMatrixWorld(true);
@@ -555,6 +674,7 @@ export class Avatar {
     } finally {
       this.root.position.copy(position);
       this.root.rotation.copy(rotation);
+      parent?.add(this.root);
       this.root.updateMatrixWorld(true);
     }
   }
@@ -593,7 +713,7 @@ export class Avatar {
   }
 
   triggerGesture(name: GestureName): boolean {
-    if (!this.vrm || this.gesture || this.waitingClip || this.keepsTheBody()) return false;
+    if (!this.vrm || this.isGesturing()) return false;
     if (this.reducedMotion && BIG_GESTURES.has(name)) return false;
     if (BIG_GESTURES.has(name) && this.clock - this.lastBigGestureAt < BIG_GESTURE_COOLDOWN_S) return false;
     if (name === "check" && this.clock - this.lastCheckAt < CHECK_COOLDOWN_S) return false;
@@ -621,8 +741,29 @@ export class Avatar {
     return true;
   }
 
-  private isGesturing(): boolean {
-    return this.gesture !== null || this.keepsTheBody();
+  canShowMoves(): boolean {
+    const isHeldByLoop = this.keepsTheBody() && this.activeAction!.loop !== THREE.LoopOnce;
+    return this.isReady && !this.reducedMotion && !this.bodyHeld && !isHeldByLoop;
+  }
+
+  playMove(move: Move): boolean {
+    if (!this.vrm || this.reducedMotion || this.bodyHeld || this.isGesturing()) return false;
+    return this.moves.play(move, this.armSpread);
+  }
+
+  playCuedMove(move: Move): boolean {
+    const name = JSON.stringify(move.steps);
+    if (!this.gate.allows(name, this.clock) || !this.playMove(move)) return false;
+    this.gate.noteCued(name, this.clock);
+    return true;
+  }
+
+  stopMove(): void {
+    this.moves.stop();
+  }
+
+  isGesturing(): boolean {
+    return this.gesture !== null || this.waitingClip !== null || this.moves.active || this.keepsTheBody();
   }
 
   private markGesture(name: GestureName): void {
@@ -632,9 +773,14 @@ export class Avatar {
 
   update(deltaSeconds: number, realSeconds = deltaSeconds): void {
     if (!this.vrm) return;
+    if (this.photo) {
+      this.applyPhoto(this.vrm, this.photo, deltaSeconds);
+      return;
+    }
     this.clock += deltaSeconds;
     this.sinceClipStart += realSeconds;
     this.sinceMovingStart += realSeconds;
+    this.reactions.advance(deltaSeconds);
     this.finishEndingClip(deltaSeconds);
     this.startWaitingClip();
     this.restoreLayers();
@@ -643,14 +789,21 @@ export class Avatar {
     this.updateBlink(deltaSeconds);
     this.updateGlance(deltaSeconds);
     this.ageGesture(deltaSeconds);
-    if (this.clipIsDriving()) this.layerGestureOverClip();
+    if (this.clipIsDriving()) this.layerOverClip();
     else this.updatePose(deltaSeconds);
     this.updateSpeechMotion(deltaSeconds);
+    this.updateMove(deltaSeconds);
     this.clipFade.apply(deltaSeconds);
     this.applyMouth();
     this.applyFace(deltaSeconds);
     this.resetSpringsAfterFirstPose(this.vrm);
     this.vrm.update(deltaSeconds);
+  }
+
+  private updateMove(deltaSeconds: number): void {
+    if (this.bodyHeld) this.moves.cancel();
+    else if (this.reducedMotion) this.moves.stop();
+    this.moves.apply(deltaSeconds);
   }
 
   private speechStrength(): number {
@@ -667,6 +820,11 @@ export class Avatar {
   private resetSpringsAfterFirstPose(vrm: VRM): void {
     if (!this.springsNeedReset) return;
     this.springsNeedReset = false;
+    this.settleSprings(vrm);
+  }
+
+  private settleSprings(vrm: VRM): void {
+    vrm.update(0);
     vrm.scene.updateMatrixWorld(true);
     vrm.springBoneManager?.reset();
   }
@@ -710,6 +868,7 @@ export class Avatar {
     this.addArmsDown(target);
     this.addStateMotion(target);
     this.addGesture(target);
+    this.addReaction(target);
     this.blendInto(target, deltaSeconds);
   }
 
@@ -795,6 +954,26 @@ export class Avatar {
     }
   }
 
+  private addReaction(target: Pose): void {
+    const reaction = this.reactions.frame(this.reducedMotion);
+    if (!reaction || this.keepsTheBody() || this.bodyHeld) return;
+    for (const [bone, angles] of Object.entries(reaction.bones)) {
+      const rotation = target.rotations.get(bone as VRMHumanBoneName)!;
+      rotation.x += angles.x;
+      rotation.y += angles.y;
+      rotation.z += angles.z;
+    }
+    target.hipsLift += reaction.hipsLift;
+  }
+
+  private layerOverClip(): void {
+    this.layerGestureOverClip();
+    if (!this.reactions.isActive) return;
+    const offsets = emptyPose();
+    this.addReaction(offsets);
+    this.addOffsetsOverClip(offsets);
+  }
+
   private layerGestureOverClip(): void {
     if (!this.gesture) return;
     const offsets = emptyPose();
@@ -841,18 +1020,11 @@ export class Avatar {
     }
     this.pose.hipsLift += (target.hipsLift - this.pose.hipsLift) * blend;
     const hips = this.vrm?.humanoid.getNormalizedBoneNode("hips");
-    if (hips) hips.position.y = this.pose.hipsLift + this.hipsRestHeight();
-  }
-
-  private hipsRestHeight(): number {
-    const hips = this.vrm?.humanoid.getNormalizedBoneNode("hips");
-    if (!hips) return 0;
-    if (this.restHipsY === null) this.restHipsY = hips.position.y;
-    return this.restHipsY;
+    if (hips) hips.position.y = this.pose.hipsLift + this.restHips.y;
   }
 
   private springsNeedReset = false;
-  private restHipsY: number | null = null;
+  private restHips = new THREE.Vector3();
   private mirroredFrame = false;
   private armSpread = 0;
   private armRests: Record<ArmSide, ArmRest> = { left: T_POSE_REST, right: T_POSE_REST };
@@ -860,7 +1032,8 @@ export class Avatar {
   private applyFace(deltaSeconds: number): void {
     const expressions = this.vrm?.expressionManager;
     if (!expressions) return;
-    this.face = easeFace(this.face, this.faces.faceFor(this.feeling, this.state === "speaking"), deltaSeconds);
+    const reaction = this.state === "speaking" ? null : this.reactions.frame(this.reducedMotion);
+    this.face = easeFace(this.face, reaction?.face ?? this.faces.faceFor(this.feeling, this.state === "speaking"), deltaSeconds);
     for (const [name, weight] of Object.entries(this.face)) expressions.setValue(name, weight);
   }
 
@@ -868,6 +1041,6 @@ export class Avatar {
     const expressions = this.vrm?.expressionManager;
     if (!expressions) return;
     const mouth = nearestShapes(this.mouth, expressions.expressionMap);
-    for (const shape of ["aa", "ih", "ou", "ee", "oh"] as const) expressions.setValue(shape, mouth[shape]);
+    for (const shape of MOUTH_SHAPES) expressions.setValue(shape, mouth[shape]);
   }
 }

@@ -5,6 +5,7 @@ import { MouthDriver, type VolumeSource } from "../src/mouth";
 import { CLOSE_MS, OPEN_MS, fitMouth, limitMouth, nearestShapes, smileOpening, soundedMouth } from "../src/mouthshape";
 import { GrowingMouthTrack, SentenceMouth, buildMouthTrack } from "../src/mouthtrack";
 import { englishSounds, looksEnglish } from "../src/phonetics";
+import { OTHER_SENTENCES, SHORT_ENGLISH_SENTENCES } from "./helpers/sentences";
 import { CLOSED_MOUTH, TextTimedSpeech, buildTimeline, timelineDurationMs, type MouthWeights, type TimedViseme } from "../src/visemes";
 import { VoicedSpeech } from "../src/voiced";
 import { VowelListener, type Spectrum, type VowelShape } from "../src/vowels";
@@ -155,6 +156,104 @@ describe("short phrases", () => {
   });
 });
 
+const WEAKLY_ENGLISH = ["Paris is a city in France.", "My cat was asleep.", "Is that one of mine?"];
+const WEAK_BUT_NOT_ENGLISH = ["Torno a casa in macchina.", "Het is in orde.", "Was ist in der Kiste?", "Is goed.", "Is, is, is."];
+
+describe("words that other languages use too", () => {
+  it.each(WEAKLY_ENGLISH)("reads %s as English", (sentence) => {
+    expect(looksEnglish(sentence)).toBe(true);
+  });
+
+  it.each(WEAK_BUT_NOT_ENGLISH)("does not take %s for English", (sentence) => {
+    expect(looksEnglish(sentence)).toBe(false);
+  });
+
+  it("never calls a sentence with a foreign letter English", () => {
+    expect(looksEnglish("The café is nice.")).toBe(false);
+  });
+
+  it("needs a known word, and at least as many English ones as foreign ones", () => {
+    for (const sentence of ["", "3.5", "Zzz."]) expect(looksEnglish(sentence)).toBe(false);
+    expect(looksEnglish("the und")).toBe(true);
+    expect(looksEnglish("the und der")).toBe(false);
+  });
+});
+
+const FOREIGN_WITH_SHARED_WORDS = [
+  "Amsterdam is in Nederland", "Wat is in de doos?", "Dat was in mei", "Het is koud", "Of was het gisteren?", "Jan is in de tuin", "Ze was in Utrecht", "Waar is mijn fiets?", "Alles is goed", "Hij was boos",
+  "Was passiert in Berlin?", "Was machst du?", "Was gibt es Neues?", "Er was in Hamburg", "Was kostet das in Euro?", "In Ordnung", "Was willst du in Rom?", "Warum ist er hier?", "Was los in Bonn?", "Na, was geht?",
+  "A my idziemy do domu", "A my co?", "Czekamy na was", "My was kochamy", "A was tu nie ma", "My tu zostaniemy", "Kot jest w domu", "A my w kinie", "Dobranoc wszystkim", "A on tam stoi",
+  "A my fydd yn mynd", "Sut wyt ti heddiw?", "Mae o yn y ty", "Dw i yn byw yn Aber", "Bore da a hwyl", "Is law y bont", "A oes heddwch?", "Diolch yn fawr", "Mae a wnelo ag arian",
+  "Voy a casa", "Vamos a ver", "A mi me gusta", "Mi casa es tu casa", "Hola a todos", "Llego a las dos", "Vive in situ", "Gracias a ti", "Estoy a punto", "A veces llueve",
+  "Torno a casa in macchina", "Vivo a Roma in centro", "Andiamo a Pisa in treno", "A dopo, ciao", "Sono in ritardo", "Vado a letto", "In bocca al lupo", "A presto in ufficio", "Siamo a Bari in ferie", "Penso a te",
+];
+const PLAIN_ENGLISH = [
+  "Paris is a city in France.", "My cat was asleep.", "Is that one of mine?", "Hello there", "Sure thing", "Good night", "Thank you", "See you soon", "I'm here", "Why not?",
+  "Good morning!", "It's done.", "London is a big place.", "That was a long day.", "My dog is asleep.", "It is a lot of work.", "This is my house.", "He is a kind man.", "It was my fault.", "Bob is my best friend.",
+  "Rome was a great empire.", "One of my books.", "My mum is a nurse.", "The box is empty.", "Where is it?", "She was tired.", "What a day!", "Is it open?", "Jane is a doctor in Leeds.", "My train was late.",
+  "Most of it is gone.", "It costs a lot of money.", "Cork is a port.", "My sister was born in May.",
+  "Tom was in a hurry.", "A cup of tea.", "Dinner is in an hour.", "Venice is full of water.", "Ben was at work in York.", "Time is money.",
+];
+
+describe("telling short English from other languages", () => {
+  it.each(FOREIGN_WITH_SHARED_WORDS)("does not take %s for English", (sentence) => {
+    expect(looksEnglish(sentence)).toBe(false);
+  });
+
+  it.each(PLAIN_ENGLISH)("reads %s as English", (sentence) => {
+    expect(looksEnglish(sentence)).toBe(true);
+  });
+});
+
+const ENGLISH_STILL_MISSED = ["Let us go.", "Fine by me.", "Of course.", "No problem."];
+const OTHER_STILL_TAKEN: string[] = [];
+const otherSentences = Object.values(OTHER_SENTENCES).flat();
+
+describe("a table of short sentences", () => {
+  it("holds 80 English and 80 others from at least 12 languages", () => {
+    expect([SHORT_ENGLISH_SENTENCES.length, otherSentences.length]).toEqual([80, 80]);
+    expect(Object.keys(OTHER_SENTENCES).length).toBeGreaterThanOrEqual(12);
+  });
+
+  it("takes all but the listed English sentences as English", () => {
+    expect(SHORT_ENGLISH_SENTENCES.filter((sentence) => !looksEnglish(sentence))).toEqual(ENGLISH_STILL_MISSED);
+  });
+
+  it("takes none of the other sentences as English", () => {
+    expect(otherSentences.filter(looksEnglish)).toEqual(OTHER_STILL_TAKEN);
+  });
+});
+
+describe("where a long reply is cut into parts", () => {
+  const isSettled = (reply: string): boolean => {
+    const growing = new GrowingMouthTrack();
+    const first = growing.build(reply, buildTimeline(reply, 50), 50)[0];
+    return growing.build(`${reply}x`, buildTimeline(`${reply}x`, 50), 50)[0] === first;
+  };
+
+  it("cuts at a space after the end of a sentence, not after any other word", () => {
+    expect(isSettled("moo. ")).toBe(true);
+    expect(isSettled("moo, ")).toBe(false);
+  });
+
+  it("cuts at a space once a sentence has grown long", () => {
+    expect(isSettled("moo ".repeat(100))).toBe(true);
+    expect(isSettled("moo ".repeat(99))).toBe(false);
+  });
+
+  it("cuts a very long word, but never through an emoji", () => {
+    expect(isSettled("a".repeat(800))).toBe(true);
+    expect(isSettled("a".repeat(799))).toBe(false);
+    const reply = `a${"😀".repeat(450)}`;
+    expect(buildMouthTrack(reply, 50)).toHaveLength(buildTimeline(reply, 50).length);
+  });
+
+  it("places a later part by characters, not by the units of an emoji", () => {
+    const reply = "😀. Ich.";
+    expect(buildMouthTrack(reply, 50)[3].startMs).toBeCloseTo(buildTimeline(reply, 50)[3].startMs);
+  });
+});
+
 describe("long text", () => {
   const streamed = (reply: string): TextTimedSpeech => {
     const speech = new TextTimedSpeech(50);
@@ -175,8 +274,17 @@ describe("long text", () => {
     expect(elapsedMs(() => streamed(".".repeat(4000)))).toBeLessThan(2000);
   });
 
-  it("takes a long reply with no punctuation in small pieces without stalling", () => {
-    expect(elapsedMs(() => streamed("the moon ".repeat(900)))).toBeLessThan(3000);
+  it("takes time in step with the length of a long reply with no punctuation", () => {
+    const fastestMs = (repeats: number): number => {
+      const reply = "the moon ".repeat(repeats);
+      const timeline = buildTimeline(reply, 50);
+      const grow = (): void => {
+        const growing = new GrowingMouthTrack();
+        for (let end = 4; end < reply.length + 4; end += 4) growing.build(reply.slice(0, end), timeline, 50);
+      };
+      return Math.min(...Array.from({ length: 3 }, () => elapsedMs(grow)));
+    };
+    expect(fastestMs(1200) / fastestMs(300)).toBeLessThan(9);
   });
 
   it.each(["the moon and you ".repeat(200), "a".repeat(2000), "😀".repeat(900), "Hello there.\n".repeat(80)])("builds the same long track in pieces as at once", (reply) => {
@@ -526,6 +634,31 @@ describe("guards", () => {
     const learnt = (clean as unknown as { voice: Map<VowelShape, Float64Array> }).voice.get(shape)!;
     voice.set(shape, learnt.map((level, band) => level + (bands.includes(band) ? shiftDb : 0)));
   };
+
+  const boosted = (spectrum: Spectrum, fromHz: number, toHz: number, db: number): Spectrum => ({
+    ...spectrum,
+    decibels: spectrum.decibels.map((level, bin) => (bin * BIN_HZ >= fromHz && bin * BIN_HZ < toHz ? level + db : level)),
+  });
+
+  it("still hears a vowel when one band holds no sound at all", () => {
+    const cut = boosted(voiced(SPOKEN_VOWELS.aa, 120), 2500, 3500, -Infinity);
+    expect(new VowelListener().hear(cut)).toEqual({ kind: "vowel", shape: "aa" });
+  });
+
+  it("decides between oo and ih by the second formant when the nearest shape is one of them", () => {
+    const sound = boosted(boosted(voiced(SPOKEN_VOWELS.ih, 120), 650, 950, 18), 150, 400, -8);
+    expect(new VowelListener().hear(sound)).toEqual({ kind: "vowel", shape: "ou" });
+  });
+
+  it("asks the same of a low first formant that is not near ee", () => {
+    for (const f2 of [1200, 1500]) expect(new VowelListener().hear(voiced([260, f2, 2400], 120))).toEqual({ kind: "vowel", shape: "ou" });
+    for (const f2 of [1700, 1800]) expect(new VowelListener().hear(voiced([400, f2, f2 + 700], 120))).toEqual({ kind: "vowel", shape: "ee" });
+  });
+
+  it("does not guess between oo and ih when the second formant is in neither place", () => {
+    const sound = boosted(voiced(SPOKEN_VOWELS.ih, 120), 800, 1750, 10);
+    expect(new VowelListener().hear(sound)).toEqual({ kind: "unsure" });
+  });
 
   it("corrects a voice by a limited amount only", () => {
     const listener = new VowelListener();

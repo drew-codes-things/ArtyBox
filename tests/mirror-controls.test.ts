@@ -26,7 +26,7 @@ afterEach(() => {
 function rig(shown: () => Avatar | null = () => avatar) {
   const elements = { toggle: new FakeElement("button"), pause: new FakeElement("button"), panel: new FakeElement("section") };
   const notify = vi.fn();
-  const controls = setupStream(elements as unknown as StreamElements, { avatar: shown, lights: () => undefined, advanceUnseen: vi.fn(), notify });
+  const controls = setupStream(elements as unknown as StreamElements, { avatar: shown, lights: () => undefined, hidesFacing: () => false, advanceUnseen: vi.fn(), notify });
   const inPanel = (test: (made: FakeElement) => boolean) => elements.panel.descendants().find(test)!;
   const power = inPanel((made) => made.textContent.startsWith("Switch stream output"));
   const status = inPanel((made) => made.getAttribute("role") === "status");

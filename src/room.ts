@@ -3,6 +3,7 @@ import { BackgroundHost, applyBackground, type AppliedBackground, type Backgroun
 import { avatarClearDistance, closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "./framing";
 import { visibleArea } from "./visiblearea";
 import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type CameraPose, type OrbitState } from "./orbit";
+import { takePicture, type PhotoBackdrop } from "./photo";
 import { SceneryLayer } from "./scenery/layer";
 import { SwapGate } from "./swapgate";
 import type { SceneryChoice } from "./scenery/mood";
@@ -12,6 +13,21 @@ import type { ShotName } from "./shots";
 import type { Spot } from "./walk";
 
 export type CameraMode = "close" | "full";
+
+function readPixels(source: HTMLCanvasElement): Uint8ClampedArray | null {
+  const copy = document.createElement("canvas");
+  copy.width = source.width;
+  copy.height = source.height;
+  const context = copy.getContext("2d");
+  if (!context) return null;
+  context.drawImage(source, 0, 0);
+  return context.getImageData(0, 0, copy.width, copy.height).data;
+}
+
+export interface PassthroughView {
+  restoreScene(): void;
+  restoreView(): void;
+}
 
 const DIRECTED_SMOOTHING = 1.4;
 const FOV = 28;
@@ -44,12 +60,13 @@ export class Room {
   private figure: Figure | null = null;
   private spot: Spot = { x: 0, z: 0 };
   private topInset = 0;
+  private passthrough = false;
   private readonly backgroundFrame: BackgroundFrame = { clock: 0, delta: 0, ambience: 0, reduced: false };
   appliedBackground!: AppliedBackground;
 
   constructor(canvas: HTMLCanvasElement, reducedMotion: boolean, background: BackgroundId) {
     this.reducedMotion = reducedMotion;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     try {
       this.setBackground(background);
@@ -73,8 +90,25 @@ export class Room {
     this.scenery.relight();
     this.appliedBackground = applyBackground(this.background, id);
     this.backgroundLook += 1;
-    this.renderer.setClearColor(this.appliedBackground.clearColor);
+    this.renderer.setClearColor(this.appliedBackground.clearColor, 1);
     return this.appliedBackground;
+  }
+
+  setPhotoBackdrop(backdrop: PhotoBackdrop, plainColor: string): void {
+    this.background.setSceneryHidden(backdrop !== "scene");
+    this.scenery.setHidden(backdrop !== "scene");
+    if (backdrop === "plain") this.renderer.setClearColor(plainColor, 1);
+    else this.renderer.setClearColor(this.appliedBackground.clearColor, backdrop === "clear" ? 0 : 1);
+  }
+
+  snapshot(): Promise<Blob> {
+    this.renderer.render(this.scene, this.camera);
+    const canvas = this.renderer.domElement;
+    return takePicture({
+      contextLost: () => this.renderer.getContext().isContextLost(),
+      pixels: () => readPixels(canvas),
+      encode: () => new Promise((resolve) => canvas.toBlob(resolve, "image/png")),
+    });
   }
 
   frame(focusHeight: number, bodyHeight: number, extent: { bottom: number; top: number }): void {
@@ -136,7 +170,38 @@ export class Room {
     this.resize();
   }
 
+  enterPassthrough(): PassthroughView {
+    const position = this.camera.position.clone();
+    const quaternion = this.camera.quaternion.clone();
+    this.passthrough = true;
+    this.scenery.dispose();
+    this.background.setHidden(true);
+    return {
+      restoreScene: () => {
+        this.passthrough = false;
+        this.background.setHidden(false);
+      },
+      restoreView: () => {
+        this.camera.position.copy(position);
+        this.camera.quaternion.copy(quaternion);
+        this.resize();
+      },
+    };
+  }
+
+  holdRenderer(): () => void {
+    const pixelRatio = this.renderer.getPixelRatio();
+    return () => {
+      this.renderer.xr.enabled = false;
+      this.renderer.xr.isPresenting = false;
+      this.renderer.setAnimationLoop(null);
+      this.renderer.setPixelRatio(pixelRatio);
+      this.resize();
+    };
+  }
+
   resize(): void {
+    if (this.renderer.xr?.isPresenting) return;
     const { width, height, top, keyboardOpen } = visibleArea(window.innerWidth, window.innerHeight, window.visualViewport);
     const canvas = this.renderer.domElement;
     canvas.style.top = keyboardOpen ? `${top}px` : "";
@@ -187,8 +252,12 @@ export class Room {
   }
 
   render(deltaSeconds: number, draw = true, characterLook = 0, elapsedSeconds = deltaSeconds): boolean {
-    this.clock += deltaSeconds;
     this.swapClock += elapsedSeconds;
+    if (this.passthrough) {
+      if (draw) this.renderer.render(this.scene, this.camera);
+      return draw;
+    }
+    this.clock += deltaSeconds;
     this.waveEase = this.reducedMotion ? 0 : stepWaveEase(this.waveEase, this.waving, deltaSeconds);
     const goal = this.cameraGoal();
     const rate = this.shot ? DIRECTED_SMOOTHING : CAMERA_FOLLOW_RATE;

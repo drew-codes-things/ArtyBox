@@ -128,7 +128,8 @@ export function adaptConfig(base: RoomConfig, choice: ServerChoice, kind: Server
   if (kind === "arty") return { config: base, needsName: false };
   const ids = listed.kind === "list" ? listed.ids : [];
   const model = chooseModel({ configured: base.model, stored: choice.model, ids });
-  return { config: { ...base, model: model ?? "", plain: true }, needsName: model === null };
+  const listsArty = listed.kind === "list" && listed.arty;
+  return { config: { ...base, model: model ?? "", plain: true, ...(listsArty && { listsArty }) }, needsName: model === null };
 }
 
 export function plainWording(message: string): string {

@@ -10,6 +10,62 @@ const IP_ADDRESS = /^(\[[0-9a-f:.]+\]|[0-9.]+)$/;
 const HOST_LABEL = /^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?$/;
 const COUNTRY_LABEL = /^([a-z]{2}|xn--.*)$/;
 const LABELS_AT_THE_END = 2;
+const NGROK_REGION = String.raw`(?:(?:ap|au|eu|in|jp|sa|us)\.)?`;
+const AMAZON_SERVICE = String.raw`(?:(?:s3[a-z0-9-]*|dualstack|execute-api|lambda-url|elb|compute(?:-\d)?|[a-z]{2}(?:-gov)?-[a-z]+-\d)\.)*`;
+export const SHARED_HOSTING = {
+  "amazonaws.com": AMAZON_SERVICE,
+  "amazonaws.com.cn": AMAZON_SERVICE,
+  "app.github.dev": "",
+  "appspot.com": String.raw`(?:[a-z]{2}\.r\.)?`,
+  "azureedge.net": "",
+  "azurewebsites.net": String.raw`(?:(?:scm|[a-z]+\d*-\d+)\.)*`,
+  "blogspot.com": "",
+  "cloudapp.azure.com": String.raw`(?:[a-z0-9]+\.)?`,
+  "cloudfront.net": "",
+  "core.windows.net": String.raw`(?:(?:blob|web|file|queue|table|dfs|z\d+)\.)*`,
+  "ddns.net": "",
+  "deno.dev": "",
+  "deno.net": "",
+  "duckdns.org": "",
+  "dynv6.net": "",
+  "elasticbeanstalk.com": String.raw`(?:[a-z]{2}(?:-gov)?-[a-z]+-\d\.)?`,
+  "firebaseapp.com": "",
+  "fly.dev": "",
+  "github.io": "",
+  "gitlab.io": "",
+  "glitch.me": "",
+  "herokuapp.com": "",
+  "hf.space": String.raw`(?:static\.)?`,
+  "hopto.org": "",
+  "loca.lt": "",
+  "netlify.app": "",
+  "ngrok-free.app": NGROK_REGION,
+  "ngrok-free.dev": NGROK_REGION,
+  "ngrok.app": NGROK_REGION,
+  "ngrok.dev": NGROK_REGION,
+  "ngrok.io": NGROK_REGION,
+  "ondigitalocean.app": "",
+  "onrender.com": "",
+  "pages.dev": "",
+  "r2.dev": "",
+  "repl.co": "",
+  "replit.app": "",
+  "replit.dev": String.raw`(?:[a-z0-9]+\.)?`,
+  "run.app": String.raw`(?:(?:a|[a-z]+-[a-z]+\d+)\.)?`,
+  "surge.sh": "",
+  "sytes.net": "",
+  "trycloudflare.com": "",
+  "ts.net": "",
+  "up.railway.app": "",
+  "vercel.app": "",
+  "web.app": "",
+  "wixsite.com": "",
+  "wordpress.com": "",
+  "workers.dev": "",
+  "zapto.org": "",
+};
+const HOSTING_PATTERNS = Object.entries(SHARED_HOSTING).map(([name, labelsBefore]) => `${labelsBefore}${name.replaceAll(".", String.raw`\.`)}`);
+const OWNED_NAME = new RegExp(String.raw`(?:^|\.)([^.]+\.(?:${HOSTING_PATTERNS.join("|")}))$`);
 
 function parse(address) {
   return typeof address === "string" && URL.canParse(address) ? new URL(address) : null;
@@ -27,6 +83,8 @@ function parseWeb(address) {
 export function hostEnd(address) {
   const { hostname } = new URL(address);
   if (IP_ADDRESS.test(hostname)) return hostname;
+  const owned = OWNED_NAME.exec(hostname);
+  if (owned) return owned[1];
   const labels = hostname.split(".");
   return labels.slice(COUNTRY_LABEL.test(labels.at(-1)) ? -LABELS_AT_THE_END - 1 : -LABELS_AT_THE_END).join(".");
 }

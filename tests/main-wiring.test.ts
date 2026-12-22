@@ -4,7 +4,9 @@ const seen = vi.hoisted(() => ({
   film: null as null | { onPanel(open: boolean): void },
   avatars: [] as { root: { position: { x: number; z: number }; rotation: { y: number } }; reducedMotion: boolean }[],
   sent: [] as string[],
-  voice: null as null | { talkOver(): void; send(text: string): void },
+  animated: 0,
+  panels: [] as string[],
+  voice: null as null | { talkOver(): void; send(text: string): void; onWorking(): void },
 }));
 
 vi.mock("three", async (original) => ({
@@ -84,7 +86,10 @@ vi.mock("../src/avatar", async () => {
       }
       setSpeech(): void {}
       stopSpeechMotion(): void {}
+      stopMove(): void {}
       update(): void {}
+      holdForPhoto(): void {}
+      releasePhoto(): void {}
     },
   };
 });
@@ -100,23 +105,30 @@ vi.mock("../src/audio", () => ({
 }));
 vi.mock("../src/figure", () => ({ measureFigure: () => ({ footY: 0, hipsY: 0.85, headY: 1.35, topY: 1.63, headHalfWidth: 0.13, bodyHeight: 1.6 }) }));
 vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} leaveRoom(): void {} } }));
-vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
+vi.mock("../src/helper/setup", () => ({
+  setupJobHelper: () => {
+    seen.panels.push("job helper");
+    return { connectionChanged: vi.fn() };
+  },
+}));
 vi.mock("../src/together/panel", () => ({
   setupTogether: (options: { onPanel(open: boolean): void }) => {
     seen.film = options;
-    return { filmAudible: () => false, holdFilm: () => ({ release: () => {} }), personSaid: () => {}, interrupt: () => {}, followSpeech: () => {}, animate: () => {}, close: () => {} };
+    seen.panels.push("film panel");
+    return { filmAudible: () => false, holdFilm: () => ({ release: () => {}, wasAudible: () => false }), personSaid: () => {}, interrupt: () => {}, followSpeech: () => {}, animate: () => void (seen.animated += 1), close: () => {} };
   },
 }));
 vi.mock("../src/healthlight", () => ({
   setupHealthLight: () => ({ check: async () => {}, health: { heardVoiceAnswer: () => {}, setMic: () => {}, micProblem: () => null, setVoice: () => {} } }),
 }));
 vi.mock("../src/handsfreeui", () => ({
-  setupHandsFree: (deps: { talkOver(): void; send(text: string): void }) => {
+  setupHandsFree: (deps: { talkOver(): void; send(text: string): void; onWorking(): void }) => {
     seen.voice = deps;
     return { isOn: () => false, off: () => {}, skipFilmLine: () => {} };
   },
 }));
 vi.mock("../src/conversation", () => ({
+  MAX_HISTORY_MESSAGES: 60,
   Conversation: class {
     readonly history: unknown[] = [];
     readonly cues = { guessesFromWords: true };
@@ -140,7 +152,7 @@ vi.mock("../src/conversation", () => ({
 }));
 
 class FakeElement extends EventTarget {
-  readonly ownerDocument = { activeElement: null };
+  readonly ownerDocument = { activeElement: null, createElementNS: (): FakeElement => new FakeElement() };
   hidden = false;
   disabled = false;
   checked = false;
@@ -162,6 +174,9 @@ class FakeElement extends EventTarget {
   }
   contains(): boolean {
     return false;
+  }
+  querySelectorAll(): FakeElement[] {
+    return [];
   }
   append(): void {}
   add(): void {}
@@ -385,6 +400,136 @@ describe("stopping a walk", () => {
   });
 });
 
+class SilentRecognition {
+  start(): void {}
+  stop(): void {}
+  abort(): void {}
+}
+
+describe("a pointer that is already gone", () => {
+  const noActivePointer = (): void => {
+    throw new DOMException("No active pointer with the given id is found.", "NotFoundError");
+  };
+
+  it("still turns the view on a drag", async () => {
+    const room = await page();
+    const { Room } = await import("../src/room");
+    const turned = vi.spyOn(Room.prototype, "setOrbit");
+    room.element("stage").setPointerCapture = noActivePointer;
+    room.fire("stage", "pointerdown", { pointerId: 1, clientX: 100, clientY: 100 });
+    room.fire("stage", "pointermove", { pointerId: 1, clientX: 300, clientY: 100 });
+    expect(turned).toHaveBeenCalled();
+  });
+
+  it.each(["stage", "ptt"])("is asked to keep sending to %s", async (id) => {
+    const room = await page({}, { SpeechRecognition: SilentRecognition });
+    const captured = vi.fn();
+    room.element(id).setPointerCapture = captured;
+    room.fire(id, "pointerdown", { pointerId: 7, clientX: 100, clientY: 100 });
+    expect(captured).toHaveBeenCalledWith(7);
+  });
+
+  it.each(["stage", "ptt"])("does not hide any other fault from %s", async (id) => {
+    const listening = vi.spyOn(FakeElement.prototype, "addEventListener");
+    const room = await page({}, { SpeechRecognition: SilentRecognition });
+    const target = room.element(id);
+    const pressed = listening.mock.calls.filter((call, index) => call[0] === "pointerdown" && listening.mock.contexts[index] === target).map((call) => call[1] as (event: unknown) => void);
+    target.setPointerCapture = () => {
+      throw new TypeError("broken");
+    };
+    const event = { pointerId: 1, clientX: 100, clientY: 100, button: 0, isPrimary: true, preventDefault: () => {} };
+    expect(() => pressed.forEach((listener) => listener(event))).toThrow("broken");
+  });
+
+  it("still starts and ends hold to talk", async () => {
+    const calls: string[] = [];
+    const room = await page({}, {
+      SpeechRecognition: class {
+        start(): void {
+          calls.push("start");
+        }
+        stop(): void {
+          calls.push("stop");
+        }
+        abort(): void {}
+      },
+    });
+    room.element("ptt").setPointerCapture = noActivePointer;
+    room.fire("ptt", "pointerdown", { pointerId: 1 });
+    room.fire("ptt", "pointerup", { pointerId: 1 });
+    expect(calls).toEqual(["start", "stop"]);
+  });
+});
+
+describe("the microphone in the desktop app", () => {
+  class Recognition {
+    onaudiostart: (() => void) | null = null;
+    start(): void {
+      this.onaudiostart?.();
+    }
+    stop(): void {}
+    abort(): void {}
+  }
+  class RefusedRecognition {
+    onerror: ((event: { error: string }) => void) | null = null;
+    onend: (() => void) | null = null;
+    start(): void {
+      this.onerror?.({ error: "not-allowed" });
+      this.onend?.();
+    }
+    stop(): void {}
+    abort(): void {}
+  }
+  const desktop = (keeps: boolean) => ({
+    SpeechRecognition: Recognition,
+    ArtyBoxShell: { ask: () => "typed-key", openServer: async () => null, saveKey: async () => keeps },
+  });
+
+  it.each([
+    ["hands-free", () => seen.voice!.onWorking()],
+    ["hold to talk", (room: Awaited<ReturnType<typeof page>>) => room.fire("ptt", "pointerdown", { pointerId: 1 })],
+  ])("says before the window is hidden that the chat will be lost after %s", async (_name, useMicrophone) => {
+    const room = await page({}, desktop(true));
+    expect(room.element("handsfree-note").textContent).toBe("");
+    useMicrophone(room);
+    expect(room.element("handsfree-note").textContent).toBe("Closing or minimising this window now starts the chat afresh, because the microphone was used.");
+    expect(room.element("handsfree-note").hidden).toBe(false);
+  });
+
+  it("says that the key goes too when the computer cannot keep it", async () => {
+    const room = await page({}, desktop(false));
+    seen.voice!.onWorking();
+    expect(room.element("handsfree-note").textContent).toBe("Closing or minimising this window now loses the chat and the key, because the microphone was used.");
+  });
+
+  it("says nothing of the kind when hold to talk is refused the microphone", async () => {
+    const room = await page({}, { ...desktop(true), SpeechRecognition: RefusedRecognition });
+    room.fire("ptt", "pointerdown", { pointerId: 1 });
+    expect(room.element("handsfree-note").textContent).toBe("");
+  });
+
+  it("says nothing of the kind before the microphone is heard from", async () => {
+    const room = await page({}, { ...desktop(true), SpeechRecognition: SilentRecognition });
+    room.fire("ptt", "pointerdown", { pointerId: 1 });
+    expect(room.element("handsfree-note").textContent).toBe("");
+  });
+
+  it("says nothing of the kind in a browser", async () => {
+    const room = await page({}, { SpeechRecognition: Recognition });
+    seen.voice!.onWorking();
+    room.fire("ptt", "pointerdown", { pointerId: 1 });
+    expect(room.element("handsfree-note").textContent).toBe("");
+  });
+});
+
+describe("the film panel and the job helper", () => {
+  it("sets up the film panel first, so that the film is in place when the job list is measured", async () => {
+    seen.panels.length = 0;
+    await page();
+    expect(seen.panels).toEqual(["film panel", "job helper"]);
+  });
+});
+
 describe("moving from the menu", () => {
   it("offers the movement buttons only while the director is on", async () => {
     const room = await page();
@@ -460,5 +605,41 @@ describe("the page inside the desktop app", () => {
     const bridge = desktop();
     await page(STORED, { ArtyBoxShell: bridge, history: { replaceState: () => {} }, location: { search: "", hash: "", pathname: "/", origin: "http://room.test" } });
     for (const call of Object.values(bridge)) expect(call).not.toHaveBeenCalled();
+  });
+});
+
+describe("photo mode beside the director, the walk and the film", () => {
+  async function posing(stored: Record<string, string> = DIRECTED) {
+    vi.stubGlobal("HTMLElement", class {});
+    return page(stored);
+  }
+
+  it("holds a walking character and the film's movements until it is closed", async () => {
+    const room = await posing();
+    room.type("walk around");
+    room.run(2);
+    room.press("photo-open");
+    const held = room.spot();
+    const animated = seen.animated;
+    room.run(3);
+    expect(held).not.toEqual({ x: 0, z: 0 });
+    expect(room.spot()).toEqual(held);
+    expect(seen.animated).toBe(animated);
+    room.press("photo-close");
+    room.run(3);
+    expect(room.spot()).not.toEqual(held);
+    expect(seen.animated).toBeGreaterThan(animated);
+  });
+
+  it("keeps the shot it was opened on and leaves the director running afterwards", async () => {
+    const room = await posing();
+    room.run(3);
+    room.press("photo-open");
+    room.run(UNTIL_FULL_SHOT);
+    expect(room.pressed("camera-toggle")).toBe("false");
+    room.press("photo-close");
+    expect(room.pressed("camera-director")).toBe("true");
+    room.run(UNTIL_FULL_SHOT);
+    expect(room.pressed("camera-toggle")).toBe("true");
   });
 });
