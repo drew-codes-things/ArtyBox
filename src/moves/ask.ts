@@ -4,7 +4,8 @@ import { AMOUNT_LIMITS, ANGLE_LIMITS, HAND_TARGETS, MOVE_LIMITS, parseMove, type
 
 export const MAX_ASKED_WORDS = 200;
 const MAX_REPLY_CHARACTERS = MOVE_LIMITS.maxCharacters + 200;
-const FENCED = /^```[a-z]*\s*([\s\S]*?)\s*```$/i;
+const FENCE = "```";
+const FENCE_LANGUAGE = /^[a-z]*/i;
 
 export type MoveRequest = (messages: ChatMessage[], signal: AbortSignal) => AsyncIterable<StreamEvent>;
 
@@ -30,10 +31,15 @@ export function moveMessages(words: string): ChatMessage[] {
   return [{ role: "user", content: `${RULES}\n${JSON.stringify(words.trim().slice(0, MAX_ASKED_WORDS))}` }];
 }
 
+function unfenced(text: string): string {
+  if (text.length < 2 * FENCE.length || !text.startsWith(FENCE) || !text.endsWith(FENCE)) return text;
+  return text.slice(FENCE.length, -FENCE.length).replace(FENCE_LANGUAGE, "").trim();
+}
+
 export function moveFromReply(reply: string): Move | null {
   const flat = reply.trim();
   try {
-    return parseMove(JSON.parse(FENCED.exec(flat)?.[1] ?? flat));
+    return parseMove(JSON.parse(unfenced(flat)));
   } catch {
     return null;
   }
