@@ -106,6 +106,7 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
 }
 
 .outfit-ask p, .heard-line p { margin: 0; overflow-wrap: anywhere; }
+.heard-line p { max-height: 4.5rem; overflow-y: auto; }
 
 .sr-only {
   position: absolute;
