@@ -4,6 +4,7 @@ const seen = vi.hoisted(() => ({
   film: null as null | { onPanel(open: boolean): void },
   avatars: [] as { root: { position: { x: number; z: number }; rotation: { y: number } }; reducedMotion: boolean }[],
   sent: [] as string[],
+  panels: [] as string[],
   voice: null as null | { talkOver(): void; send(text: string): void; onWorking(): void },
 }));
 
@@ -100,10 +101,16 @@ vi.mock("../src/audio", () => ({
 }));
 vi.mock("../src/figure", () => ({ measureFigure: () => ({ footY: 0, hipsY: 0.85, headY: 1.35, topY: 1.63, headHalfWidth: 0.13, bodyHeight: 1.6 }) }));
 vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} leaveRoom(): void {} } }));
-vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
+vi.mock("../src/helper/setup", () => ({
+  setupJobHelper: () => {
+    seen.panels.push("job helper");
+    return { connectionChanged: vi.fn() };
+  },
+}));
 vi.mock("../src/together/panel", () => ({
   setupTogether: (options: { onPanel(open: boolean): void }) => {
     seen.film = options;
+    seen.panels.push("film panel");
     return { filmAudible: () => false, holdFilm: () => ({ release: () => {}, wasAudible: () => false }), personSaid: () => {}, interrupt: () => {}, followSpeech: () => {}, animate: () => {}, close: () => {} };
   },
 }));
@@ -504,6 +511,14 @@ describe("the microphone in the desktop app", () => {
     seen.voice!.onWorking();
     room.fire("ptt", "pointerdown", { pointerId: 1 });
     expect(room.element("handsfree-note").textContent).toBe("");
+  });
+});
+
+describe("the film panel and the job helper", () => {
+  it("sets up the film panel first, so that the film is in place when the job list is measured", async () => {
+    seen.panels.length = 0;
+    await page();
+    expect(seen.panels).toEqual(["film panel", "job helper"]);
   });
 });
 

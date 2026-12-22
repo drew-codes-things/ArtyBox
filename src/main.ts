@@ -1362,9 +1362,9 @@ async function boot(): Promise<void> {
   fillBackgroundChoices();
   wireControls();
   setupVoiceSwitch(setupPushToTalk());
+  together = setupComments();
   jobHelper = setupJobHelper({ config: () => config, settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS), inRoom: () => presence.inRoom, announced: (news) => mixed.say(news) });
   void offerRoomView(window, { enter: element<HTMLButtonElement>("room-view"), secureNote: element("room-secure") });
-  together = setupComments();
   dom.reduced.checked = reducedMotion.value;
   dom.bodyMotion.value = parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY));
   dom.faceGuess.checked = storedFlag(FACE_GUESS_KEY, true);

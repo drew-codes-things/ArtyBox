@@ -91,6 +91,7 @@ const WIDER_SIDEWAYS_PHONE = { width: 667, height: 375, mobile: true };
 const MIN_LIST_PX = 40;
 const LISTED_JOBS = 4;
 const SAY_NOW_UNCOVERED = `(() => { const b = document.querySelector('[data-part="now"]'); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit === b || b.contains(hit); })()`;
+const TURNED_PHONE = { sideways: { width: 667, height: 375, mobile: true }, upright: { width: 375, height: 667, mobile: true } };
 const NARROW_PHONES = [320, 360].map((width) => ({ width, height: 640, mobile: true }));
 const GL_COUNTER_SOURCE = `(() => { const counts = { created: 0, deleted: 0, programs: 0 }; window.__gl = counts; for (const name of ["WebGLRenderingContext", "WebGL2RenderingContext"]) { const proto = window[name] && window[name].prototype; if (!proto) continue; const makeProgram = proto.createProgram; proto.createProgram = function () { counts.programs += 1; return makeProgram.apply(this, arguments); }; const create = proto.createBuffer; const remove = proto.deleteBuffer; proto.createBuffer = function () { counts.created += 1; return create.apply(this, arguments); }; proto.deleteBuffer = function (buffer) { if (buffer) counts.deleted += 1; return remove.apply(this, arguments); }; } })()`;
 const ROW_GAP_PX = 10;
@@ -261,6 +262,25 @@ async function jobListBesideFilm(cdp) {
     await cdp.screenshot(`job-list-${viewport.width}.png`);
     await cdp.evaluate("document.getElementById('stop').click()");
   }
+}
+
+async function jobListAfterTurningUpright(cdp) {
+  await openPage(cdp, TURNED_PHONE.sideways, false);
+  await cdp.evaluate("document.getElementById('together-toggle').click()");
+  for (let job = 0; job < LISTED_JOBS; job += 1) {
+    await cdp.evaluate(typeAndSend("background job approve"));
+    await sleep(300);
+  }
+  await cdp.waitFor("!document.getElementById('jobs-waiting').hidden", "jobs waiting", 40000);
+  await cdp.evaluate("document.getElementById('jobs-waiting').click()");
+  await sleep(300);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { ...TURNED_PHONE.upright, deviceScaleFactor: 1 });
+  await sleep(700);
+  const list = await cdp.evaluate(rectOf("jobs-panel"));
+  const film = await cdp.evaluate(rectOf("together"));
+  check("turned upright: the job list leaves the film uncovered", list.height >= MIN_LIST_PX && list.top >= film.bottom, JSON.stringify({ list, film }));
+  await cdp.screenshot("job-list-turned-upright.png");
+  await cdp.evaluate("document.getElementById('stop').click()");
 }
 
 async function run(cdp, brain, mode) {
@@ -611,6 +631,7 @@ async function main() {
     await sidewaysPhone(session.cdp);
     await sidewaysPhoneWithStream(session.cdp);
     await jobListBesideFilm(session.cdp);
+    await jobListAfterTurningUpright(session.cdp);
     await handsFreePhase(session.cdp, brain);
     await checkBackgrounds(session.cdp);
     await connectionPhase(session.cdp, keyed);
