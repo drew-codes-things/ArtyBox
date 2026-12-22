@@ -41,6 +41,14 @@ test("the end of a host is what tells who owns it", () => {
   assert.equal(serverOrigin("https://ex\u0430mple.test"), "https://xn--exmple-4nf.test");
 });
 
+test("a name under shared hosting is shown whole, since anyone can register one", () => {
+  for (const host of ["x.s3.amazonaws.com", "x.s3.eu-west-1.amazonaws.com", "x.s3.amazonaws.com.cn", "d111.cloudfront.net", "someone.github.io", "a.b.pages.dev", "x.blob.core.windows.net", "x.azurewebsites.net", "x.web.app", "x.appspot.com"]) {
+    assert.equal(hostEnd(`https://${host}/x`), host, host);
+  }
+  assert.equal(hostEnd("https://brain.notcloudfront.net"), "notcloudfront.net");
+  assert.equal(hostEnd("https://github.io.evil.test"), "evil.test");
+});
+
 test("only http and https links open in the browser", () => {
   assert.equal(outsideLink("https://example.com/a"), "https://example.com/a");
   assert.equal(outsideLink("http://example.com/"), "http://example.com/");

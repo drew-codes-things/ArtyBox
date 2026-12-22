@@ -10,6 +10,37 @@ const IP_ADDRESS = /^(\[[0-9a-f:.]+\]|[0-9.]+)$/;
 const HOST_LABEL = /^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?$/;
 const COUNTRY_LABEL = /^([a-z]{2}|xn--.*)$/;
 const LABELS_AT_THE_END = 2;
+const SHARED_HOSTING = [
+  "amazonaws.com",
+  "amazonaws.com.cn",
+  "appspot.com",
+  "azureedge.net",
+  "azurewebsites.net",
+  "blogspot.com",
+  "cloudapp.azure.com",
+  "cloudfront.net",
+  "core.windows.net",
+  "duckdns.org",
+  "firebaseapp.com",
+  "fly.dev",
+  "github.io",
+  "gitlab.io",
+  "herokuapp.com",
+  "netlify.app",
+  "ngrok-free.app",
+  "ngrok.io",
+  "ondigitalocean.app",
+  "onrender.com",
+  "pages.dev",
+  "r2.dev",
+  "run.app",
+  "trycloudflare.com",
+  "ts.net",
+  "up.railway.app",
+  "vercel.app",
+  "web.app",
+  "workers.dev",
+];
 
 function parse(address) {
   return typeof address === "string" && URL.canParse(address) ? new URL(address) : null;
@@ -26,7 +57,7 @@ function parseWeb(address) {
 
 export function hostEnd(address) {
   const { hostname } = new URL(address);
-  if (IP_ADDRESS.test(hostname)) return hostname;
+  if (IP_ADDRESS.test(hostname) || SHARED_HOSTING.some((shared) => hostname.endsWith(`.${shared}`))) return hostname;
   const labels = hostname.split(".");
   return labels.slice(COUNTRY_LABEL.test(labels.at(-1)) ? -LABELS_AT_THE_END - 1 : -LABELS_AT_THE_END).join(".");
 }
