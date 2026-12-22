@@ -5,9 +5,30 @@ export const APP_ORIGIN = `${SCHEME}://${APP_HOST}`;
 
 const WEB_PROTOCOLS = ["http:", "https:"];
 const PAGE_LOCAL_PROTOCOLS = ["blob:", "data:"];
+const MAX_HOST = 100;
+const IP_ADDRESS = /^(\[[0-9a-f:.]+\]|[0-9.]+)$/;
+const HOST_LABEL = /^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?$/;
+const COUNTRY_LABEL = /^([a-z]{2}|xn--.*)$/;
+const LABELS_AT_THE_END = 2;
 
 function parse(address) {
   return typeof address === "string" && URL.canParse(address) ? new URL(address) : null;
+}
+
+function isPlainHost(host) {
+  return host.length <= MAX_HOST && (IP_ADDRESS.test(host) || host.split(".").every((label) => HOST_LABEL.test(label)));
+}
+
+function parseWeb(address) {
+  const url = parse(address);
+  return url !== null && WEB_PROTOCOLS.includes(url.protocol) && isPlainHost(url.hostname) ? url : null;
+}
+
+export function hostEnd(address) {
+  const { hostname } = new URL(address);
+  if (IP_ADDRESS.test(hostname)) return hostname;
+  const labels = hostname.split(".");
+  return labels.slice(COUNTRY_LABEL.test(labels.at(-1)) ? -LABELS_AT_THE_END - 1 : -LABELS_AT_THE_END).join(".");
 }
 
 export function shellPage(host) {
@@ -20,13 +41,11 @@ export function isShellPage(address, host = APP_HOST) {
 }
 
 export function serverOrigin(address) {
-  const url = parse(address);
-  return url !== null && WEB_PROTOCOLS.includes(url.protocol) ? url.origin : null;
+  return parseWeb(address)?.origin ?? null;
 }
 
 export function outsideLink(address) {
-  const url = parse(address);
-  return url !== null && WEB_PROTOCOLS.includes(url.protocol) ? url.href : null;
+  return parseWeb(address)?.href ?? null;
 }
 
 export function staysInWindow(currentAddress, nextAddress) {

@@ -18,11 +18,42 @@ form {
   gap: 14px;
 }
 
-label {
+[hidden] {
+  display: none !important;
+}
+
+#question {
   flex: 1;
-  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   overflow-wrap: anywhere;
+}
+
+#message {
+  overflow-y: auto;
   white-space: pre-line;
+}
+
+.confirm #message,
+#end,
+#hint {
+  flex: none;
+}
+
+#end {
+  font-size: 18px;
+}
+
+#address {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#hint {
+  margin: 0;
 }
 
 input,
@@ -35,4 +66,8 @@ button {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
+}
+
+.confirm .actions {
+  justify-content: space-between;
 }

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { askPerson } from "./ask.mjs";
 import { connectBridge } from "./bridge.mjs";
-import { ClickPass, confirmOneAtATime, createLinkOpener, ServerDoor } from "./consent.mjs";
+import { ClickPass, createLinkOpener, QuestionDesk, ServerDoor } from "./consent.mjs";
 import { answerFile } from "./files.mjs";
 import { KeyStore } from "./keystore.mjs";
 import { Microphone } from "./microphone.mjs";
@@ -48,13 +48,14 @@ async function openShell({ webRoot, mayShow }) {
   const pass = new ClickPass();
   let quitting = false;
 
-  const ask = (question) => (quitting ? null : askPerson({ parent: window, question, reveal: revealOverWindow }));
-  const confirm = confirmOneAtATime(async (question) => {
-    const answer = await ask(question);
+  const questions = new QuestionDesk((question, signal) => (quitting ? null : askPerson({ parent: window, question, reveal: revealOverWindow, signal })));
+  const unlessQuitting = async (answering) => {
+    const answer = await answering;
     return quitting ? new Promise(() => undefined) : answer;
-  });
-  const door = new ServerDoor({ allowed: () => readSettings(settingsFile).servers, allow: (origin) => allowServer(settingsFile, origin), confirm });
-  const openLink = createLinkOpener({ pass, holdsKey: (link) => keys.appearsIn(link), confirm, open: (link) => system.openExternal(link) });
+  };
+  const confirmServer = (message, address) => unlessQuitting(questions.confirmServer(message, address));
+  const door = new ServerDoor({ allowed: () => readSettings(settingsFile).servers, allow: (origin) => allowServer(settingsFile, origin), confirm: confirmServer });
+  const openLink = createLinkOpener({ pass, holdsKey: (link) => keys.appearsIn(link), confirm: (message, address) => unlessQuitting(questions.confirmLink(message, address)), open: (link) => system.openExternal(link) });
 
   Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate(MAC_MENU) : null);
   await guardSession(session.defaultSession, { gate, microphone, webRoot });
@@ -83,7 +84,7 @@ async function openShell({ webRoot, mayShow }) {
     if (window.isVisible()) dialog.show();
     else window.once("show", () => dialog.isDestroyed() || dialog.show());
   };
-  connectBridge(window.webContents, { gate, door, keys, ask });
+  connectBridge(window.webContents, { gate, door, keys, ask: (question) => questions.askForPage(question) });
 
   const leaveWindow = async () => {
     if (await tray.works()) window.hide();

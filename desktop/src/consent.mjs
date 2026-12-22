@@ -30,17 +30,46 @@ export class ClickPass {
   }
 }
 
-export function confirmOneAtATime(ask) {
-  let isAsking = false;
-  return async (message, accept) => {
-    if (isAsking) return false;
-    isAsking = true;
+const never = () => new Promise(() => undefined);
+
+export class QuestionDesk {
+  #open = null;
+
+  constructor(show) {
+    this.show = show;
+  }
+
+  async #ask(question, isUrgent) {
+    if (this.#open !== null && (this.#open.isUrgent || !isUrgent)) return null;
+    this.#open?.closer.abort();
+    const own = { isUrgent, isAbandoned: false, closer: new AbortController() };
+    this.#open = own;
     try {
-      return (await ask({ message, initial: "", accept })) !== null;
+      const answer = await this.show(question, own.closer.signal);
+      if (!own.isAbandoned) return answer;
     } finally {
-      isAsking = false;
+      if (this.#open === own) this.#open = null;
     }
-  };
+    return never();
+  }
+
+  askForPage(question) {
+    return this.#ask(question, false);
+  }
+
+  async confirmServer(message, address) {
+    return (await this.#ask({ message, address, accept: "Allow" }, true)) !== null;
+  }
+
+  async confirmLink(message, address) {
+    return (await this.#ask({ message, address, accept: "Open" }, false)) !== null;
+  }
+
+  abandon() {
+    if (this.#open === null) return;
+    this.#open.isAbandoned = true;
+    this.#open.closer.abort();
+  }
 }
 
 export class ServerDoor {
@@ -63,7 +92,7 @@ export class ServerDoor {
   async admits(origin) {
     if (this.isOpenTo(origin)) return true;
     if (this.#waitsForPress) return false;
-    const isAllowed = await this.confirm(`ArtyBox wants to connect to this server. Your messages and the key you enter for it go there. Allow it?\n\n${origin}`, "Allow");
+    const isAllowed = await this.confirm("ArtyBox wants to connect to this server. Your messages and the key you enter for it go there. Allow it?", origin);
     this.#waitsForPress = !isAllowed;
     if (isAllowed) this.allow(origin);
     return isAllowed;
@@ -74,6 +103,6 @@ export function createLinkOpener({ pass, holdsKey, confirm, open }) {
   return async (address) => {
     const link = outsideLink(address);
     if (link === null || !pass.take() || holdsKey(link)) return;
-    if (await confirm(`Open this address in your browser?\n\n${link}`, "Open")) await open(link);
+    if (await confirm("Open this address in your browser?", link)) await open(link);
   };
 }

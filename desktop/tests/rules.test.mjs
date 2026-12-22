@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holdsPermission, isShellPage, mayAskForPermission, mayRequest, outsideLink, serverOrigin, staysInWindow } from "../src/rules.mjs";
+import { holdsPermission, hostEnd, isShellPage, mayAskForPermission, mayRequest, outsideLink, serverOrigin, staysInWindow } from "../src/rules.mjs";
 
 const PAGE = "artybox://app/";
 const SERVER = "https://brain.example:8443";
@@ -16,7 +16,29 @@ test("only the shell's own page counts as the page", () => {
 test("a server address must be http or https", () => {
   assert.equal(serverOrigin("https://brain.example:8443/v1/"), SERVER);
   assert.equal(serverOrigin("http://192.0.2.7:8787"), "http://192.0.2.7:8787");
-  for (const other of ["ftp://brain.example", "file:///etc/hosts", "javascript:alert(1)", "brain.example", "", null, 7]) assert.equal(serverOrigin(other), null, String(other));
+  for (const other of ["ftp://brain.example", "file:///etc/hosts", "javascript:alert(1)", "brain.example", "http://*", "https://*.example", "https://a..example", "https://brain.example.", "https://a!b.example", "https://-a.example", "", null, 7]) assert.equal(serverOrigin(other), null, String(other));
+});
+
+test("a host longer than a person can check is refused", () => {
+  const fits = `https://${"a".repeat(50)}.${"b".repeat(41)}.example`;
+  assert.equal(new URL(fits).hostname.length, 100);
+  assert.equal(serverOrigin(fits), fits);
+  const long = `https://brain.example.com.${"a".repeat(60)}.${"a".repeat(60)}.evil.test`;
+  for (const refused of [fits.replace("//a", "//aa"), long]) assert.deepEqual([serverOrigin(refused), outsideLink(refused), mayRequest(refused, refused)], [null, null, false]);
+});
+
+test("the end of a host is what tells who owns it", () => {
+  const ends = {
+    "https://brain.example.com.aaaa.evil.test:8443": "evil.test",
+    "https://a.b.evil.co.uk/x": "evil.co.uk",
+    "https://bank.test@evil.test/": "evil.test",
+    "http://localhost:8787": "localhost",
+    "http://192.0.2.7:8787": "192.0.2.7",
+    "http://[2001:db8::1]:8787": "[2001:db8::1]",
+    "https://brain.ex\u0430mple.test": "xn--exmple-4nf.test",
+  };
+  for (const [address, end] of Object.entries(ends)) assert.equal(hostEnd(address), end, address);
+  assert.equal(serverOrigin("https://ex\u0430mple.test"), "https://xn--exmple-4nf.test");
 });
 
 test("only http and https links open in the browser", () => {

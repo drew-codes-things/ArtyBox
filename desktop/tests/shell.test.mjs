@@ -89,8 +89,7 @@ test("a new server waits for the person's yes, which is remembered", async () =>
   const opening = call("shell:open-server", `${SERVER}/v1`);
   await settle();
   const question = await answer("");
-  assert.ok(question.message.endsWith(`\n${SERVER}`));
-  assert.equal(question.accept, "Allow");
+  assert.deepEqual([question.address, question.end, question.accept], [SERVER, "brain.example", "Allow"]);
   assert.equal(await opening, null);
   assert.deepEqual(JSON.parse(readFileSync(settingsFile(), "utf8")).servers, [SERVER]);
   await call("shell:open-server", SERVER);
@@ -129,6 +128,23 @@ test("a refused server leaves the older server's key in place", async () => {
   assert.equal(await call("shell:open-server", SERVER), null);
 });
 
+test("the server question closes a question of the page, which cannot cover it", async () => {
+  const { call, contents, event } = await open();
+  contents.ipc.emit("shell:ask", event, "Address?", "");
+  await settle();
+  const opening = assert.rejects(call("shell:open-server", SERVER), /not allowed/);
+  await settle();
+  assert.equal(event.returnValue, null);
+  assert.equal(questions().length, 1);
+  const later = { senderFrame: contents.mainFrame };
+  contents.ipc.emit("shell:ask", later, "Address?", "");
+  await settle();
+  assert.equal(later.returnValue, null);
+  assert.equal(questions().length, 1);
+  assert.equal((await answer(null)).address, SERVER);
+  await opening;
+});
+
 test("a server allowed at an earlier start is opened without a question", async () => {
   const { call } = await open({ servers: [SERVER] });
   assert.equal(await call("shell:open-server", SERVER), null);
@@ -151,7 +167,7 @@ test("one click opens one link, after the person has seen its full address", asy
   assert.equal(questions().length, 1);
   assert.deepEqual(seen.opened, []);
   const question = await answer("");
-  assert.ok(question.message.endsWith(`\n${LINK}&n=0`));
+  assert.deepEqual([question.address, question.end, question.accept], [`${LINK}&n=0`, "example.com", "Open"]);
   assert.deepEqual(seen.opened, [`${LINK}&n=0`]);
   contents.emit("input-event", {}, CLICK);
   contents.openWindow(LINK);
@@ -328,6 +344,34 @@ test("no question opens while the app is quitting", async () => {
   await settle();
   assert.equal(event.returnValue, null);
   assert.equal(seen.windows.length, 1);
+});
+
+test("a server question that quitting closes gets no answer, so the page forgets nothing", async () => {
+  const { call } = await open();
+  let isSettled = false;
+  void call("shell:open-server", SERVER).catch(() => undefined).finally(() => (isSettled = true));
+  await settle();
+  electron.app.quit();
+  for (const dialog of questions()) dialog.destroy();
+  await settle();
+  await settle();
+  assert.equal(isSettled, false);
+});
+
+test("the question window learns when it is seen, and only itself", async () => {
+  const { window, contents, event } = await open({ startHidden: true });
+  contents.ipc.emit("shell:ask", event, "Address?", "x");
+  await settle();
+  const [dialog] = questions();
+  const shown = dialog.webContents.handlers["ask:shown"];
+  assert.throws(() => shown({ senderFrame: contents.mainFrame }));
+  let isSeen = false;
+  const waiting = shown({ senderFrame: dialog.webContents.mainFrame }).then(() => (isSeen = true));
+  await settle();
+  assert.deepEqual([dialog.isVisible(), isSeen], [false, false]);
+  window.show();
+  await waiting;
+  assert.equal(dialog.isVisible(), true);
 });
 
 test("only the question window may read its question and answer it", async () => {
