@@ -81,6 +81,7 @@ export class Avatar {
   readonly root = new THREE.Group();
   vrm: VRM | null = null;
   modelGeneration = 0;
+  look = 0;
   reducedMotion: boolean;
   bodyMotionStrength = 1;
   bodyHeld = false;
@@ -193,6 +194,7 @@ export class Avatar {
     });
     this.vrm = vrm;
     this.modelGeneration += 1;
+    this.look += 1;
     this.faces = new ModelFaces(vrm.expressionManager);
     this.face = NEUTRAL_FACE;
     this.mirroredFrame = isMirroredFrame(vrm.humanoid.getNormalizedBoneNode("rightLowerArm")?.position.x ?? 0);
@@ -356,6 +358,7 @@ export class Avatar {
     });
     bone.add(scene);
     this.attachedItems.set(id, scene);
+    this.look += 1;
     return true;
   }
 
@@ -365,6 +368,7 @@ export class Avatar {
     scene.removeFromParent();
     VRMUtils.deepDispose(scene);
     this.attachedItems.delete(id);
+    this.look += 1;
   }
 
   attachedItemIds(): string[] {
@@ -375,6 +379,7 @@ export class Avatar {
     if (!this.vrm) return;
     if (rules) applyVisibility(this.vrm.scene, rules);
     else restoreVisibility(this.vrm.scene);
+    this.look += 1;
     this.armSpread = this.measureArmSpread(this.vrm);
   }
 

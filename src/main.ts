@@ -337,7 +337,7 @@ function frame(now: number): void {
     stage.room.setAmbience(result.level);
     stage.room.setMood(result.emotion);
     stage.room.setWaving(stage.avatar.isWaving());
-    stage.room.render(deltaSeconds);
+    stage.room.render(deltaSeconds, stage.avatar.look);
   }
   frameHandle = requestAnimationFrame(frame);
 }

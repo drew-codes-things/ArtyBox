@@ -4,6 +4,7 @@ import { avatarClearDistance, closeUpFraming, easeBetween, fullLengthFraming, st
 import { visibleArea } from "./visiblearea";
 import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type OrbitState } from "./orbit";
 import { SceneryLayer } from "./scenery/layer";
+import { SwapGate } from "./swapgate";
 import type { SceneryChoice } from "./scenery/mood";
 import type { Emotion } from "./cues/protocol";
 
@@ -21,6 +22,9 @@ export class Room {
 
   private readonly background = new BackgroundHost(this.scene);
   private readonly scenery = new SceneryLayer(this.scene);
+  private readonly swaps = new SwapGate();
+  private backgroundLook = 0;
+  private canvasCleared = false;
   private orbit: OrbitState = initialOrbit();
   private focusHeight = 1.4;
   private bodyHeight = 1.6;
@@ -59,6 +63,7 @@ export class Room {
   setBackground(id: BackgroundId): AppliedBackground {
     this.scenery.relight();
     this.appliedBackground = applyBackground(this.background, id);
+    this.backgroundLook += 1;
     this.renderer.setClearColor(this.appliedBackground.clearColor);
     return this.appliedBackground;
   }
@@ -101,6 +106,7 @@ export class Room {
     canvas.style.top = keyboardOpen ? `${top}px` : "";
     canvas.style.height = keyboardOpen ? `${height}px` : "";
     this.renderer.setSize(width, height, false);
+    this.canvasCleared = true;
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.keepFogBehindAvatar();
@@ -128,7 +134,7 @@ export class Room {
     this.waving = waving;
   }
 
-  render(deltaSeconds: number): void {
+  render(deltaSeconds: number, characterLook = 0): boolean {
     this.clock += deltaSeconds;
     this.waveEase = this.reducedMotion ? 0 : stepWaveEase(this.waveEase, this.waving, deltaSeconds);
     const goal = this.cameraGoal();
@@ -143,8 +149,17 @@ export class Room {
     frame.reduced = this.reducedMotion;
     this.background.update(frame);
     this.scenery.update(deltaSeconds, this.clock, this.reducedMotion, this.camera);
+    if (!this.mayDraw(this.backgroundLook + characterLook)) return false;
     this.renderer.render(this.scene, this.camera);
     this.background.afterRender();
+    return true;
+  }
+
+  private mayDraw(look: number): boolean {
+    if (!this.canvasCleared) return this.swaps.allows(look, this.clock);
+    this.canvasCleared = false;
+    this.swaps.force(look, this.clock);
+    return true;
   }
 
   dispose(): void {
