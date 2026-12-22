@@ -15,6 +15,7 @@ const SAVE_NOTICES: Record<SaveOutcome, string> = {
   saved: "Saved.",
   name: "Use a new name of letters, numbers, spaces, apostrophes and hyphens.",
   full: `The list holds ${MAX_SAVED_MOVES} moves. Delete one first.`,
+  unwritable: "Not saved: the storage of this browser is full or blocked.",
 };
 
 export interface MovesElements {

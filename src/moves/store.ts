@@ -5,7 +5,7 @@ export const MOVES_KEY = "artybox.moves";
 export const MAX_SAVED_MOVES = 20;
 
 export type NamedMove = Move & { name: string };
-export type SaveOutcome = "saved" | "name" | "full";
+export type SaveOutcome = "saved" | "name" | "full" | "unwritable";
 type MoveStorage = Pick<Storage, "getItem" | "setItem">;
 
 function namedMove(entry: unknown): NamedMove | null {
@@ -38,7 +38,11 @@ export function saveMove(storage: MoveStorage, name: string, move: Move): SaveOu
   if (!named || EXAMPLE_MOVES.some((example) => sameName(example.name, named.name))) return "name";
   const others = readSavedMoves(storage).filter((saved) => !sameName(saved.name, named.name));
   if (others.length >= MAX_SAVED_MOVES) return "full";
-  storage.setItem(MOVES_KEY, JSON.stringify([...others, named]));
+  try {
+    storage.setItem(MOVES_KEY, JSON.stringify([...others, named]));
+  } catch {
+    return "unwritable";
+  }
   return "saved";
 }
 

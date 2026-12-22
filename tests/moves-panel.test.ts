@@ -154,6 +154,18 @@ describe("the moves panel", () => {
     expect(view.status.textContent).toBe("Reduce motion is on.");
   });
 
+  it("says in one sentence that the browser could not keep the move", async () => {
+    const view = rig();
+    await view.ask("hand on chin");
+    view.name.value = "Ponder";
+    view.storage.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
+    view.button("Save").click();
+    expect(view.status.textContent).toBe("Not saved: the storage of this browser is full or blocked.");
+    expect(readSavedMoves(view.storage)).toEqual([]);
+  });
+
   it("drops the answer to a request that was called off", async () => {
     let release = (): void => undefined;
     async function* slow(): AsyncGenerator<StreamEvent> {
