@@ -17,6 +17,7 @@ function fromCodeSpan(cell: string): string {
 
 function describeCue(cue: Cue): string {
   if (cue.type === "emotion") return `emotion ${cue.name} ${cue.strength} ${cue.seconds}s`;
+  if (cue.type === "move") return "move";
   return cue.type === "gesture" ? `gesture ${cue.name}` : `outfit ${cue.id}`;
 }
 

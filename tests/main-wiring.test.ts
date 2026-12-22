@@ -84,6 +84,7 @@ vi.mock("../src/avatar", async () => {
       }
       setSpeech(): void {}
       stopSpeechMotion(): void {}
+      stopMove(): void {}
       update(): void {}
     },
   };

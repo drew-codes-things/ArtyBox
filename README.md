@@ -105,6 +105,10 @@ A reply can say how each sentence feels. The server puts a tag such as `[[emotio
 
 If a reply says nothing about feelings, ArtyBox guesses a light face from the words. The "Guess feelings" box in the menu turns that off (saved in `localStorage` as `artybox.face-guess`). Reduced motion keeps the faces and drops the gestures. An outfit the server suggests is only put on after you press "Yes, change", each time.
 
+### Moves from words
+
+**Moves** in the menu plays six described moves, and makes new ones: type what the move should be, press **Make and play**, and give it a name to keep it in this browser. ArtyBox sends the words to the connected server as one request with tools off, checks the answer and animates it itself. A server can also send a move with a reply. The format and its limits are in [docs/gestures.md](docs/gestures.md). Moves do not play with reduced motion or in portrait mode. Stop or the Escape key ends a move. The Stop button only shows while a reply is running, so use Escape for a move started from the panel.
+
 ### Hands-free and talk-over
 
 The **Hands-free** button above the message box keeps the microphone open. It is off every time the page loads, and it switches itself off when the page is hidden, when you press Mute or Exit, when the microphone is unplugged and when speech recognition fails. Off means released: every microphone track is stopped and recognition is cancelled. While it is on the button reads "Mic on: listening" or "Mic on: hearing you", and hold-to-talk is disabled. The button is only there when hold-to-talk is (the words come from the same speech recognition).

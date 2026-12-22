@@ -67,6 +67,9 @@ import type { FilmHold } from "./together/watch";
 import { wireDirection } from "./directorpanel";
 import type { VisibilityRules } from "./addons/outfit";
 import { setupStream } from "./mirror/controls";
+import type { Move } from "./moves/format";
+import { setupMoves } from "./moves/panel";
+import type { ChatMessage } from "./brain";
 import { sampleLights } from "./mirror/lights";
 import { MixedReality } from "./mixed/session";
 import { keepFocus, offerRoomView, wireRoomView } from "./mixed/setup";
@@ -97,6 +100,9 @@ const API_KEY_PROMPT = SHELL ? SHELL_KEY_PROMPT : "API key for that brain (kept 
 const SERVER_PROMPT = "Server type: auto, arty or plain. Auto detects it. Plain turns off the Arty-only extras for any OpenAI-compatible chat server.";
 const MODEL_PROMPT = "Model name for this server (leave empty to choose from its list when it has one).";
 const MODEL_PROMPT_ASK = "This server did not list its models. Type the model name to chat with.";
+const PORTRAIT_MOVE_NOTICE = "Moves are not shown in portrait mode.";
+const STILL_MOVE_NOTICE = "Reduce motion is on, so moves are not played.";
+const UNPLAYABLE_MOVE_NOTICE = "Not played: the character is busy, or the move is too fast to finish in 10 seconds.";
 const PLAIN_NOTICE = "Plain chat server mode: the Arty-only extras are off.";
 const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type one if the server needs it.";
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
@@ -333,6 +339,21 @@ const streamOutput = setupStream(
   },
 );
 
+function quietRequest(messages: ChatMessage[], signal: AbortSignal) {
+  return recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true, unremembered: true, outfitIds: [] }, messages, signal, SERVER_CHECK_WAIT_MS));
+}
+
+function playAskedMove(move: Move): string | null {
+  if (portraitOnly.value) return PORTRAIT_MOVE_NOTICE;
+  if (reducedMotion.value) return STILL_MOVE_NOTICE;
+  return stage?.avatar.playMove(move) ? null : UNPLAYABLE_MOVE_NOTICE;
+}
+
+const moves = setupMoves(
+  { toggle: element<HTMLButtonElement>("gestures-toggle"), panel: element("gestures-panel") },
+  { request: quietRequest, ready: () => config !== null && presence.inRoom, play: playAskedMove, storage: localStorage },
+);
+
 const conversation = new Conversation({
   audio,
   speech,
@@ -354,6 +375,7 @@ const conversation = new Conversation({
     },
     onGesture: (name) => portraitOnly.value || (stage?.avatar.playCuedGesture(name) ?? false),
     onOutfit: (id) => outfitAsk.ask(id),
+    onMove: (move) => portraitOnly.value || (stage?.avatar.playCuedMove(move) ?? false),
     onTurnStart: (aside) => {
       streamOutput.replyStarted();
       if (!aside) outfitAsk.dismiss();
@@ -836,6 +858,8 @@ function stopReply(reason: "stop" | "exit" | "barge-in"): InterruptRecord | null
   outfitAsk.dismiss();
   direction.halt();
   stage?.avatar.stopSpeechMotion();
+  moves.cancel();
+  stage?.avatar.stopMove();
   dom.stop.hidden = true;
   if (record && record.failures.length > 0) showNotice(`Stopped, but part of it did not stop cleanly: ${record.failures.join("; ")}`);
   return record;
@@ -869,7 +893,7 @@ function holdSpeech(text: string, film: boolean): void {
 function setupComments(): Together {
   return setupTogether({
     toggle: dom.together,
-    request: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true, unremembered: true, outfitIds: [] }, messages, signal, SERVER_CHECK_WAIT_MS)),
+    request: quietRequest,
     ready: () => config !== null && presence.inRoom,
     busy: () => conversation.isBusy(),
     personSpeaking: () => dom.ptt.dataset.active === "true" || dom.handsFree.dataset.state === "hearing",
@@ -1028,6 +1052,7 @@ function leaveRoom(): void {
   mixed.leave();
   streamOutput.switchOff();
   streamOutput.closePanel();
+  moves.closePanel();
   together?.close();
   handsFree?.off();
   stopReply("exit");
@@ -1210,6 +1235,7 @@ function wireControls(): void {
     if (dom.header.dataset.menu !== "open") {
       browser.close();
       streamOutput.closePanel();
+      moves.closePanel();
     }
   });
   dom.exit.addEventListener("click", () => browser.leaveRoom());

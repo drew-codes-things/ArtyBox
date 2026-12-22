@@ -83,6 +83,8 @@ data: {"object":"chat.completion.chunk","choices":[],"arty":{"cues":[{"type":"ou
 
 Unknown types, names, ids and fields are ignored, never shown and never an error.
 
+A cue of type `move` describes a new motion; see [gestures.md](gestures.md).
+
 ## What ArtyBox does with a cue
 
 - **Feelings** follow the sentences and blend over about 0.3 s. One lasts for its length, until the next one, or until the reply is stopped. `neutral` ends the one before it. While she speaks the face is shown at half size and never blocks the mouth shapes.

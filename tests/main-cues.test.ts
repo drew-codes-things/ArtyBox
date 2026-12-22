@@ -39,6 +39,8 @@ vi.mock("../src/avatar", () => ({
     stopSpeechMotion = vi.fn();
     triggerGesture = vi.fn(() => true);
     playCuedGesture = vi.fn(() => true);
+    playCuedMove = vi.fn(() => true);
+    stopMove = vi.fn();
     reserveLoad = () => 1;
     isCurrentLoad = () => true;
     loadFromUrl = async () => ((this.hasModel = true), true);
@@ -56,6 +58,7 @@ vi.mock("../src/avatar", () => ({
 vi.mock("../src/addons/browser", () => ({
   AddonBrowser: class {
     close = vi.fn();
+    leaveRoom = vi.fn();
     wearableOutfit = (id: string) => (id === "red" ? { name: "Red", wear: vi.fn() } : null);
   },
 }));
@@ -93,7 +96,7 @@ vi.mock("../src/together/panel", async (original) => {
 });
 vi.mock("../src/directorpanel", () => ({
   wireDirection: () => ({
-    tick: vi.fn(), halt: vi.fn(), command: () => false, figureLoaded: vi.fn(), viewChanged: vi.fn(), motionChanged: vi.fn(), cameraTouched: vi.fn(),
+    tick: vi.fn(), halt: vi.fn(), stayBesideFilm: vi.fn(), command: () => false, figureLoaded: vi.fn(), viewChanged: vi.fn(), motionChanged: vi.fn(), cameraTouched: vi.fn(),
   }),
 }));
 vi.mock("../src/mirror/controls", () => ({
@@ -162,16 +165,20 @@ async function openPage(stored: Record<string, string> = {}) {
   const byId = (id: string) => elements.get(id) ?? elements.set(id, fakeElement()).get(id)!;
   const body = fakeElement();
   const bodies: Record<string, unknown>[] = [];
-  const reply = { text: "Hello." };
+  const reply = { text: "Hello.", cues: [] as unknown[] };
   const clock = { now: 0 };
+  const made: FakeElement[] = [];
+  const signals: AbortSignal[] = [];
+  const brain = { answers: true };
+  const windowListeners = vi.fn();
   const loops = { frame: (_now: number) => undefined as void, lite: () => undefined as void };
   const localStorage = memoryStore({ "artybox.base-url": "http://brain.test", "artybox.server": "arty", ...stored });
   vi.spyOn(performance, "now").mockImplementation(() => clock.now);
-  vi.stubGlobal("document", { getElementById: byId, querySelector: fakeElement, addEventListener: vi.fn(), body, createTextNode: (text: string) => text, createElement: fakeElement });
+  vi.stubGlobal("document", { getElementById: byId, querySelector: fakeElement, addEventListener: vi.fn(), body, createTextNode: (text: string) => text, createElement: () => made[made.push(fakeElement()) - 1] });
   vi.stubGlobal("window", {
     location: { search: "", origin: "http://page.test" },
     matchMedia: () => ({ matches: false, addEventListener: vi.fn() }),
-    addEventListener: vi.fn(),
+    addEventListener: windowListeners,
     setTimeout: () => 0,
     setInterval: (tick: () => void) => ((loops.lite = tick), 1),
     clearInterval: () => (loops.lite = () => undefined),
@@ -186,7 +193,9 @@ async function openPage(stored: Record<string, string> = {}) {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (!url.endsWith("/v1/chat/completions")) return new Response("", { status: 404 });
     bodies.push(JSON.parse(init!.body as string) as Record<string, unknown>);
-    return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: reply.text }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+    signals.push(init!.signal!);
+    if (!brain.answers) return new Promise<Response>(() => undefined);
+    return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: reply.text }, finish_reason: "stop" }], arty: { cues: reply.cues } })}\n\ndata: [DONE]\n\n`);
   });
   await import("../src/main");
   await vi.waitFor(() => expect(body.dataset.ready).toBe("true"));
@@ -209,7 +218,11 @@ async function openPage(stored: Record<string, string> = {}) {
     byId(id).checked = checked;
     byId(id).dispatch("change");
   };
-  return { byId, send, play, feelings, choose, localStorage, bodies };
+  const created = (matches: (element: FakeElement) => boolean): FakeElement => made.find(matches)!;
+  const pressKey = (key: string): void => {
+    for (const [type, handler] of windowListeners.mock.calls) if (type === "keydown") handler({ key });
+  };
+  return { byId, send, play, feelings, choose, localStorage, bodies, reply, created, signals, brain, pressKey };
 }
 
 beforeEach(() => {
@@ -237,6 +250,62 @@ describe("the page and the cues of a reply", () => {
     await view.send("[[gesture:nod]] It is noon.");
     view.play();
     expect(page.avatar!.playCuedGesture.mock.calls).toEqual([["nod"]]);
+  });
+
+  it("hands a described move to the character and stops it with the reply", async () => {
+    const view = await openPage();
+    view.reply.cues = [{ type: "move", steps: [{ seconds: 1, knees: 1 }] }];
+    await view.send("It is noon.");
+    view.play();
+    expect(page.avatar!.playCuedMove.mock.calls).toEqual([[{ steps: [{ seconds: 1, knees: 1 }] }]]);
+    page.avatar!.stopMove.mockClear();
+    view.byId("stop").dispatch("click");
+    expect(page.avatar!.stopMove).toHaveBeenCalled();
+  });
+
+  it("drops a described move asked for in portrait mode", async () => {
+    const view = await openPage();
+    view.choose("portrait-mode", true);
+    view.reply.cues = [{ type: "move", steps: [{ seconds: 1, knees: 1 }] }];
+    await view.send("It is noon.");
+    view.play(4);
+    view.choose("portrait-mode", false);
+    view.play();
+    expect(page.avatar!.playCuedMove).not.toHaveBeenCalled();
+  });
+
+  it("says that the panel cannot play a move in portrait mode", async () => {
+    const view = await openPage();
+    view.choose("portrait-mode", true);
+    view.created((element) => element.textContent === "Play Shrug").dispatch("click");
+    expect(view.created((element) => element.className === "addons-status").textContent).toBe("Moves are not shown in portrait mode.");
+  });
+
+  it("calls off a move that is being asked for when Stop is pressed", async () => {
+    const view = await openPage();
+    view.brain.answers = false;
+    view.created((element) => element.className === "moves-words").value = "bow";
+    view.created((element) => element.textContent === "Make and play").dispatch("click");
+    await vi.waitFor(() => expect(view.signals).toHaveLength(1));
+    expect(view.signals[0].aborted).toBe(false);
+    view.byId("stop").dispatch("click");
+    expect(view.signals[0].aborted).toBe(true);
+  });
+
+  it("stops a move on the Escape key", async () => {
+    const view = await openPage();
+    page.avatar!.stopMove.mockClear();
+    view.pressKey("Escape");
+    expect(page.avatar!.stopMove).toHaveBeenCalled();
+  });
+
+  it("closes the moves panel on Exit", async () => {
+    const view = await openPage();
+    view.byId("gestures-panel").hidden = true;
+    view.byId("gestures-toggle").dispatch("click");
+    expect(view.byId("gestures-panel").hidden).toBe(false);
+    view.byId("exit").dispatch("click");
+    expect(view.byId("gestures-panel").hidden).toBe(true);
   });
 
   it("drops a gesture asked for in portrait mode", async () => {
