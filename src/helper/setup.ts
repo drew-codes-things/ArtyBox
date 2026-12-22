@@ -14,6 +14,7 @@ export interface HelperSetup {
   config(): RoomConfig | null;
   settled(): Promise<void>;
   inRoom(): boolean;
+  announced?(news: string): void;
 }
 
 export interface JobHelper {
@@ -142,7 +143,7 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
   };
 }
 
-export function setupJobHelper({ config, settled, inRoom }: HelperSetup): JobHelper {
+export function setupJobHelper({ config, settled, inRoom, announced }: HelperSetup): JobHelper {
   const toggle = required<HTMLInputElement>("job-helper");
   const screen = createScreen(required("bar"), required("bottom"), required("jobs-waiting"), required("jobs-panel"));
   const watcher = new JobWatcher({
@@ -151,7 +152,10 @@ export function setupJobHelper({ config, settled, inRoom }: HelperSetup): JobHel
     watching: () => inRoom() && !document.hidden,
     fetchJobs: (active, stop) => fetchJobs(active, undefined, stop),
     show: screen.show,
-    announce: screen.announce,
+    announce: (news) => {
+      screen.announce(news);
+      announced?.(news);
+    },
     now: () => performance.now(),
   });
   toggle.checked = localStorage.getItem(HELPER_KEY) !== "0";

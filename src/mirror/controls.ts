@@ -24,6 +24,7 @@ export interface StreamElements {
 export interface StreamHost {
   avatar(): Avatar | null;
   lights(): StreamLights | undefined;
+  hidesFacing(): boolean;
   advanceUnseen(): void;
   notify(message: string): void;
 }
@@ -187,7 +188,7 @@ export function setupStream(elements: StreamElements, host: StreamHost): StreamC
     const vrm = avatar.vrm;
     return {
       look: { model, rules: avatar.visibilityRules, items: avatar.attachedLooks() },
-      pose: () => samplePose(vrm, avatar.isWaving()),
+      pose: () => samplePose(vrm, avatar.isWaving(), host.hidesFacing()),
       caption: settings.captions ? gate.caption : "",
       settings: { ...settings },
       lights: host.lights(),

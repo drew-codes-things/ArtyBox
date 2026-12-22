@@ -83,12 +83,13 @@ function page(stored: Record<string, string> = {}) {
       stored[key] = value;
     },
   });
-  const start = () => setupJobHelper({ config: () => CONFIG, settled: async () => {}, inRoom: () => world.present });
+  const heard: string[] = [];
+  const start = () => setupJobHelper({ config: () => CONFIG, settled: async () => {}, inRoom: () => world.present, announced: (news) => heard.push(news) });
   const stack = () => byId.bottom.children;
   const root = () => stack()[0];
   const bubbles = () => root().children[0].children.map((bubble) => bubble.textContent);
   const announcer = () => stack()[1].textContent;
-  return { byId, document, world, fetch, stored, start, root, bubbles, announcer };
+  return { byId, document, world, fetch, stored, start, root, bubbles, announcer, heard };
 }
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -121,6 +122,15 @@ describe("job helper on the page", () => {
     world.title = "Tidy more";
     await pass(ACTIVE_POLL_MS);
     expect(announcer()).toBe(said);
+  });
+
+  it("hands the same news on for a view that cannot show the page", async () => {
+    const { world, start, heard } = page();
+    start();
+    await pass(0);
+    world.state = "approval";
+    await pass(ACTIVE_POLL_MS);
+    expect(heard.filter(Boolean)).toEqual([`Tidy: ${PHRASES.approval}.`]);
   });
 
   it("remembers the switch", async () => {
