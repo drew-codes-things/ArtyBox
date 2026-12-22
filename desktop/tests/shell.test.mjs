@@ -62,6 +62,19 @@ test("the window starts shown, or hidden when the settings say so", async () => 
   assert.equal((await open({ startHidden: true })).window.isVisible(), false);
 });
 
+test("no window opens before the ways out are closed, and no name is ever looked up", async () => {
+  let close;
+  electron.session.defaultSession.setProxy = () => new Promise((resolve) => (close = resolve));
+  const opening = open();
+  await settle();
+  assert.equal(typeof close, "function");
+  assert.equal(seen.windows.length, 0);
+  assert.deepEqual(seen.switches, [["host-resolver-rules", "MAP * ~NOTFOUND"]]);
+  close();
+  await opening;
+  assert.equal(seen.windows.length, 1);
+});
+
 test("starting a second time shows the running window", async () => {
   const { window } = await open({ startHidden: true });
   electron.app.emit("second-instance");

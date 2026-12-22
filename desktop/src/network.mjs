@@ -1,35 +1,19 @@
-import { APP_ORIGIN, mayRequest, serverOrigin } from "./rules.mjs";
+import { agentFor, carry } from "./carrier.mjs";
+import { mayRequest, serverOrigin } from "./rules.mjs";
 
-const PREFLIGHT_METHOD = "OPTIONS";
-const PREFLIGHT_STATUS = "HTTP/1.1 204 No Content";
-const PAGE_REQUEST_HEADERS = "authorization, content-type, accept";
-const PAGE_REQUEST_METHODS = "GET, POST";
 const DEAD_END = "http://127.0.0.1:1";
 const NO_LOOPBACK_EXCEPTION = "<-loopback>";
-const DEFAULT_PORTS = { "http:": 80, "https:": 443 };
+const NO_NAME_IS_FOUND = "MAP * ~NOTFOUND";
+const CARRIED_SCHEMES = ["http", "https"];
 
-export function withoutOrigin(headers) {
-  return Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== "origin"));
-}
-
-export function openedToPage(headers) {
-  const kept = Object.entries(headers ?? {}).filter(([name]) => !name.toLowerCase().startsWith("access-control-"));
-  return {
-    ...Object.fromEntries(kept),
-    "Access-Control-Allow-Origin": [APP_ORIGIN],
-    "Access-Control-Allow-Headers": [PAGE_REQUEST_HEADERS],
-    "Access-Control-Allow-Methods": [PAGE_REQUEST_METHODS],
-  };
-}
-
-function onlyWayOut(origin) {
-  const { protocol, hostname, port } = new URL(origin);
-  return `${protocol}//${hostname}:${port || DEFAULT_PORTS[protocol]}`;
+export function switchOffNameLookups(commandLine) {
+  commandLine.appendSwitch("host-resolver-rules", NO_NAME_IS_FOUND);
 }
 
 export class ServerGate {
   #origin = null;
-  #session = null;
+  #agent = null;
+  #underWay = new Map();
   #lastChange = Promise.resolve();
 
   constructor(findProxy) {
@@ -38,16 +22,11 @@ export class ServerGate {
 
   open(origin) {
     const change = this.#lastChange.then(async () => {
-      const isDirect = (await this.findProxy(origin)) === "DIRECT";
-      await (isDirect ? this.#closeWaysOut(onlyWayOut(origin)) : this.#session.setProxy({ mode: "system" }));
+      this.#agent = agentFor(origin, await this.findProxy(origin));
       this.#origin = origin;
     });
     this.#lastChange = change.catch(() => undefined);
     return change;
-  }
-
-  #closeWaysOut(...exceptions) {
-    return this.#session.setProxy({ mode: "fixed_servers", proxyRules: DEAD_END, proxyBypassRules: [NO_LOOPBACK_EXCEPTION, ...exceptions].join(";") });
   }
 
   allows(address) {
@@ -58,17 +37,43 @@ export class ServerGate {
     return this.#origin !== null && serverOrigin(address) === this.#origin;
   }
 
+  #begin({ id, url, method }) {
+    this.#underWay.set(id, { url, method, isCarried: false, stopper: new AbortController() });
+  }
+
+  #end(id, isBroken) {
+    const entry = this.#underWay.get(id);
+    this.#underWay.delete(id);
+    if (isBroken) entry?.stopper.abort();
+  }
+
+  #signalFor({ url, method }) {
+    const entry = [...this.#underWay.values()].find((candidate) => !candidate.isCarried && candidate.url === url && candidate.method === method);
+    if (entry === undefined) return undefined;
+    entry.isCarried = true;
+    return entry.stopper.signal;
+  }
+
+  async #answer(request) {
+    if (!this.isServer(request.url)) return Response.error();
+    const signal = this.#signalFor(request);
+    try {
+      return await carry(request, { agent: this.#agent, signal });
+    } catch (error) {
+      if (!signal?.aborted) console.error("ArtyBox got no answer from the server:", error.code ?? error.message);
+      return Response.error();
+    }
+  }
+
   guard(session) {
-    this.#session = session;
-    session.webRequest.onBeforeRequest((details, done) => done({ cancel: !this.allows(details.url) }));
-    session.webRequest.onBeforeSendHeaders((details, done) => {
-      done(this.isServer(details.url) ? { requestHeaders: withoutOrigin(details.requestHeaders) } : {});
+    session.webRequest.onBeforeRequest((details, done) => {
+      const isAllowed = this.allows(details.url);
+      if (isAllowed && this.isServer(details.url)) this.#begin(details);
+      done({ cancel: !isAllowed });
     });
-    session.webRequest.onHeadersReceived((details, done) => {
-      if (!this.isServer(details.url)) return done({});
-      const responseHeaders = openedToPage(details.responseHeaders);
-      return done(details.method === PREFLIGHT_METHOD ? { responseHeaders, statusLine: PREFLIGHT_STATUS } : { responseHeaders });
-    });
-    return this.#closeWaysOut();
+    session.webRequest.onCompleted(({ id }) => this.#end(id, false));
+    session.webRequest.onErrorOccurred(({ id }) => this.#end(id, true));
+    for (const scheme of CARRIED_SCHEMES) session.protocol.handle(scheme, (request) => this.#answer(request));
+    return session.setProxy({ mode: "fixed_servers", proxyRules: DEAD_END, proxyBypassRules: NO_LOOPBACK_EXCEPTION });
   }
 }

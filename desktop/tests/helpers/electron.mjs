@@ -7,7 +7,7 @@ import { join } from "node:path";
 const FAKE = "fake:electron";
 const NAMES = ["app", "BrowserWindow", "Menu", "protocol", "safeStorage", "screen", "session", "shell", "Tray"];
 
-export const seen = { windows: [], trays: [], opened: [], quits: 0 };
+export const seen = { windows: [], trays: [], opened: [], quits: 0, switches: [] };
 
 class Contents extends EventEmitter {
   constructor(options) {
@@ -125,6 +125,7 @@ Object.assign(app, {
   requestSingleInstanceLock: () => true,
   whenReady: async () => undefined,
   getPath: () => app.folder,
+  commandLine: { appendSwitch: (...given) => seen.switches.push(given) },
   quit: () => {
     seen.quits += 1;
     app.emit("before-quit");
@@ -136,7 +137,7 @@ const defaultSession = {
   protocol: { handle: () => undefined },
   setPermissionRequestHandler: (run) => (defaultSession.request = run),
   setPermissionCheckHandler: (run) => (defaultSession.check = run),
-  webRequest: { onBeforeRequest: () => undefined, onBeforeSendHeaders: () => undefined, onHeadersReceived: () => undefined },
+  webRequest: { onBeforeRequest: () => undefined, onCompleted: () => undefined, onErrorOccurred: () => undefined },
 };
 
 export const electron = {
@@ -165,7 +166,8 @@ registerHooks({
 
 export function freshElectron() {
   app.removeAllListeners();
-  Object.assign(seen, { windows: [], trays: [], opened: [], quits: 0 });
+  Object.assign(seen, { windows: [], trays: [], opened: [], quits: 0, switches: [] });
+  defaultSession.setProxy = async () => undefined;
   Tray.broken = false;
   app.folder = mkdtempSync(join(tmpdir(), "artybox-shell-"));
 }

@@ -7,7 +7,7 @@ import { ClickPass, confirmOneAtATime, createLinkOpener, ServerDoor } from "./co
 import { answerFile } from "./files.mjs";
 import { KeyStore } from "./keystore.mjs";
 import { Microphone } from "./microphone.mjs";
-import { ServerGate } from "./network.mjs";
+import { ServerGate, switchOffNameLookups } from "./network.mjs";
 import { MIN_SIZE, placeWindow } from "./place.mjs";
 import { APP_HOST, ASK_HOST, holdsPermission, mayAskForPermission, SCHEME } from "./rules.mjs";
 import { allowServer, readSettings, saveBounds } from "./settings.mjs";
@@ -117,6 +117,7 @@ export async function startShell({ webRoot, mayShow = true }) {
     app.quit();
     return null;
   }
+  switchOffNameLookups(app.commandLine);
   await app.whenReady();
   return openShell({ webRoot, mayShow });
 }
