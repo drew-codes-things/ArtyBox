@@ -16,7 +16,7 @@ class FakeElement {
   readonly dataset: Record<string, string> = {};
   readonly style: Record<string, string> = {};
   readonly attributes: Record<string, string> = {};
-  readonly box = { top: 0, bottom: 0 };
+  readonly box = { top: 0, bottom: 0, left: 0, right: 390 };
   private readonly listeners = new Map<string, ((event: unknown) => void)[]>();
 
   set innerHTML(_markup: string) {
@@ -212,6 +212,22 @@ describe("job helper on the page", () => {
     world.state = "running";
     await pass(ACTIVE_POLL_MS);
     expect([badge.hidden, panel.hidden]).toEqual([true, true]);
+  });
+
+  it.each([
+    ["covers the way up on a phone", { top: 100, bottom: 400, left: 8, right: 380 }, "none", false],
+    ["stands beside the character on a wide screen", { top: 100, bottom: 400, left: 0, right: 100 }, "full", true],
+    ["is closed", { top: 0, bottom: 0, left: 0, right: 0 }, "full", true],
+  ])("looks at the film panel when it %s", async (_where, box, size, countHidden) => {
+    const { world, start, root, byId } = page();
+    byId.together = new FakeElement();
+    Object.assign(byId.together.box, box);
+    Object.assign(byId.bottom.box, { top: 450, left: 200, right: 390 });
+    world.state = "approval";
+    start();
+    await pass(0);
+    expect(root().dataset.size).toBe(size);
+    expect(byId["jobs-waiting"].hidden).toBe(countHidden);
   });
 
   it("never takes the count away while it still counts, so the keyboard stays on it", async () => {

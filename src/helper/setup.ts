@@ -7,6 +7,7 @@ import { placeHelper } from "./layout";
 import { JobWatcher } from "./watcher";
 
 export const HELPER_KEY = "artybox.helper";
+const FILM_PANEL = "together";
 
 export interface HelperSetup {
   config(): RoomConfig | null;
@@ -36,6 +37,14 @@ function paragraph(text: string, className = ""): HTMLParagraphElement {
   return line;
 }
 
+function lowestEdgeAbove(stack: DOMRect, covers: readonly HTMLElement[]): number {
+  const edges = covers
+    .map((cover) => cover.getBoundingClientRect())
+    .filter((box) => box.bottom > box.top && box.left < stack.right && box.right > stack.left)
+    .map((box) => box.bottom);
+  return Math.max(0, ...edges);
+}
+
 function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElement, panel: HTMLElement): HelperScreen {
   const root = document.createElement("div");
   root.className = "helper";
@@ -60,10 +69,11 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
     badge.hidden = !offered;
     if (!offered) openList(false);
   };
+  const covers = (): HTMLElement[] => [header, document.getElementById(FILM_PANEL)].filter((cover) => cover !== null);
   const place = (): void => {
     root.style.maxHeight = "";
-    const headerBottom = header.getBoundingClientRect().bottom;
-    const placement = placeHelper(headerBottom, stack.getBoundingClientRect().top, (size) => {
+    const stackBox = stack.getBoundingClientRect();
+    const placement = placeHelper(lowestEdgeAbove(stackBox, covers()), stackBox.top, (size) => {
       root.dataset.size = size;
       return root.offsetHeight;
     });
@@ -78,8 +88,7 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
   const observer = new ResizeObserver(place);
   let unfollow = (): void => {};
   const follow = (): void => {
-    observer.observe(header);
-    observer.observe(stack);
+    for (const watched of [...covers(), stack]) observer.observe(watched);
     window.addEventListener("resize", place);
     unfollow = followViewport(window.visualViewport, place);
   };

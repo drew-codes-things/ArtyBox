@@ -153,15 +153,15 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
 
 .captions:empty { display: none; }
 
-@media (max-height: 560px) {
+@media (max-height: 600px) {
   .captions { max-height: 7rem; }
 }
 
-.composer { display: flex; gap: 0.5rem; width: min(92vw, 44rem); }
+.composer { position: relative; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; width: min(92vw, 44rem); }
 .composer button { flex: none; }
 .composer input {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 8rem;
+  min-width: 8rem;
   font: inherit;
   color: var(--ink);
   background: var(--panel);
@@ -337,11 +337,11 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
 }
 
 .jobs-panel {
-  position: fixed;
-  left: 0.5rem;
-  bottom: calc(4.5rem + env(safe-area-inset-bottom));
-  width: min(92vw, 24rem);
-  max-height: 40%;
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  width: min(100%, 24rem);
+  max-height: 12rem;
   overflow-y: auto;
   padding: 0.4rem 1rem;
   background: var(--panel-solid);
@@ -404,11 +404,13 @@ body:has(#exited:not([hidden])) .helper { display: none; }
   .camera-controls button { min-width: 2.4rem; min-height: 2.4rem; padding: 0.2rem 0.5rem; }
   button, label.check, select { padding: 0.3rem 0.7rem; min-height: 40px; }
   label.check:has(select) { padding: 0; min-height: 0; }
-  .composer { flex-wrap: wrap; justify-content: flex-end; }
-  .composer input { flex-basis: 8rem; min-width: 8rem; }
   .helper { left: 0.5rem; width: calc(33vw - 0.5rem); }
   .helper-bubble { padding: 0.3rem 0.4rem; font-size: 0.72rem; }
   .jobs-waiting { padding: 0 0.5rem; }
+}
+
+@media (max-width: 600px), (max-height: 480px) {
+  body[data-together="open"] .camera-controls { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

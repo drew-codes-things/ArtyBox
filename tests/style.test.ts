@@ -39,7 +39,7 @@ describe("caption box", () => {
   });
 
   it("gets a lower limit on short screens", () => {
-    expect(CSS).toMatch(/@media \(max-height: 560px\)\s*\{\s*\.captions\s*\{\s*max-height:\s*7rem/);
+    expect(CSS).toMatch(/@media \(max-height: 600px\)\s*\{\s*\.captions\s*\{\s*max-height:\s*7rem/);
   });
 
   it("is hidden when it holds no text", () => {
@@ -146,9 +146,21 @@ describe("job helper", () => {
     expect(messageRow).toMatch(/<button type="button" id="jobs-waiting"/);
   });
 
-  it("lets the message row break on a phone so Stop and the message box always fit", () => {
-    expect(mobileBlock()).toMatch(/\.composer \{ flex-wrap: wrap;/);
-    expect(mobileBlock()).toMatch(/\.composer input \{ flex-basis: 8rem; min-width: 8rem; \}/);
+  it("lets the message row break wherever it is narrow so Stop and the message box always fit", () => {
+    expect(ruleBody(".composer")).toMatch(/flex-wrap: wrap;/);
+    expect(ruleBody(".composer input")).toMatch(/flex: 1 1 8rem;\s*min-width: 8rem;/);
+  });
+
+  it("puts the camera buttons away on a small screen while a film would cover them", () => {
+    expect(CSS).toMatch(/@media \(max-width: 600px\), \(max-height: 480px\) \{\s*body\[data-together="open"\] \.camera-controls \{ display: none; \}/);
+  });
+
+  it("opens the job list above the message row, wherever that row ends, so it never covers its own button", () => {
+    const messageRow = HTML.slice(HTML.indexOf('id="composer"'), HTML.indexOf("</form>"));
+    expect(messageRow).toMatch(/id="jobs-panel"/);
+    expect(ruleBody(".composer")).toMatch(/position: relative/);
+    expect(ruleBody(".jobs-panel")).toMatch(/position: absolute;\s*left: 0;\s*bottom: calc\(100% \+ 8px\)/);
+    expect(ruleBody(".jobs-panel")).not.toMatch(/\dvh/);
   });
 
   it("is told by the page whenever the connection changes", () => {

@@ -53,8 +53,6 @@
 
     <section id="health-panel" class="health-panel" role="status" hidden></section>
 
-    <section id="jobs-panel" class="jobs-panel" aria-label="Jobs" hidden></section>
-
     <section id="addons" class="addons" role="region" aria-label="Add-ons" hidden>
       <div class="addons-head">
         <span class="addons-title">Add-ons</span>
@@ -103,6 +101,7 @@
         <button type="button" id="heard-drop" aria-label="Drop the line heard during the film">Drop</button>
       </div>
       <form id="composer" class="composer" autocomplete="off">
+        <section id="jobs-panel" class="jobs-panel" aria-label="Jobs" hidden></section>
         <button type="button" id="jobs-waiting" class="jobs-waiting" aria-expanded="false" aria-controls="jobs-panel" hidden></button>
         <button type="button" id="ptt" class="ptt" hidden aria-label="Hold to talk">Hold to talk</button>
         <input id="message" type="text" placeholder="Say something to Arty" aria-label="Message to Arty" maxlength="2000" />
