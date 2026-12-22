@@ -1,4 +1,5 @@
 import type { Emotion } from "./cues/protocol";
+import { GrowingMouthTrack, blendedWeightsAt } from "./mouthtrack";
 import { emotionOf, sentenceAt, type Speech } from "./speech";
 
 export interface MouthWeights {
@@ -15,6 +16,8 @@ export interface TimedViseme {
   startMs: number;
   endMs: number;
   shape: Viseme;
+  strength?: number;
+  lipsShut?: boolean;
 }
 
 export const SPEECH_CHARS_PER_SECOND = 14;
@@ -51,7 +54,7 @@ export function buildTimeline(text: string, msPerChar: number = MS_PER_CHAR): Ti
 export function weightsAt(timeline: TimedViseme[], timeMs: number): MouthWeights {
   const active = timeline.find((entry) => timeMs >= entry.startMs && timeMs < entry.endMs);
   if (!active || active.shape === "closed") return { ...CLOSED_MOUTH };
-  return { ...CLOSED_MOUTH, [active.shape]: SHAPE_STRENGTH[active.shape] };
+  return { ...CLOSED_MOUTH, [active.shape]: active.strength ?? SHAPE_STRENGTH[active.shape] };
 }
 
 export function timelineDurationMs(timeline: TimedViseme[]): number {
@@ -63,6 +66,8 @@ export class TextTimedSpeech implements Speech {
   private elapsedMs = 0;
   private stopped = false;
   private timeline: TimedViseme[] = [];
+  private track: TimedViseme[] = [];
+  private words = new GrowingMouthTrack();
   private spokenCount = 0;
 
   constructor(private readonly msPerChar: number = MS_PER_CHAR) {}
@@ -70,7 +75,12 @@ export class TextTimedSpeech implements Speech {
   append(piece: string): void {
     if (this.stopped || !piece) return;
     this.text += piece;
+    this.retime();
+  }
+
+  private retime(): void {
     this.timeline = buildTimeline(this.text, this.msPerChar);
+    this.track = this.words.build(this.text, this.timeline, this.msPerChar);
   }
 
   advance(deltaMs: number): void {
@@ -91,7 +101,7 @@ export class TextTimedSpeech implements Speech {
 
   mouth(): MouthWeights {
     if (this.stopped || this.isFinished()) return { ...CLOSED_MOUTH };
-    return weightsAt(this.timeline, this.elapsedMs);
+    return blendedWeightsAt(this.track, this.elapsedMs);
   }
 
   spokenText(): string {
@@ -117,7 +127,8 @@ export class TextTimedSpeech implements Speech {
 
   stop(): void {
     this.text = this.spokenText();
-    this.timeline = buildTimeline(this.text, this.msPerChar);
+    this.words = new GrowingMouthTrack();
+    this.retime();
     this.spokenCount = Array.from(this.text).length;
     this.stopped = true;
   }
@@ -127,6 +138,8 @@ export class TextTimedSpeech implements Speech {
     this.elapsedMs = 0;
     this.stopped = false;
     this.timeline = [];
+    this.track = [];
+    this.words = new GrowingMouthTrack();
     this.spokenCount = 0;
   }
 }
