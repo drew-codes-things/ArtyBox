@@ -70,6 +70,13 @@ function bell(progress: number): number {
   return Math.sin(Math.PI * Math.min(1, Math.max(0, progress)));
 }
 
+export interface ClipPlayback {
+  loop: boolean;
+  holdsStill: boolean;
+}
+
+const PLAY_ONCE: ClipPlayback = { loop: false, holdsStill: false };
+
 export interface AvatarOptions {
   reducedMotion: boolean;
 }
@@ -88,6 +95,7 @@ export class Avatar {
   private mixer: THREE.AnimationMixer | null = null;
   private clips = new Map<string, THREE.AnimationClip>();
   private userClips = new Map<string, THREE.AnimationClip>();
+  private stillUnderReducedMotion = new WeakSet<THREE.AnimationClip>();
   private attachedItems = new Map<string, THREE.Object3D>();
   private activeAction: THREE.AnimationAction | null = null;
   private state: AvatarState = "listening";
@@ -296,9 +304,11 @@ export class Avatar {
     return this.userClips.has(id);
   }
 
-  playUserClip(id: string): boolean {
+  playUserClip(id: string, playback: ClipPlayback = PLAY_ONCE): boolean {
     const clip = this.userClips.get(id);
-    return clip !== undefined && this.runClip(clip, false);
+    if (!clip) return false;
+    if (playback.holdsStill) this.stillUnderReducedMotion.add(clip);
+    return this.runClip(clip, playback.loop);
   }
 
   isWaving(): boolean {
@@ -397,7 +407,14 @@ export class Avatar {
   }
 
   private clipIsDriving(): boolean {
-    return this.activeAction !== null && this.activeAction.isRunning();
+    return this.activeAction !== null && (this.activeAction.isRunning() || this.activeAction.paused);
+  }
+
+  private holdStillIfAsked(): void {
+    const action = this.activeAction;
+    if (!action || !this.stillUnderReducedMotion.has(action.getClip())) return;
+    action.paused = this.reducedMotion;
+    if (this.reducedMotion) action.time = 0;
   }
 
   triggerGesture(name: GestureName): boolean {
@@ -423,6 +440,7 @@ export class Avatar {
     if (!this.vrm) return;
     this.clock += deltaSeconds;
     this.speechBody.restore();
+    this.holdStillIfAsked();
     this.mixer?.update(deltaSeconds);
     this.updateBlink(deltaSeconds);
     this.updateGlance(deltaSeconds);

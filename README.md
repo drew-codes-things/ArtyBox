@@ -75,7 +75,7 @@ A key sent over plain http to a host that is not loopback triggers a notice. The
 
 ### Build
 
-`npm run build` never ships the key or your own characters, only the two bundled defaults. Local files live outside `public/` (`config.local.json` and `local-assets/` in the project root) and are served by a dev-only middleware, so the build never copies them. The dist guard (`build/dist-guard.ts`) is a safety net: it refuses an `outDir` outside the project (links are followed) or overlapping `public/`, `src/`, `local-assets/` and other project folders, and after the bundle is written it fails the build and names the files, if a `.vrm` or `.vrma` file other than the two bundled defaults at their pinned paths with their pinned sha256 (`build/bundled-avatars.ts`), `config.local.json`, the configured key (16 characters or longer) or a value shaped like a bearer token is in the output. It removes an offending file only if that same build wrote it (a bundle file or a copy from `public/`). Any other file it finds, such as one you placed by hand in a kept output folder, is named in the error and left alone, and anything inside a `.git` folder is ignored. A built copy asks for the brain address and key on first load, shows the bundled default character, and other characters come from Load VRM.
+`npm run build` never ships the key or your own characters, only the two bundled defaults and the starter animations. Local files live outside `public/` (`config.local.json` and `local-assets/` in the project root) and are served by a dev-only middleware, so the build never copies them. The dist guard (`build/dist-guard.ts`) is a safety net: it refuses an `outDir` outside the project (links are followed) or overlapping `public/`, `src/`, `local-assets/` and other project folders, and after the bundle is written it fails the build and names the files, if a `.vrm` or `.vrma` file other than the two bundled defaults and the starter animations at their pinned paths with their pinned sha256 (`build/bundled-avatars.ts`, `build/bundled-animations.ts`), `config.local.json`, the configured key (16 characters or longer) or a value shaped like a bearer token is in the output. It removes an offending file only if that same build wrote it (a bundle file or a copy from `public/`). Any other file it finds, such as one you placed by hand in a kept output folder, is named in the error and left alone, and anything inside a `.git` folder is ignored. A built copy asks for the brain address and key on first load, shows the bundled default character, and other characters come from Load VRM.
 
 ### Request shape
 
@@ -111,13 +111,19 @@ When ArtyBox is served by Arty, the brain decides the character: the owner's fol
 
 ### Animation clips
 
-Drop VRMA files into `local-assets/clips/` (gitignored, dev only: a built copy uses the procedural gestures) and add `local-assets/clips/manifest.json`:
+Drop VRMA files into `local-assets/clips/` (gitignored, dev only: a built copy uses the procedural gestures for these) and add `local-assets/clips/manifest.json`:
 
 ```
 { "idle": "idle.vrma", "wave": "wave.vrma", "tilt": "tilt.vrma", "bounce": "bounce.vrma" }
 ```
 
 Any subset works. `idle` loops; the others play once when that gesture fires.
+
+### Starter animations
+
+The Add-ons panel lists fifteen clips that ship with ArtyBox next to your own: three idles, a wave, a bow, a thumbs up, a clap, a laugh, a thinking pose, a shrug, a stretch, a sit and stand, and three dances. Idles and dances loop until you press Stop animation; the rest play once. An animation of your own with the same id or name replaces the bundled one in the list. With reduced motion on, a dance is held as a still pose. They move the body only, so speech keeps the face and mouth, and a clip is fetched the first time you play it.
+
+They are the project's own, under the Apache License 2.0 (see NOTICE). `python scripts/motion/build_pack.py` rebuilds `public/animations/` and its checksum list (`build/bundled-animations.ts`) with Python's standard library only. `node scripts/motion/contact-sheets.mjs <folder outside the repository>` draws every clip on both bundled characters in a headless browser (set `CHROME_BIN` if Chrome is not on PATH).
 
 ---
 

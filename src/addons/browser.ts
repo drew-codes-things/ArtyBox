@@ -21,6 +21,7 @@ import {
 } from "./folder";
 import { emptyLibrary, libraryIsEmpty, type AddonLibrary } from "./library";
 import { LatestOnly } from "../latest";
+import { isStarterClip, withStarterClips } from "../starterpack";
 import { loadAddonLibrary } from "./loader";
 import { AddonFormatError } from "./manifest";
 import { renderLibrary, summaryText } from "./panel";
@@ -72,6 +73,7 @@ export class AddonBrowser {
   private generation = -1;
   private readonly reads = new LatestOnly();
   private readonly outfitChoices = new LatestOnly();
+  private readonly plays = new LatestOnly();
   private readonly wantedItems = new Set<string>();
   private readonly store: HandleStore | null;
 
@@ -118,7 +120,9 @@ export class AddonBrowser {
     this.elements.panel.hidden = !open;
     this.elements.toggle.setAttribute("aria-expanded", String(open));
     if (forceClose) this.elements.toggle.focus();
-    if (open) await this.refreshRememberedButtons();
+    if (!open) return;
+    this.render();
+    await this.refreshRememberedButtons();
   }
 
   private async refreshRememberedButtons(): Promise<void> {
@@ -230,7 +234,7 @@ export class AddonBrowser {
     renderLibrary(
       this.elements.list,
       {
-        library: this.library,
+        library: { ...this.library, animations: withStarterClips(this.library.animations) },
         avatarId: this.avatarId,
         outfitId: this.outfitId,
         itemIds: this.attachedItemIds(),
@@ -240,7 +244,7 @@ export class AddonBrowser {
       {
         useAvatar: (id) => void this.useAvatar(id),
         playAnimation: (id) => void this.playAnimation(id),
-        stopAnimation: () => this.hooks.avatar()?.stopClips(),
+        stopAnimation: () => this.stopAnimation(),
         chooseOutfit: (id) => void this.chooseOutfit(id),
         toggleItem: (id, on) => void this.toggleItem(id, on),
       },
@@ -264,13 +268,19 @@ export class AddonBrowser {
     return adopted;
   }
 
+  private stopAnimation(): void {
+    this.plays.begin();
+    this.hooks.avatar()?.stopClips();
+  }
+
   private async playAnimation(id: string): Promise<void> {
     const avatar = this.hooks.avatar();
-    const entry = this.library.animations.find((animation) => animation.id === id);
+    const entry = withStarterClips(this.library.animations).find((animation) => animation.id === id);
     if (!avatar || !entry) return;
+    const ticket = this.plays.begin();
     try {
       if (!avatar.hasUserClip(id)) await avatar.loadUserClip(id, await entry.file.blob());
-      avatar.playUserClip(id);
+      if (this.plays.isLatest(ticket)) avatar.playUserClip(id, isStarterClip(entry) ? entry.playback : undefined);
     } catch (error) {
       this.say(`Could not play ${entry.name}: ${(error as Error).message}`);
     }
