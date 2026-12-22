@@ -20,8 +20,9 @@ import {
   type UnreadableFile,
   type PickerWindow,
 } from "./folder";
-import { emptyLibrary, libraryIsEmpty, type AddonLibrary } from "./library";
+import { emptyLibrary, libraryIsEmpty, type AddonAnimation, type AddonLibrary } from "./library";
 import { LatestOnly } from "../latest";
+import { isStarterClip, withStarterClips } from "../starterpack";
 import { loadAddonLibrary } from "./loader";
 import { AddonFormatError } from "./manifest";
 import { renderLibrary, summaryText } from "./panel";
@@ -51,6 +52,7 @@ export interface AddonHooks {
   setBackground(id: BackgroundId): void;
   orbit(): OrbitState;
   setOrbit(orbit: OrbitState): void;
+  watchCharacter(changed: () => void): void;
 }
 
 export interface AddonOptions {
@@ -73,7 +75,11 @@ export class AddonBrowser {
   private generation = -1;
   private readonly reads = new LatestOnly();
   private readonly outfitChoices = new LatestOnly();
+  private readonly plays = new LatestOnly();
   private readonly wantedItems = new Set<string>();
+  private readonly loadingClips = new Map<string, Promise<void>>();
+  private libraryNumber = 0;
+  private playProblem = "";
   private readonly store: HandleStore | null;
 
   constructor(
@@ -106,6 +112,16 @@ export class AddonBrowser {
     elements.saveSetup.addEventListener("click", () => this.saveSetup());
     elements.loadSetup.addEventListener("click", () => elements.setupFile.click());
     elements.setupFile.addEventListener("change", () => void this.loadSetupFile());
+    hooks.watchCharacter(() => this.renderIfOpen());
+  }
+
+  leaveRoom(): void {
+    this.plays.begin();
+    this.hooks.avatar()?.settleInIdle();
+  }
+
+  private renderIfOpen(): void {
+    if (!this.elements.panel.hidden) this.render();
   }
 
   close(): void {
@@ -126,7 +142,9 @@ export class AddonBrowser {
     this.elements.panel.hidden = !open;
     this.elements.toggle.setAttribute("aria-expanded", String(open));
     if (forceClose) this.elements.toggle.focus();
-    if (open) await this.refreshRememberedButtons();
+    if (!open) return;
+    this.render();
+    await this.refreshRememberedButtons();
   }
 
   private async refreshRememberedButtons(): Promise<void> {
@@ -207,11 +225,14 @@ export class AddonBrowser {
   private releaseOldLibrary(): void {
     this.wantedItems.clear();
     this.outfitChoices.begin();
+    this.libraryNumber += 1;
+    this.loadingClips.clear();
     const avatar = this.hooks.avatar();
     if (!avatar) return;
     if (this.avatarId !== null) avatar.applyVisibilityRules(null);
     for (const id of avatar.attachedItemIds()) avatar.detachItem(id);
-    avatar.clearUserClips();
+    const starters = new Set(withStarterClips(this.library.animations).filter(isStarterClip).map((clip) => clip.id));
+    avatar.clearUserClips((id) => starters.has(id));
   }
 
   private startLibrary(library: AddonLibrary): void {
@@ -238,17 +259,18 @@ export class AddonBrowser {
     renderLibrary(
       this.elements.list,
       {
-        library: this.library,
+        library: { ...this.library, animations: withStarterClips(this.library.animations) },
         avatarId: this.avatarId,
         outfitId: this.outfitId,
         itemIds: this.attachedItemIds(),
-        characterLoaded: this.hooks.avatar()?.hasModel ?? false,
+        characterLoaded: this.hooks.avatar()?.isReady ?? false,
+        loadingAnimationIds: this.loadingAnimationIds(),
         defaultOutfitId: defaultOutfitFor(this.library, this.avatarId)?.id ?? null,
       },
       {
         useAvatar: (id) => void this.useAvatar(id),
         playAnimation: (id) => void this.playAnimation(id),
-        stopAnimation: () => this.hooks.avatar()?.stopClips(),
+        stopAnimation: () => this.stopAnimation(),
         chooseOutfit: (id) => void this.chooseOutfit(id),
         toggleItem: (id, on) => void this.toggleItem(id, on),
       },
@@ -272,16 +294,56 @@ export class AddonBrowser {
     return adopted;
   }
 
+  private stopAnimation(): void {
+    this.plays.begin();
+    this.hooks.avatar()?.stopClips();
+  }
+
   private async playAnimation(id: string): Promise<void> {
     const avatar = this.hooks.avatar();
-    const entry = this.library.animations.find((animation) => animation.id === id);
+    const entry = withStarterClips(this.library.animations).find((animation) => animation.id === id);
     if (!avatar || !entry) return;
+    const ticket = this.plays.begin();
+    const library = this.libraryNumber;
+    const isStillListed = (): boolean => isStarterClip(entry) || library === this.libraryNumber;
+    this.clearPlayProblem();
     try {
-      if (!avatar.hasUserClip(id)) await avatar.loadUserClip(id, await entry.file.blob());
-      avatar.playUserClip(id);
+      if (!avatar.hasUserClip(id)) await this.loadClipOnce(avatar, entry, isStillListed);
+      if (this.plays.isLatest(ticket) && isStillListed()) avatar.playUserClip(id, isStarterClip(entry) ? entry.playback : undefined);
     } catch (error) {
-      this.say(`Could not play ${entry.name}: ${(error as Error).message}`);
+      if (!this.plays.isLatest(ticket)) return;
+      this.playProblem = `Could not play ${entry.name}: ${(error as Error).message}`;
+      this.say(this.playProblem);
     }
+  }
+
+  private clearPlayProblem(): void {
+    if (this.playProblem !== "" && this.elements.status.textContent === this.playProblem) this.say("");
+    this.playProblem = "";
+  }
+
+  private clipKey(avatar: Avatar | null, id: string): string {
+    return `${avatar?.modelGeneration}:${id}`;
+  }
+
+  private loadingAnimationIds(): Set<string> {
+    const avatar = this.hooks.avatar();
+    const ids = withStarterClips(this.library.animations).map((animation) => animation.id);
+    return new Set(ids.filter((id) => this.loadingClips.has(this.clipKey(avatar, id))));
+  }
+
+  private loadClipOnce(avatar: Avatar, entry: AddonAnimation, isStillListed: () => boolean): Promise<void> {
+    const key = this.clipKey(avatar, entry.id);
+    const pending = this.loadingClips.get(key);
+    if (pending) return pending;
+    const fetchAndLoad = async (): Promise<void> => avatar.loadUserClip(entry.id, await entry.file.blob(), isStillListed);
+    const load: Promise<void> = fetchAndLoad().finally(() => {
+      if (this.loadingClips.get(key) === load) this.loadingClips.delete(key);
+      this.renderIfOpen();
+    });
+    this.loadingClips.set(key, load);
+    this.renderIfOpen();
+    return load;
   }
 
   private async toggleItem(id: string, on: boolean): Promise<void> {

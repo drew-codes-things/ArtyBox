@@ -22,6 +22,7 @@ vi.mock("../src/micinput", async (original) => ({
 vi.mock("../src/addons/browser", () => ({
   AddonBrowser: class {
     close(): void {}
+    leaveRoom(): void {}
   },
 }));
 

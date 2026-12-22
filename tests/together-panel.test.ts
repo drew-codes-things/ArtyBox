@@ -27,6 +27,7 @@ function panelRig() {
     onFailed: () => undefined,
     onFilmPaused: () => undefined,
     onFilmClosed: () => undefined,
+    onPanel: vi.fn(),
   };
   const together = setupTogether(options as unknown as TogetherOptions);
   const avatar = { bodyHeld: false, lookYaw: 0, root: { rotation: { y: 0, z: 0 } } };
@@ -60,6 +61,16 @@ describe("the body beside the player", () => {
     together.close();
     animate();
     expect(avatar.root.rotation.y).toBeCloseTo(1);
+  });
+});
+
+describe("the panel", () => {
+  it("tells the page when it opens and closes", () => {
+    const { options } = panelRig();
+    options.toggle.click();
+    expect(options.onPanel).toHaveBeenLastCalledWith(true);
+    options.toggle.click();
+    expect(options.onPanel).toHaveBeenLastCalledWith(false);
   });
 });
 

@@ -50,6 +50,7 @@ export interface TogetherOptions extends Omit<CommentaryDeps, "onDropped" | "onF
   onFailed(message: string): void;
   onFilmPaused(): void;
   onFilmClosed(): void;
+  onPanel(open: boolean): void;
 }
 
 export interface Together {
@@ -111,6 +112,7 @@ export function setupTogether(options: TogetherOptions): Together {
     panel.hidden = false;
     document.body.dataset.together = "open";
     options.toggle.setAttribute("aria-expanded", "true");
+    options.onPanel(true);
     window.clearInterval(timer);
     timer = window.setInterval(() => watch.tick(), TICK_MS);
   }
@@ -120,6 +122,7 @@ export function setupTogether(options: TogetherOptions): Together {
     watch.close();
     options.onFilmClosed();
     panel.hidden = true;
+    options.onPanel(false);
     delete document.body.dataset.together;
     options.toggle.setAttribute("aria-expanded", "false");
     status.textContent = "Choose a file or drop one here.";

@@ -85,6 +85,8 @@ A model file may not make ArtyBox fetch anything: all of its data must sit in th
 
 Size limits: avatars 64 MB (the same limit as Load VRM), animations 8 MB, items 32 MB, thumbnails 2 MB, manifest 1 MB. At most 200 entries per kind (writers must not exceed it; a reader reads the first 400 entries of a list, keeps the first 200 valid ones among them and notes the rest as ignored), 2000 files read in total and 5 levels of folders. The root manifest is always read first. The Skipped list shows 200 reasons and one line for the rest. Each file's first bytes must match its type (glTF binary for models, PNG or JPEG for thumbnails).
 
+The Animations list also holds the starter clips that ship with ArtyBox. An animation of yours whose id or name matches one (letters and digits, ignoring case and punctuation) takes its place. Your own animations play once.
+
 An invalid entry never stops the rest. It is skipped, and the Add-ons panel lists it with the reason.
 
 ## Version rules
