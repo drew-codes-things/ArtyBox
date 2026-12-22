@@ -217,6 +217,12 @@ function showConnectionNotice(...parts: (string | null)[]): void {
   showNotice(text.includes(keyNotice) ? text : `${text} ${keyNotice}`.trim());
 }
 
+function warnThatHidingLosesTheChat(): void {
+  if (!shellSession) return;
+  dom.handsFreeNote.textContent = shellSession.hideWarning();
+  dom.handsFreeNote.hidden = false;
+}
+
 function ask(message: string, initial = ""): string | null {
   return SHELL ? SHELL.ask(message, initial) : window.prompt(message, initial);
 }
@@ -864,7 +870,10 @@ function setupVoiceSwitch(cancelHold: () => void): void {
       noteHeardLine();
       if (light.health.micProblem() === "muted") light.health.setMic(null);
     },
-    onWorking: () => light.health.setMic(null),
+    onWorking: () => {
+      light.health.setMic(null);
+      warnThatHidingLosesTheChat();
+    },
     onProblem: (problem) => {
       light.health.setMic(problem);
       showNotice(`Hands-free is off. ${micTrouble(problem).what} The status light says what to do.`);
@@ -924,6 +933,7 @@ function setupPushToTalk(): () => void {
       filmHold = together?.holdFilm() ?? null;
     }
     talk.start();
+    warnThatHidingLosesTheChat();
   });
   const end = (source: string | number): void => {
     if (hold.release(source) === "end") talk.stop();

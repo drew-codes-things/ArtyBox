@@ -4,7 +4,7 @@ const seen = vi.hoisted(() => ({
   film: null as null | { onPanel(open: boolean): void },
   avatars: [] as { root: { position: { x: number; z: number }; rotation: { y: number } }; reducedMotion: boolean }[],
   sent: [] as string[],
-  voice: null as null | { talkOver(): void; send(text: string): void },
+  voice: null as null | { talkOver(): void; send(text: string): void; onWorking(): void },
 }));
 
 vi.mock("three", async (original) => ({
@@ -111,7 +111,7 @@ vi.mock("../src/healthlight", () => ({
   setupHealthLight: () => ({ check: async () => {}, health: { heardVoiceAnswer: () => {}, setMic: () => {}, micProblem: () => null, setVoice: () => {} } }),
 }));
 vi.mock("../src/handsfreeui", () => ({
-  setupHandsFree: (deps: { talkOver(): void; send(text: string): void }) => {
+  setupHandsFree: (deps: { talkOver(): void; send(text: string): void; onWorking(): void }) => {
     seen.voice = deps;
     return { isOn: () => false, off: () => {}, skipFilmLine: () => {} };
   },
@@ -417,6 +417,42 @@ describe("a pointer that is already gone", () => {
     room.fire("ptt", "pointerdown", { pointerId: 1 });
     room.fire("ptt", "pointerup", { pointerId: 1 });
     expect(calls).toEqual(["start", "stop"]);
+  });
+});
+
+describe("the microphone in the desktop app", () => {
+  class Recognition {
+    start(): void {}
+    stop(): void {}
+    abort(): void {}
+  }
+  const desktop = (keeps: boolean) => ({
+    SpeechRecognition: Recognition,
+    ArtyBoxShell: { ask: () => "typed-key", openServer: async () => null, saveKey: async () => keeps },
+  });
+
+  it.each([
+    ["hands-free", () => seen.voice!.onWorking()],
+    ["hold to talk", (room: Awaited<ReturnType<typeof page>>) => room.fire("ptt", "pointerdown", { pointerId: 1 })],
+  ])("says before the window is hidden that the chat will be lost after %s", async (_name, useMicrophone) => {
+    const room = await page({}, desktop(true));
+    expect(room.element("handsfree-note").textContent).toBe("");
+    useMicrophone(room);
+    expect(room.element("handsfree-note").textContent).toBe("Closing or minimising this window now starts the chat afresh, because the microphone was used.");
+    expect(room.element("handsfree-note").hidden).toBe(false);
+  });
+
+  it("says that the key goes too when the computer cannot keep it", async () => {
+    const room = await page({}, desktop(false));
+    seen.voice!.onWorking();
+    expect(room.element("handsfree-note").textContent).toBe("Closing or minimising this window now loses the chat and the key, because the microphone was used.");
+  });
+
+  it("says nothing of the kind in a browser", async () => {
+    const room = await page({}, { SpeechRecognition: Recognition });
+    seen.voice!.onWorking();
+    room.fire("ptt", "pointerdown", { pointerId: 1 });
+    expect(room.element("handsfree-note").textContent).toBe("");
   });
 });
 
