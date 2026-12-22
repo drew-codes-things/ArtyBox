@@ -22,9 +22,12 @@
 - [What it does](#what-it-does)
 - [Setup](#setup)
 - [Run](#run)
+- [In your room](#in-your-room)
+- [Stream output for OBS](#stream-output-for-obs)
 - [Use with any chat server](#use-with-any-chat-server)
 - [Fake brain](#fake-brain)
 - [macOS](#macos)
+- [Desktop app](#desktop-app)
 - [Tests](#tests)
 - [Layout](#layout)
 - [License](#license)
@@ -42,6 +45,7 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Spoken replies with Arty's own voice, one sentence at a time (see [Speaking](#speaking)). Captions under the character are revealed with the voice, or text-timed when there is no voice.
 - Text box and a hold-to-talk button (browser Web Speech API; inside the Arty Android app, when its WebView offers none or refuses to start it, the app's own speech recogniser through its `ArtyBoxVoice` bridge; the button is hidden where neither is there).
 - Hands-free voice with talk-over, and a status light (see [Hands-free and talk-over](#hands-free-and-talk-over) and [Status light](#status-light)).
+- A small job helper beside the character while the server reports background jobs (see [Job helper](#job-helper)).
 - Mute, Stop (also Escape) and Exit. Each one silences the voice at once; Stop and Exit also drop the sentences still waiting, and Mute shows the rest of the reply as captions only. Exit makes the whole page inert, so nothing behind the "You left ArtyBox" screen can be focused, sent or used to open the microphone.
 - Captions are capped in height and scroll to the newest text. Screen readers hear one sentence at a time from a separate live region, not every revealed character.
 - Character states: listening (breathing, glances, blinking), thinking (small head tilt, "checking" gesture when the stream reports a tool call), speaking (the mouth follows the real audio through the `AudioQueue` analyser, with text-timed visemes when a sentence has no voice), and a light face expression for each spoken sentence.
@@ -53,6 +57,10 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - With the camera director on, Step closer, Step back, Walk around and Come back move the character inside a small area, from the menu buttons or when a typed or spoken message is exactly one of those phrases (case, full stops, exclamation marks and "please" are ignored). Such a message is not sent to the brain. With the director off the buttons are hidden, the character stays at home and every message goes to the brain. Stop, talking over a reply and Exit end a walk. The buttons are disabled in portrait mode, and reduced motion keeps the character in place.
 - Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
 - One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
+- Together mode: play a video or music file beside the character, with an occasional spoken remark (see [Together](#together)).
+- Mixed reality on a Quest headset or an Android phone: the character stands in your own room (see [In your room](#in-your-room)).
+
+The mouth follows sounds, not only loudness. While a voice plays, the vowel shape (aa, ih, ou, ee, oh) is worked out from the audio's formant bands, adjusted to that voice as it speaks, and blended with the words of the sentence; hiss keeps it narrow, silence shuts it, and when the sound is unclear and the words give no vowel it follows loudness alone. Text without sound uses English spelling rules (digraphs, silent letters, lips shut on m, b and p); text that does not look English keeps the one-letter-per-shape rule. Shapes move at a limited speed, a smile lowers how far the mouth opens, a model that lacks a shape uses the nearest one, and the audio is not analysed while the page is hidden (loudness still moves the mouth).
 
 ---
 
@@ -80,7 +88,7 @@ A key sent over plain http to a host that is not loopback triggers a notice. The
 
 ### Build
 
-`npm run build` never ships the key or your own characters, only the two bundled defaults. Local files live outside `public/` (`config.local.json` and `local-assets/` in the project root) and are served by a dev-only middleware, so the build never copies them. The dist guard (`build/dist-guard.ts`) is a safety net: it refuses an `outDir` outside the project (links are followed) or overlapping `public/`, `src/`, `local-assets/` and other project folders, and after the bundle is written it fails the build and names the files, if a `.vrm` or `.vrma` file other than the two bundled defaults at their pinned paths with their pinned sha256 (`build/bundled-avatars.ts`), `config.local.json`, the configured key (16 characters or longer) or a value shaped like a bearer token is in the output. It removes an offending file only if that same build wrote it (a bundle file or a copy from `public/`). Any other file it finds, such as one you placed by hand in a kept output folder, is named in the error and left alone, and anything inside a `.git` folder is ignored. A built copy asks for the brain address and key on first load, shows the bundled default character, and other characters come from Load VRM.
+`npm run build` never ships the key or your own characters, only the two bundled defaults and the starter animations. Local files live outside `public/` (`config.local.json` and `local-assets/` in the project root) and are served by a dev-only middleware, so the build never copies them. The dist guard (`build/dist-guard.ts`) is a safety net: it refuses an `outDir` outside the project (links are followed) or overlapping `public/`, `src/`, `local-assets/` and other project folders, and after the bundle is written it fails the build and names the files, if a `.vrm` or `.vrma` file other than the two bundled defaults and the starter animations at their pinned paths with their pinned sha256 (`build/bundled-avatars.ts`, `build/bundled-animations.ts`), `config.local.json`, the configured key (16 characters or longer) or a value shaped like a bearer token is in the output. It removes an offending file only if that same build wrote it (a bundle file or a copy from `public/`). Any other file it finds, such as one you placed by hand in a kept output folder, is named in the error and left alone, and anything inside a `.git` folder is ignored. A built copy asks for the brain address and key on first load, shows the bundled default character, and other characters come from Load VRM.
 
 ### Request shape
 
@@ -108,9 +116,23 @@ Start speaking while ArtyBox is speaking and it stops: the voice, the mouth and 
 
 Speech recognition is the browser's, so your browser may send the audio to its own recognition service, the same as with hold-to-talk.
 
+### Job helper
+
+While background jobs or agents run, a small second character appears above the bottom left corner with two speech bubbles: the job's title and a short fixed phrase. It looks thoughtful while a job runs, happy on a result, worried on a problem and surprised on a question or approval. A question or approval only says to answer where the job was started: the helper has no buttons, makes no sound and grants nothing. Several jobs are summed up in one bubble, with the most urgent one below. A result stays for 8 seconds, then the helper goes away when nothing is left. On a narrow phone it keeps to the left third so the face stays free. On a short screen it shrinks to one bubble, and it hides when there is no room between the top bar and the bottom controls; if something is waiting for you then, a small count appears beside the status light and pressing it lists the jobs. Screen readers hear only a new approval and a finish. **Job helper** in the menu switches it off, which also stops the polling; reduced motion stops it bobbing.
+
+It needs a server that sends the job list described in [docs/jobs.md](docs/jobs.md). The Arty brain sends it; one from before 22 December 2026 does not, so with it nothing is shown. Plain chat servers are never asked.
+
 ### Status light
 
 The light next to the title is green when everything needed works. Otherwise it shows "!", and pressing it says what is wrong and what to do: no brain address, the brain cannot be reached, signed out (key refused), the microphone blocked, missing, muted or disconnected, speech recognition not working, the voice service not answering or not set up, or the browser blocking sound. The brain is checked with `GET /v1/models` (`GET /v1/artybox/characters` inside the Arty apps, which add the key only on some paths) when the page connects, every 30 s while it is visible, after a failed reply and when you press the light. Microphone and voice problems are noticed when you use them.
+
+### Together
+
+The **Together** button in the menu opens a player beside the character, who turns towards it and looks back at you now and then. Choose a video or music file, or drop one on the page. It is played from your computer: nothing is uploaded and no outside site is embedded. **Add subtitles** takes a `.vtt` or `.srt` file. Music gets a gentle sway, timed from the beat where the browser lets the page listen to its own player and from the clock otherwise; reduced motion turns it off.
+
+**Comments** is off by default and can be set to rarely (about every 5 minutes of play), sometimes (2.5) or often (1). **Say something now** asks for one at once. A comment is one chat request holding the file name without its folders or extension, the position and at most the last two subtitle lines of the last 20 seconds. Your messages, the picture and the sound are never sent with it. The title and subtitle lines are marked as untrusted data and capped, the request asks an Arty brain for no tools and not to remember it (`tool_choice: "none"` and `"private": true`; a plain server is sent neither), a reply that calls a tool is dropped, and comments are not kept in the conversation history. A remark can carry a light feeling, and now and then a nod or a tilt of the head, but never an outfit.
+
+With subtitles loaded, a remark waits for a gap long enough to hold it and stops if a line starts. It is dropped when it cannot be said within 12 seconds. Pausing, seeking or speaking stops it. The player is turned down while the character talks and put back afterwards (iOS does not let a page change this volume). So that the film's own dialogue is never sent as yours, speech heard while the file can be heard, or within about a second and a half after, never goes into the message box. The latest line of it (at most 300 characters) is shown beside the box as "Heard during the film, not sent", with **Send** and **Drop**. It goes away on Drop, pause, Stop, Close and Exit, and after 30 seconds. **Send** sends that line only, marked as heard during the film and with tools off. Holding the talk button pauses the file and plays it on when you let go; if the file was audible those words wait in the same place, and a second hold adds to them. A muted file, or one at volume 0, counts as silent. While the tab is hidden there are no comments and the file is not turned down, and it is never turned down for longer than 30 seconds at a time. **Close** or **Exit** releases the file.
 
 ### Characters
 
@@ -122,13 +144,19 @@ When ArtyBox is served by Arty, the brain decides the character: the owner's fol
 
 ### Animation clips
 
-Drop VRMA files into `local-assets/clips/` (gitignored, dev only: a built copy uses the procedural gestures) and add `local-assets/clips/manifest.json`:
+Drop VRMA files into `local-assets/clips/` (gitignored, dev only: a built copy uses the procedural gestures for these) and add `local-assets/clips/manifest.json`:
 
 ```
 { "idle": "idle.vrma", "wave": "wave.vrma", "tilt": "tilt.vrma", "bounce": "bounce.vrma" }
 ```
 
 Any subset works. `idle` loops; the others play once when that gesture fires.
+
+### Starter animations
+
+The Add-ons panel lists fifteen clips that ship with ArtyBox next to your own: three idles, a wave, a bow, a thumbs up, a clap, a laugh, a thinking pose, a shrug, a stretch, a sit and stand, and three dances. Idles and dances loop until you press Stop animation; the rest play once. An animation of your own with the same id or name replaces the bundled one in the list. With reduced motion on, a dance is held as a still pose. They move the body only, so speech keeps the face and mouth, and a clip is fetched the first time you play it.
+
+They are the project's own, under the Apache License 2.0 (see NOTICE). `python scripts/motion/build_pack.py` rebuilds `public/animations/` and its checksum list (`build/bundled-animations.ts`) with Python's standard library only. `node scripts/motion/contact-sheets.mjs <folder outside the repository>` draws every clip on both bundled characters in a headless browser (set `CHROME_BIN` if Chrome is not on PATH).
 
 ---
 
@@ -144,6 +172,50 @@ To point at a real brain instead, set the config and run `npm run dev`.
 
 ---
 
+## In your room
+
+**Put me in your room** (in the menu) shows the character in your real room through the camera view. The button is only there where the browser says it supports WebXR `immersive-ar`: the Quest browser and Chrome on an Android phone with AR support. The iPhone browser has no such mode, so no button is shown there and the menu says so. The page must be secure (`https`, or `localhost` on the device itself); on an Android or Quest browser over plain `http` the menu says so instead. `npm run dev` serves plain `http` on this computer only, so a headset or phone needs a built copy behind `https`.
+
+- **Placing.** Where the device can find surfaces, a ring shows on the floor: tap the screen or pull the trigger to place the character. Otherwise it stands 1.5 m in front of you at floor height. To move it, press **Move** (or squeeze the controller), point and tap. In a headset each controller draws a ray with a dot where it lands, and the controller whose trigger you pull is the one that aims.
+- **Turning and size.** Two fingers on a phone, the thumbstick in a headset, or the buttons. It starts at real height and **Real size** returns to it. It turns its head to you within a small range; reduced motion keeps the head still.
+- **The look.** Your camera view replaces the background scene, scenery and ambience. The character has a soft shadow under it, and follows the room's lighting where the device estimates it, within fixed limits and slowly.
+- **Talking.** Replies, the mouth, gestures and animations work as on the page. On a phone the captions, the message box, hold-to-talk, hands-free, Stop and the outfit question stay on screen. A headset shows a small panel with the latest notice or caption, job news and buttons, including hands-free where the browser has speech recognition. A browser without it cannot hear you from inside the room, and the panel says so; there is no typing there.
+- **Questions.** A headset cannot show the page, so an outfit question, a sign-in or a connection question ends the room view and shows it on the page with the reason.
+- **Leaving.** **Leave room**, Exit, the system's own way out, a lost session, a hidden page, portrait mode and a change of character all return to the normal page.
+
+**Camera privacy.** ArtyBox never reads, keeps or sends camera pictures. The browser draws the camera view behind the page's drawing, and ArtyBox does not ask for the `camera-access` feature. It receives only where you are looking, where a controller points, where surfaces are and, if offered, a lighting estimate, and uses them on the device. A stream output to OBS still shows only the character, without the turn of its head, because that turn follows where you stand.
+
+This has been tested with a stand-in for WebXR only, not on a real headset or phone.
+
+---
+
+## Stream output for OBS
+
+ArtyBox can show just the character, on a see-through background with optional captions, as a source in OBS on the same computer.
+
+1. Start ArtyBox with `npm run dev`, or `npm run build` and then `npm run preview`. Open it in your browser at the address it prints.
+2. In OBS, add a **Browser** source. Set the URL to `http://127.0.0.1:5173/output.html` (preview uses port 4173), the width to 1920 and the height to 1080. Use one browser source per scene.
+3. In ArtyBox, open the menu if you see a Menu button, choose **Stream** and then **Switch stream output on**. The character appears in OBS a moment later.
+4. In the same panel, set the framing (close up or full length), the character's size and position, and turn captions on or off or move them.
+5. **Hide stream** in the top bar blanks the source at once. **Show stream** brings the character back; captions return with the next reply, so nothing said while hidden shows up later.
+
+What the source shows: the character (with the same outfit, items, expression, mouth, body movement and mood lighting as your window, including the lighting from the scenery setting) and, if captions are on, the reply as the character says it, its remarks about a film under Together included. It never shows the address, key, your messages, the chat history, buttons, notices or errors. The greeting on screen at start is not spoken, so it is not shown. A caption stays up until the next reply starts.
+
+It starts off every time the page loads, and Exit, reloading or closing the window switches it off. If the local server stops answering, the panel says it is reconnecting, and it switches the stream off after about 15 seconds. OBS plays no sound from this source: capture ArtyBox's voice from your browser or desktop audio.
+
+Limits:
+
+- It works only with `npm run dev` or `npm run preview`, which pass the picture on inside this computer. A built copy on a web host, the copy served by Arty and the Arty app have no stream output.
+- The output view answers only requests made on this computer to `127.0.0.1` or `localhost`. The link holds no key. Other programs and other users on the same computer can open it, so do not rely on it on a shared computer. Do not put a proxy or tunnel in front of the dev or preview server.
+- Keep one ArtyBox window switched on. Switching on a second one takes over and switches the first one off.
+- It has its own camera. Turning or zooming your window does not move the stream, and the background scene and the scenery particles are left out.
+- Portrait mode has no 3D character, so the source is blank while it is on.
+- Each browser source, or `output.html` tab, holds one connection open. One browser gets at most four output views and ArtyBox serves eight in all. A view over the limit says so and tries again every few seconds.
+- OBS draws the character a second time, which needs some graphics power of its own. The picture updates up to 30 times a second.
+- A browser may slow down or suspend a window you have minimised or covered for a long time. ArtyBox keeps itself ticking while hidden, but check this with your browser before a long stream, and turn off any "sleeping tabs" setting for ArtyBox.
+
+---
+
 ## Use with any chat server
 
 ArtyBox also works with any OpenAI-compatible chat server, with no Arty brain behind it. Enter its address (and key, if it needs one) in the Connection dialog. On connect ArtyBox probes the server: it reads `GET /v1/models`, and the Arty brain is the one whose list has an `auto` entry. Only when there is no usable list does it ask for the Arty character route and look for a JSON `characters` array. Anything else switches to plain mode, with a short notice. The probe never blocks the page loading. No setting is needed, but the Connection dialog also asks for a server type (`auto`, `arty` or `plain`) to override the probe, and for a model name.
@@ -154,7 +226,7 @@ In plain mode chat streams through `POST /v1/chat/completions` as usual, and the
 
 ## Fake brain
 
-`scripts/fake-brain.mjs` is a tiny Node server that streams a canned reply word by word in the same SSE format. It answers CORS only for http://127.0.0.1 and http://localhost origins and rejects bodies over 1 MB. A message containing "check", "weather" or "look up" first emits a tool call so the checking gesture can be seen. A message containing "feelings" or "emotions" gets a reply with example tags and events. Options by environment: `PORT` (8787), `FAKE_BRAIN_KEY` (require this Bearer key), `FAKE_BRAIN_DELAY_MS` (60). It never contacts a real server.
+`scripts/fake-brain.mjs` is a tiny Node server that streams a canned reply word by word in the same SSE format. It answers CORS only for http://127.0.0.1 and http://localhost origins and rejects bodies over 1 MB. A message containing "check", "weather" or "look up" first emits a tool call so the checking gesture can be seen. Options by environment: `PORT` (8787), `FAKE_BRAIN_KEY` (require this Bearer key), `FAKE_BRAIN_DELAY_MS` (60), `FAKE_BRAIN_JOB_STEP_MS` (5000). A message containing "feelings" or "emotions" gets a reply with example tags and events. A message containing "background job" starts an example job on `GET /v1/artybox/jobs`; add "question", "approve" or "fail" to see those states. It never contacts a real server.
 
 ---
 
@@ -184,19 +256,75 @@ ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefo
 
 ---
 
+## Desktop app
+
+`desktop/` holds a small Electron program that shows this page in its own window on Windows, macOS and Linux. It has its own `package.json`, so the web page needs nothing from it.
+
+```
+npm install
+npm run build
+cd desktop
+npm install
+npm start
+```
+
+The first `npm start` downloads Electron. The app asks for the brain address and key like the web page does, then asks once in its own window whether it may connect to that address. It works with any server you allow: it needs no CORS headers from it. It follows no redirects.
+
+| Command in `desktop/` | What it makes |
+|---|---|
+| `npm run pack:folder` | the program folder for this computer, in `desktop/dist/` |
+| `npm run pack:win` | a Windows installer and a portable exe |
+| `npm run pack:linux` | an AppImage and a deb (run it on Linux) |
+| `npm run pack:mac` | a dmg and a zip (run it on a Mac) |
+
+The packages are not signed, so Windows and macOS warn about an unknown publisher. They never update themselves. These commands build the page with your own `VITE_` settings left out, so your address is not packed.
+
+Closing the window hides it. The tray icon has Show, Mute (the sound only) and Quit, and starting ArtyBox a second time shows the running window. On a Linux desktop that shows no tray icons, such as GNOME without an extension, closing the window quits. Ctrl+Q (Cmd+Q on a Mac) quits everywhere. It never starts with the computer. To start it hidden, quit ArtyBox and set `"startHidden": true` in `settings.json` in its data folder (`%APPDATA%/ArtyBox`, `~/Library/Application Support/ArtyBox` or `~/.config/ArtyBox`). The same file lists the servers you allowed under `servers` (take one out to be asked again) and remembers the window's size and place, which are used only while that spot is on a connected screen.
+
+### Security rules
+
+- The page runs with context isolation and the sandbox on, Node integration off and web security on.
+- The page is served from the app's own files at `artybox://app/`. No port is opened. Only files inside the built page can be named.
+- The content policy allows no inline, foreign or evaluated code. The app also stops every request that does not go to its own files or to the one server in use. A server is used only after you allowed its address in the app's own question; one you allowed before is not asked about again, and one you refused stays closed and leaves the kept key of the older server alone.
+- The app itself, not the page's browser, sends the requests to that server, without the `Origin` header, and hands the page the answers. For https it trusts the authorities that Node and your system list.
+- The question shows the end of the host name, which tells who owns it, in bold on its own line, and the whole address below it. Look-alike letters appear as `xn--`. A host longer than 100 characters is refused. The buttons work only after a short wait, and Allow or Open only once the whole address was in view. One question is open at a time, and the server question closes any other.
+- WebRTC and WebTransport do not pass the request check, so all network traffic of the browser is led to a dead end, and WebRTC may not use UDP. The browser's own name lookup is switched off, so no name in a link hint, an image, a WebSocket, WebTransport, or a STUN, TURN or peer address is looked up.
+- A proxy with a fixed address in your system settings is used for the server. Automatic proxy scripts and proxy discovery do not work, and a SOCKS proxy makes the connection fail rather than go around it.
+- The page cannot open windows or leave the app. A link opens in the normal browser only after a real click, one for each click, and only after the app has shown you its full address and you said yes. Only `http` and `https` addresses open, and never one that contains your key.
+- Every permission request is refused except the microphone, for this page only and only while the window is shown. Once the page was given the microphone, the tray icon has a red dot and says it is on until that page's process is gone, also when you have stopped talking. Hiding or minimising the window then ends the process and loads the page again, so the chat starts afresh, as with any reload. A page that never got the microphone is left alone. The page does not use the camera, so the camera is refused.
+- The key is encrypted with the system's own secret store (Electron `safeStorage`), tied to its server, and saved as `connection.sealed`. If the system has no secret store, or Linux only offers a fixed password, nothing is saved: ArtyBox says so and forgets the key when you quit. The key is never put in a plain file, a log or an address.
+- The page gets three functions from the app, each with checked arguments: ask a question, open a server (and get its kept key back), save or forget a key.
+- Your own characters and add-on folders are picked in the system's file dialog and only read. The browser feature that can write to a chosen folder is off, so Reopen last folder is not offered.
+
+Programs that already run under your account are outside these rules. On Windows and macOS the packed program checks that its program archive (`app.asar`) is unchanged. Electron has no such check on Linux, so there an altered archive still starts.
+
+Hold-to-talk and hands-free need a speech recognition service. Whether they work in the desktop app has not been checked.
+
+### Desktop tests
+
+`npm test` in `desktop/` checks the rules without a window. `npm run test:start` starts the app several times with a hidden window, no sound, a made-up key and a test server, writes the browser's network log to check that no name is looked up, and `npm run test:packaged` does a shorter check on the program folder that `npm run pack:folder` made for this computer. Without a secret store, the check that the key is used again is skipped and says so. Build first.
+
+---
+
 ## Layout
 
 - `src/stream.ts` SSE parser. `src/brain.ts` request and streaming.
 - `src/conversation.ts` turn state, history, speech clock. `src/interrupt.ts` the interruption function.
 - `src/visemes.ts` text-timed fallback. `src/volume.ts` and `src/audio.ts` audio-driven mouth.
+- `src/phonetics.ts` and `src/mouthtrack.ts` shapes from spelling. `src/vowels.ts` shapes from sound. `src/mouthshape.ts` blending and limits.
 - `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
 - `src/cues/` feelings, gestures and outfits asked for by the reply: `protocol.ts` the names and limits, `tags.ts` removes the tags, `director.ts` times them by the spoken text, `gesturegate.ts` keeps gestures apart, `outfitask.ts` asks before an outfit change. `src/folderwardrobe.ts` the outfits of a character served by Arty.
 - `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.
+- `src/mixed/` the room view: `session.ts` the WebXR session, placing and leaving, `setup.ts` the button, touches and support check, `placement.ts` the floor and turning maths, `panel.ts` the headset panel, `surroundings.ts` the lights, shadow and ring.
 - `src/speechdetect.ts` finds speech in loudness frames. `src/micinput.ts` the open microphone. `src/handsfree.ts` and `src/handsfreeui.ts` hands-free voice. `src/echo.ts` judges whether what was heard is the reply itself. `src/spokenbox.ts` shows speech in the message box without losing a draft. `src/turnreport.ts` tells the brain about a talk-over. `src/health.ts` and `src/healthlight.ts` the status light.
+- `src/helper/` the job helper: `feed.ts` the job list shape, `board.ts` phrases and what is shown, `watcher.ts` polling, `layout.ts` room on screen, `figure.ts` and `setup.ts` the drawing.
 - `src/scenery/mood.ts` scenery choice, mood timing and fading. `src/scenery/particles.ts` particle movement and limits. `src/scenery/layer.ts` draws them and tints the lights. `src/scenery/control.ts` the picker.
 - `src/continue/` Continue in ArtyBox: `offer.ts` the limits and cleaning, `handover.ts` the message exchange, `flow.ts` when to ask, `trusted.ts` allowed sites, `dialogs.ts` and `transcript.ts` what you see.
 - `src/main.ts` page wiring. `src/recognition.ts` push-to-talk. `src/presence.ts` Exit gate. `src/announcer.ts` sentence-wise screen reader text. `src/captions.ts`, `src/framing.ts` (close-up camera from the head bone), `src/latest.ts` (newest VRM load wins).
+- `output.html` and `src/mirror/` stream output: the view OBS loads, the checked message format, what may be shown and the panel. `build/mirror-relay.ts` passes it between the two, on this computer only.
+- `src/together/` together mode: `subtitles.ts`, `prompt.ts`, `commentary.ts` (when to speak), `duck.ts`, `motion.ts`, `watch.ts` (the open file), `listen.ts`, `panel.ts` (page wiring).
 - `build/dist-guard.ts` the Vite plugin that checks `dist/` and refuses unsafe output folders. `build/dev-local.ts` serves `local-assets/` and `config.local.json` in dev only. `src/connection.ts` key and address prompts logic.
+- `src/shell.ts` the page's side of the desktop app: questions and the key. `desktop/src/shell.mjs` starts the app, `desktop/src/window.mjs` makes every window, `desktop/src/carrier.mjs` sends the requests to the server, `desktop/src/rules.mjs` holds the address and permission rules.
 
 Add-ons (your own characters, animations, items and outfits) are described in [docs/addons.md](docs/addons.md).
 

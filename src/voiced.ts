@@ -1,7 +1,9 @@
 import type { Emotion } from "./cues/protocol";
+import { SentenceMouth } from "./mouthtrack";
 import { SentenceCollector, isSpeakable, toSentence, type Speech, type SpokenSentence } from "./speech";
 import type { VoiceAnswer, VoiceFetch } from "./voice";
-import { CLOSED_MOUTH, MS_PER_CHAR, TextTimedSpeech, type MouthWeights } from "./visemes";
+import { CLOSED_MOUTH, MS_PER_CHAR, TextTimedSpeech, type MouthWeights, type TimedViseme } from "./visemes";
+import type { VowelShape } from "./vowels";
 
 export interface SentencePlayer {
   enqueue(encoded: ArrayBuffer): Promise<number>;
@@ -73,11 +75,15 @@ class AudioTrack implements Track {
   private started = false;
   private cutShort = false;
   private shown = 0;
+  private readonly words: SentenceMouth;
 
   constructor(
     readonly message: SpokenSentence,
     private readonly player: SentencePlayer,
-  ) {}
+    msPerChar: number,
+  ) {
+    this.words = new SentenceMouth(message.text, msPerChar);
+  }
 
   async begin(audio: ArrayBuffer): Promise<boolean> {
     const seconds = await this.player.enqueue(audio);
@@ -95,13 +101,21 @@ class AudioTrack implements Track {
     if (this.cutShort) return this.message.text;
     if (!this.started) return "";
     const characters = Array.from(this.message.text).length;
-    const share = Math.min(1, (this.player.position() * MS_PER_SECOND) / this.durationMs);
+    const share = this.playedShare();
     this.shown = Math.max(this.shown, Math.min(characters - 1, Math.floor(characters * share)));
     return firstCharacters(this.message.text, this.shown);
   }
 
   mouth(): MouthWeights {
     return { ...CLOSED_MOUTH };
+  }
+
+  textSound(heard: VowelShape | null): TimedViseme | null {
+    return this.started && !this.cutShort ? this.words.soundAt(this.playedShare(), heard) : null;
+  }
+
+  private playedShare(): number {
+    return Math.min(1, (this.player.position() * MS_PER_SECOND) / this.durationMs);
   }
 
   isDone(): boolean {
@@ -270,7 +284,7 @@ export class VoicedSpeech implements Speech {
       this.current = new TextTrack(message, this.msPerChar);
       return;
     }
-    const track = new AudioTrack(message, this.options.player);
+    const track = new AudioTrack(message, this.options.player, this.msPerChar);
     this.current = track;
     const generation = this.generation;
     const fallBack = (played: boolean): void => {
@@ -284,6 +298,10 @@ export class VoicedSpeech implements Speech {
   mouth(): MouthWeights {
     if (!this.sentenceMode) return this.stream.mouth();
     return this.current?.mouth() ?? { ...CLOSED_MOUTH };
+  }
+
+  textSound(heard: VowelShape | null): TimedViseme | null {
+    return this.current instanceof AudioTrack ? this.current.textSound(heard) : null;
   }
 
   emotion(): Emotion {

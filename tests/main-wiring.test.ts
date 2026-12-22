@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const seen = vi.hoisted(() => ({
+  film: null as null | { onPanel(open: boolean): void },
   avatars: [] as { root: { position: { x: number; z: number }; rotation: { y: number } }; reducedMotion: boolean }[],
   sent: [] as string[],
   voice: null as null | { talkOver(): void; send(text: string): void },
@@ -74,6 +75,7 @@ vi.mock("../src/avatar", async () => {
       triggerGesture(): boolean {
         return false;
       }
+      settleLoad(): void {}
       setState(): void {}
       setMouth(): void {}
       setFeeling(): void {}
@@ -97,14 +99,21 @@ vi.mock("../src/audio", () => ({
   },
 }));
 vi.mock("../src/figure", () => ({ measureFigure: () => ({ footY: 0, hipsY: 0.85, headY: 1.35, topY: 1.63, headHalfWidth: 0.13, bodyHeight: 1.6 }) }));
-vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} } }));
+vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} leaveRoom(): void {} } }));
+vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
+vi.mock("../src/together/panel", () => ({
+  setupTogether: (options: { onPanel(open: boolean): void }) => {
+    seen.film = options;
+    return { filmAudible: () => false, holdFilm: () => ({ release: () => {} }), personSaid: () => {}, interrupt: () => {}, followSpeech: () => {}, animate: () => {}, close: () => {} };
+  },
+}));
 vi.mock("../src/healthlight", () => ({
   setupHealthLight: () => ({ check: async () => {}, health: { heardVoiceAnswer: () => {}, setMic: () => {}, micProblem: () => null, setVoice: () => {} } }),
 }));
 vi.mock("../src/handsfreeui", () => ({
   setupHandsFree: (deps: { talkOver(): void; send(text: string): void }) => {
     seen.voice = deps;
-    return { isOn: () => false, off: () => {} };
+    return { isOn: () => false, off: () => {}, skipFilmLine: () => {} };
   },
 }));
 vi.mock("../src/conversation", () => ({
@@ -176,7 +185,7 @@ function memory(initial: Record<string, string>) {
 
 const FRAME_MS = 100;
 
-async function page(stored: Record<string, string> = {}) {
+async function page(stored: Record<string, string> = {}, scope: object = {}) {
   const elements = new Map<string, FakeElement>();
   const element = (id: string): FakeElement => {
     if (!elements.has(id)) elements.set(id, new FakeElement());
@@ -197,11 +206,13 @@ async function page(stored: Record<string, string> = {}) {
     setTimeout,
     setInterval,
     clearInterval,
+    ...scope,
   });
   vi.stubGlobal("window", window);
   vi.stubGlobal("document", { getElementById: element, body, createTextNode: (text: string) => text, createElement: () => new FakeElement(), addEventListener: () => {} });
   vi.stubGlobal("localStorage", memory({ "artybox.base-url": "http://127.0.0.1:1", ...stored }));
-  vi.stubGlobal("sessionStorage", memory({}));
+  const sessionStore = memory({});
+  vi.stubGlobal("sessionStorage", sessionStore);
   vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
   vi.stubGlobal("Option", class { disabled = false; });
   vi.stubGlobal("ResizeObserver", class { observe(): void {} });
@@ -250,7 +261,10 @@ beforeEach(() => {
   seen.voice = null;
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe("the camera on the page", () => {
   it("shows the full length button as pressed while the director holds a full shot", async () => {
@@ -325,6 +339,22 @@ describe("typed and spoken movement", () => {
     expect(room.spot().z).toBeLessThan(0);
     expect(room.element("message").value).toBe("");
   });
+
+  it("stays home while the film panel is open", async () => {
+    const room = await page(DIRECTED);
+    room.type("step back");
+    room.run(3);
+    expect(room.spot().z).toBeLessThan(0);
+    seen.film!.onPanel(true);
+    expect(room.spot()).toEqual({ x: 0, z: 0 });
+    room.type("step back");
+    room.run(3);
+    expect(room.spot()).toEqual({ x: 0, z: 0 });
+    expect(room.element("move-back").disabled).toBe(true);
+    seen.film!.onPanel(false);
+    expect(room.element("move-back").disabled).toBe(false);
+    expect(seen.sent).toEqual([]);
+  });
 });
 
 describe("stopping a walk", () => {
@@ -388,5 +418,48 @@ describe("moving from the menu", () => {
     room.run(3);
     room.toggle("reduced-motion", true);
     expect(room.spot()).toEqual({ x: 0, z: 0 });
+  });
+});
+
+describe("the page inside the desktop app", () => {
+  const TYPED_KEY = "made-up-key";
+  const ADDRESS = "https://brain.example";
+  const STORED = { "artybox.base-url": ADDRESS, "artybox.server": "plain", "artybox.model": "plain-7b" };
+
+  function desktop(changes: object = {}) {
+    return { ask: vi.fn(() => TYPED_KEY), openServer: vi.fn(async (): Promise<string | null> => null), saveKey: vi.fn(async () => true), ...changes };
+  }
+
+  it("hands a typed key to the app and never to the page's own storage", async () => {
+    const bridge = desktop();
+    const room = await page(STORED, { ArtyBoxShell: bridge });
+    expect(bridge.openServer).toHaveBeenCalledWith(ADDRESS);
+    expect(bridge.saveKey).toHaveBeenCalledWith(ADDRESS, TYPED_KEY);
+    expect(sessionStorage.getItem("artybox.api-key")).toBeNull();
+    expect(localStorage.getItem("artybox.api-key")).toBeNull();
+    expect(room.element("notice").textContent).not.toContain("no safe place");
+  });
+
+  it("keeps saying that the key was not kept next to the other connection notices", async () => {
+    const room = await page(STORED, { ArtyBoxShell: desktop({ saveKey: async () => false }) });
+    await vi.waitFor(() => expect(room.element("notice").textContent).toContain("Plain chat server mode"));
+    expect(room.element("notice").textContent).toContain("no safe place for the key");
+    expect(room.element("notice").textContent.split("no safe place")).toHaveLength(2);
+  });
+
+  it("says so once when the app does not allow the server, and does not ask for it at the next start", async () => {
+    const bridge = desktop({ openServer: vi.fn(async () => Promise.reject(new Error("not allowed"))) });
+    const room = await page(STORED, { ArtyBoxShell: bridge });
+    expect(room.element("notice").textContent).toContain("until you allow it");
+    expect(bridge.openServer).toHaveBeenCalledOnce();
+    expect(bridge.ask).not.toHaveBeenCalled();
+    expect(localStorage.getItem("artybox.base-url")).toBeNull();
+  });
+
+  it("leaves the app's functions alone in a hosted build", async () => {
+    vi.stubEnv("VITE_ARTYBOX_HOSTED", "1");
+    const bridge = desktop();
+    await page(STORED, { ArtyBoxShell: bridge, history: { replaceState: () => {} }, location: { search: "", hash: "", pathname: "/", origin: "http://room.test" } });
+    for (const call of Object.values(bridge)) expect(call).not.toHaveBeenCalled();
   });
 });

@@ -21,3 +21,10 @@ Bundled default characters, in public/avatars/:
   licence reads as no, so they do not allow antisocial or hate use,
   excessively violent use, excessively sexual use, or political or
   religious use.
+
+Bundled starter animations, in public/animations/:
+
+- The idles, gestures and dances are original motion made for this
+  project by the scripts in scripts/motion/, copyright 2026 Drew, shared
+  under the Apache License 2.0 in the LICENSE file. Nothing in them was
+  copied, traced or captured from anyone else.

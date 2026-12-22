@@ -39,7 +39,7 @@ describe("caption box", () => {
   });
 
   it("gets a lower limit on short screens", () => {
-    expect(CSS).toMatch(/@media \(max-height: 560px\)\s*\{\s*\.captions\s*\{\s*max-height:\s*7rem/);
+    expect(CSS).toMatch(/@media \(max-height: 600px\)\s*\{\s*\.captions\s*\{\s*max-height:\s*7rem/);
   });
 
   it("is hidden when it holds no text", () => {
@@ -119,5 +119,57 @@ describe("status light and its explanation", () => {
     const block = mobileBlock();
     expect(block).toMatch(/\.health\s*\{\s*width:\s*40px;\s*height:\s*40px/);
     expect(block).toMatch(/\.health-panel\s*\{\s*top:\s*15\.5rem/);
+  });
+});
+
+describe("job helper", () => {
+  it("never takes a click or a drag and sits above the bottom stack, not over it", () => {
+    const body = ruleBody(".helper");
+    expect(body).toMatch(/pointer-events:\s*none/);
+    expect(body).toMatch(/bottom:\s*calc\(100% \+ 8px\)/);
+  });
+
+  it("stands still with reduced motion and is not drawn behind the exit screen", () => {
+    expect(CSS).toMatch(/body:has\(#reduced-motion:checked\) \.helper-figure \{ animation: none; \}/);
+    expect(CSS).toMatch(/body:has\(#exited:not\(\[hidden\]\)\) \.helper \{ display: none; \}/);
+    expect(HTML).toMatch(/id="job-helper"/);
+  });
+
+  it("keeps to the left third of a phone so the face stays free", () => {
+    expect(mobileBlock()).toMatch(/\.helper \{ left: 0\.5rem; width: calc\(33vw - 0\.5rem\); \}/);
+  });
+
+  it("has a count and a list the page can open", () => {
+    expect(HTML).toMatch(/id="jobs-waiting"[^>]*aria-controls="jobs-panel"[^>]*hidden/);
+    expect(HTML).toMatch(/id="jobs-panel"[^>]*hidden/);
+    const messageRow = HTML.slice(HTML.indexOf('id="composer"'), HTML.indexOf("</form>"));
+    expect(messageRow).toMatch(/<button type="button" id="jobs-waiting"/);
+  });
+
+  it("lets the message row break wherever it is narrow so Stop and the message box always fit", () => {
+    expect(ruleBody(".composer")).toMatch(/flex-wrap: wrap;/);
+    expect(ruleBody(".composer input")).toMatch(/flex: 1 1 8rem;\s*min-width: 8rem;/);
+  });
+
+  it("puts the camera buttons away on a small screen while a film would cover them", () => {
+    expect(CSS).toMatch(/@media \(max-width: 600px\), \(max-height: 480px\) \{\s*body\[data-together="open"\] \.camera-controls \{ display: none; \}/);
+  });
+
+  it("opens the job list above the message row, wherever that row ends, so it never covers its own button", () => {
+    const messageRow = HTML.slice(HTML.indexOf('id="composer"'), HTML.indexOf("</form>"));
+    expect(messageRow).toMatch(/id="jobs-panel"/);
+    expect(ruleBody(".composer")).toMatch(/position: relative/);
+    expect(ruleBody(".jobs-panel")).toMatch(/position: absolute;\s*left: 0;\s*bottom: calc\(100% \+ 8px\)/);
+    expect(ruleBody(".jobs-panel")).not.toMatch(/\dvh/);
+    const layerOf = (rule: string): number => Number(ruleBody(rule).match(/z-index: (\d+)/)?.[1]);
+    expect(layerOf(".bottom:has(#jobs-panel:not([hidden]))")).toBeGreaterThan(layerOf(".together"));
+    const withFilmAndList = 'body[data-together="open"] .bottom:has(#jobs-panel:not([hidden]))';
+    expect(ruleBody(withFilmAndList)).toMatch(/pointer-events: none/);
+    expect(ruleBody(`${withFilmAndList} > .captions`)).toMatch(/visibility: hidden/);
+  });
+
+  it("is told by the page whenever the connection changes", () => {
+    const main = readFileSync(join(import.meta.dirname, "..", "src", "main.ts"), "utf8");
+    expect(main.match(/jobHelper\?\.connectionChanged\(\);/g)).toHaveLength(4);
   });
 });

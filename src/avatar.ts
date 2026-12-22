@@ -6,15 +6,17 @@ import { BLOCKED_URL, STANDARD_MODEL_LIMITS, isAllowedModelUrl, modelFileProblem
 import { applyVisibility, restoreVisibility, type VisibilityRules } from "./addons/outfit";
 import type { ItemAttach } from "./addons/manifest";
 import { LatestOnly } from "./latest";
-import { ARM_DOWN_ANGLE, T_POSE_REST, armSpreadFor, inFrame, isMirroredFrame, measureArmRest, relativeToRest, relaxedArm, waveArm, type ArmAngles, type ArmRest, type ArmSide } from "./wave";
+import { ARM_DOWN_ANGLE, T_POSE_REST, armSpreadFor, inFrame, isMirroredFrame, measureArmRest, relativeToRest, relaxedArm, waveArm, waveRaise, type ArmAngles, type ArmRest, type ArmSide } from "./wave";
 import { CROWN_ABOVE_HEAD_BONE, REFERENCE_BODY_HEIGHT } from "./framing";
 import { halfWidthInBand } from "./bodywidth";
 import { CLOSED_MOUTH, type MouthWeights } from "./visemes";
+import { nearestShapes } from "./mouthshape";
 import { ModelFaces, NEUTRAL_FACE, easeFace, type FaceWeights } from "./expression";
 import { NO_FEELING, type CueGesture, type Feeling } from "./cues/protocol";
 import { GestureGate } from "./cues/gesturegate";
 import { SpeechMotion } from "./speechmotion";
 import { SpeechOverlay } from "./speechoverlay";
+import { PoseFade, PoseLayer } from "./poselayers";
 
 const MAX_REST_UPPER_FOR_SPREAD = 0.35;
 const HAND_BAND_MARGIN = 0.1;
@@ -73,6 +75,14 @@ function bell(progress: number): number {
   return Math.sin(Math.PI * Math.min(1, Math.max(0, progress)));
 }
 
+export interface ClipPlayback {
+  loop: boolean;
+  holdsStill: boolean;
+  calm: boolean;
+}
+
+const PLAY_ONCE: ClipPlayback = { loop: false, holdsStill: false, calm: false };
+
 export interface AvatarOptions {
   reducedMotion: boolean;
 }
@@ -81,9 +91,16 @@ export class Avatar {
   readonly root = new THREE.Group();
   vrm: VRM | null = null;
   modelGeneration = 0;
+  modelSource: string | Blob | null = null;
+  visibilityRules: VisibilityRules | null = null;
   reducedMotion: boolean;
+  lookYaw = 0;
   bodyMotionStrength = 1;
   bodyHeld = false;
+  onReadyChange: () => void = () => undefined;
+
+  private readonly itemBlobs = new WeakMap<THREE.Object3D, Blob>();
+  private readonly itemLooks = new Map<string, { blob: Blob; attach: ItemAttach }>();
 
   private readonly speechBody = new SpeechOverlay(new SpeechMotion(Math.floor(Math.random() * 2 ** 32)));
   private speechLevel = 0;
@@ -91,6 +108,12 @@ export class Avatar {
   private mixer: THREE.AnimationMixer | null = null;
   private clips = new Map<string, THREE.AnimationClip>();
   private userClips = new Map<string, THREE.AnimationClip>();
+  private stillUnderReducedMotion = new WeakSet<THREE.AnimationClip>();
+  private calmClips = new WeakSet<THREE.AnimationClip>();
+  private returnTo: THREE.AnimationClip | null = null;
+  private readonly clipFade = new PoseFade();
+  private readonly gestureLayer = new PoseLayer();
+  private settledLoad = 0;
   private attachedItems = new Map<string, THREE.Object3D>();
   private activeAction: THREE.AnimationAction | null = null;
   private state: AvatarState = "listening";
@@ -143,35 +166,54 @@ export class Avatar {
   }
 
   reserveLoad(): number {
-    return this.loads.begin();
+    const ticket = this.loads.begin();
+    this.onReadyChange();
+    return ticket;
+  }
+
+  settleLoad(ticket: number): void {
+    if (this.loads.isLatest(ticket)) this.settledLoad = ticket;
+    this.onReadyChange();
+  }
+
+  get isReady(): boolean {
+    return this.vrm !== null && this.loads.isLatest(this.settledLoad);
   }
 
   isCurrentLoad(ticket: number): boolean {
     return this.loads.isLatest(ticket);
   }
 
-  async loadFromUrl(url: string, fallbacks: readonly string[] = [], ticket: number = this.loads.begin()): Promise<boolean> {
+  async loadFromUrl(url: string, fallbacks: readonly string[] = [], ticket: number = this.reserveLoad()): Promise<boolean> {
     let firstError: unknown = null;
-    for (const candidate of [url, ...fallbacks]) {
-      try {
-        return this.adoptLoaded(ticket, await this.loadOwnUrl(candidate), candidate);
-      } catch (error) {
-        firstError ??= error;
+    try {
+      for (const candidate of [url, ...fallbacks]) {
+        try {
+          return this.adoptLoaded(ticket, await this.loadOwnUrl(candidate), candidate, null, candidate);
+        } catch (error) {
+          firstError ??= error;
+        }
       }
+      throw firstError;
+    } finally {
+      this.settleLoad(ticket);
     }
-    throw firstError;
   }
 
   async loadFromFile(
     file: File,
     rules: VisibilityRules | null = null,
     limits: Readonly<ModelLimits> = STANDARD_MODEL_LIMITS,
-    ticket: number = this.loads.begin(),
+    ticket: number = this.reserveLoad(),
   ): Promise<boolean> {
-    return this.adoptLoaded(ticket, await this.loadCheckedBlob(file, limits), file.name, rules);
+    try {
+      return this.adoptLoaded(ticket, await this.loadCheckedBlob(file, limits), file.name, rules, file);
+    } finally {
+      this.settleLoad(ticket);
+    }
   }
 
-  private adoptLoaded(ticket: number, gltf: GLTF, label: string, rules: VisibilityRules | null = null): boolean {
+  private adoptLoaded(ticket: number, gltf: GLTF, label: string, rules: VisibilityRules | null, source: string | Blob): boolean {
     const vrm = gltf.userData.vrm as VRM | undefined;
     if (!vrm) throw new Error(`${label} is not a VRM file`);
     if (!this.loads.claim(ticket)) {
@@ -179,6 +221,7 @@ export class Avatar {
       return false;
     }
     this.adopt(vrm);
+    this.modelSource = source;
     this.applyVisibilityRules(rules);
     return true;
   }
@@ -205,10 +248,18 @@ export class Avatar {
     this.clips.clear();
     this.userClips.clear();
     this.attachedItems.clear();
+    this.itemLooks.clear();
     this.activeAction = null;
+    this.returnTo = null;
+    this.clipFade.attach(this.humanoidJoints(vrm));
     this.restHipsY = null;
     this.springsNeedReset = true;
     this.speechBody.attach(vrm, this.mirroredFrame);
+  }
+
+  private humanoidJoints(vrm: VRM): THREE.Object3D[] {
+    const bones = Object.keys(vrm.humanoid.humanBones) as VRMHumanBoneName[];
+    return bones.flatMap((bone) => vrm.humanoid.getNormalizedBoneNode(bone) ?? []);
   }
 
   dispose(): void {
@@ -218,6 +269,8 @@ export class Avatar {
     VRMUtils.deepDispose(this.vrm.scene);
     this.vrm = null;
     this.mixer = null;
+    this.modelSource = null;
+    this.itemLooks.clear();
   }
 
   get hasModel(): boolean {
@@ -283,29 +336,38 @@ export class Avatar {
     this.registerClip(name, animations[0]);
   }
 
-  async loadUserClip(id: string, blob: Blob): Promise<void> {
+  async loadUserClip(id: string, blob: Blob, isStillWanted: () => boolean = () => true): Promise<void> {
     if (!this.vrm) throw new Error("load a VRM before adding animations");
     const gltf = await this.loadCheckedBlob(blob);
     const animations = gltf.userData.vrmAnimations as VRMAnimation[] | undefined;
     if (!animations || animations.length === 0) throw new Error("the file holds no VRM animation");
-    this.addUserClip(id, createVRMAnimationClip(animations[0], this.vrm));
+    if (isStillWanted()) this.addUserClip(id, createVRMAnimationClip(animations[0], this.vrm));
   }
 
   addUserClip(id: string, clip: THREE.AnimationClip): void {
     this.userClips.set(id, clip);
   }
 
-  clearUserClips(): void {
-    this.userClips.clear();
+  clearUserClips(isKept: (id: string) => boolean = () => false): void {
+    for (const [id, clip] of this.userClips) {
+      if (isKept(id)) continue;
+      if (this.activeAction?.getClip() === clip) this.stopClips();
+      if (this.returnTo === clip) this.returnTo = null;
+      this.mixer?.uncacheClip(clip);
+      this.userClips.delete(id);
+    }
   }
 
   hasUserClip(id: string): boolean {
     return this.userClips.has(id);
   }
 
-  playUserClip(id: string): boolean {
+  playUserClip(id: string, playback: ClipPlayback = PLAY_ONCE): boolean {
     const clip = this.userClips.get(id);
-    return clip !== undefined && this.runClip(clip, false);
+    if (!clip) return false;
+    if (playback.holdsStill) this.stillUnderReducedMotion.add(clip);
+    if (playback.calm) this.calmClips.add(clip);
+    return this.runClip(clip, playback.loop);
   }
 
   isWaving(): boolean {
@@ -332,19 +394,62 @@ export class Avatar {
 
   private runClip(clip: THREE.AnimationClip, loop: boolean): boolean {
     if (!this.mixer) return false;
-    this.speechBody.restore();
+    this.beginClipChange();
     const next = this.mixer.clipAction(clip);
     next.reset();
     next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
     next.clampWhenFinished = false;
-    if (this.activeAction && this.activeAction !== next) next.crossFadeFrom(this.activeAction, 0.3, false);
     next.play();
     this.activeAction = next;
+    if (!this.isCalmClip(clip)) this.gesture = null;
     return true;
   }
 
+  private beginClipChange(): void {
+    if (this.reducedMotion || this.springsNeedReset) this.clipFade.cancel();
+    else this.clipFade.begin();
+    this.restoreLayers();
+    this.mixer?.stopAllAction();
+    this.returnTo = null;
+  }
+
+  private restoreLayers(): void {
+    this.clipFade.restore();
+    this.speechBody.restore();
+    this.gestureLayer.restore();
+  }
+
+  private isCalmClip(clip: THREE.AnimationClip): boolean {
+    return clip === this.clips.get("idle") || this.calmClips.has(clip);
+  }
+
+  private keepsTheBody(): boolean {
+    return this.clipIsDriving() && !this.isCalmClip(this.activeAction!.getClip());
+  }
+
+  private finishEndingClip(deltaSeconds: number): void {
+    const action = this.activeAction;
+    if (!action || action.loop !== THREE.LoopOnce || action.paused) return;
+    if (action.time + deltaSeconds < action.getClip().duration) return;
+    if (this.returnTo) this.runClip(this.returnTo, true);
+    else this.stopClips();
+  }
+
+  settleInIdle(): void {
+    if (this.keepsTheBody()) {
+      if (this.returnTo) this.runClip(this.returnTo, true);
+      else {
+        this.stopClips();
+        this.playClip("idle", true);
+      }
+    }
+    this.clipFade.cancel();
+  }
+
   async loadItemScene(blob: Blob): Promise<THREE.Object3D> {
-    return (await this.loadCheckedBlob(blob)).scene;
+    const { scene } = await this.loadCheckedBlob(blob);
+    this.itemBlobs.set(scene, blob);
+    return scene;
   }
 
   discardItemScene(scene: THREE.Object3D): void {
@@ -364,6 +469,8 @@ export class Avatar {
     });
     bone.add(scene);
     this.attachedItems.set(id, scene);
+    const blob = this.itemBlobs.get(scene);
+    if (blob) this.itemLooks.set(id, { blob, attach });
     return true;
   }
 
@@ -373,6 +480,11 @@ export class Avatar {
     scene.removeFromParent();
     VRMUtils.deepDispose(scene);
     this.attachedItems.delete(id);
+    this.itemLooks.delete(id);
+  }
+
+  attachedLooks(): { blob: Blob; attach: ItemAttach }[] {
+    return [...this.itemLooks.values()];
   }
 
   attachedItemIds(): string[] {
@@ -381,6 +493,7 @@ export class Avatar {
 
   applyVisibilityRules(rules: VisibilityRules | null): void {
     if (!this.vrm) return;
+    this.visibilityRules = rules;
     if (rules) applyVisibility(this.vrm.scene, rules);
     else restoreVisibility(this.vrm.scene);
     this.armSpread = this.measureArmSpread(this.vrm);
@@ -399,6 +512,8 @@ export class Avatar {
   private withStraightBody<Result>(measure: () => Result): Result {
     const position = this.root.position.clone();
     const rotation = this.root.rotation.clone();
+    const parent = this.root.parent;
+    this.root.removeFromParent();
     this.root.position.set(0, 0, 0);
     this.root.rotation.set(0, 0, 0);
     this.root.updateMatrixWorld(true);
@@ -407,6 +522,7 @@ export class Avatar {
     } finally {
       this.root.position.copy(position);
       this.root.rotation.copy(rotation);
+      parent?.add(this.root);
       this.root.updateMatrixWorld(true);
     }
   }
@@ -424,26 +540,39 @@ export class Avatar {
   }
 
   stopClips(): void {
-    this.speechBody.restore();
-    this.mixer?.stopAllAction();
+    this.beginClipChange();
     this.activeAction = null;
   }
 
   private clipIsDriving(): boolean {
-    return this.activeAction !== null && this.activeAction.isRunning();
+    return this.activeAction !== null && (this.activeAction.isRunning() || this.activeAction.paused);
+  }
+
+  private holdStillIfAsked(): void {
+    const action = this.activeAction;
+    if (!action || !this.stillUnderReducedMotion.has(action.getClip())) return;
+    action.paused = this.reducedMotion;
+    if (this.reducedMotion) action.time = 0;
   }
 
   triggerGesture(name: GestureName): boolean {
-    if (!this.vrm || this.gesture) return false;
+    if (!this.vrm || this.gesture || this.keepsTheBody()) return false;
     if (this.reducedMotion && BIG_GESTURES.has(name)) return false;
     if (BIG_GESTURES.has(name) && this.clock - this.lastBigGestureAt < BIG_GESTURE_COOLDOWN_S) return false;
     if (name === "check" && this.clock - this.lastCheckAt < CHECK_COOLDOWN_S) return false;
-    if (this.hasClip(name) && this.playClip(name, false)) {
+    if (this.hasClip(name) && this.playGestureClip(name)) {
       this.markGesture(name);
       return true;
     }
     this.gesture = { name, age: 0 };
     this.markGesture(name);
+    return true;
+  }
+
+  private playGestureClip(name: GestureName): boolean {
+    const interrupted = this.clipIsDriving() ? this.activeAction!.getClip() : null;
+    if (!this.playClip(name, false)) return false;
+    this.returnTo = interrupted;
     return true;
   }
 
@@ -455,7 +584,7 @@ export class Avatar {
   }
 
   private isGesturing(): boolean {
-    return this.gesture !== null || (this.clipIsDriving() && this.activeAction?.getClip() !== this.clips.get("idle"));
+    return this.gesture !== null || this.keepsTheBody();
   }
 
   private markGesture(name: GestureName): void {
@@ -466,13 +595,17 @@ export class Avatar {
   update(deltaSeconds: number): void {
     if (!this.vrm) return;
     this.clock += deltaSeconds;
-    this.speechBody.restore();
+    this.finishEndingClip(deltaSeconds);
+    this.restoreLayers();
+    this.holdStillIfAsked();
     this.mixer?.update(deltaSeconds);
     this.updateBlink(deltaSeconds);
     this.updateGlance(deltaSeconds);
     this.ageGesture(deltaSeconds);
-    if (!this.clipIsDriving()) this.updatePose(deltaSeconds);
+    if (this.clipIsDriving()) this.layerGestureOverClip();
+    else this.updatePose(deltaSeconds);
     this.updateSpeechMotion(deltaSeconds);
+    this.clipFade.apply(deltaSeconds);
     this.applyMouth();
     this.applyFace(deltaSeconds);
     this.resetSpringsAfterFirstPose(this.vrm);
@@ -575,7 +708,7 @@ export class Avatar {
 
   private addStateMotion(target: Pose): void {
     const head = target.rotations.get("head")!;
-    head.y += this.glance.x;
+    head.y += this.glance.x + this.lookYaw;
     head.x += this.glance.y;
     if (this.state === "thinking") {
       head.x += -0.05;
@@ -621,6 +754,38 @@ export class Avatar {
     }
   }
 
+  private layerGestureOverClip(): void {
+    if (!this.gesture) return;
+    const offsets = emptyPose();
+    this.addGesture(offsets);
+    if (this.gesture.name === "wave") this.raiseArmOverClip(offsets, waveRaise(this.gesture.age / GESTURE_DURATION_S.wave));
+    else this.addOffsetsOverClip(offsets);
+  }
+
+  private raiseArmOverClip(target: Pose, raised: number): void {
+    for (const bone of ["rightUpperArm", "rightLowerArm"] as const) {
+      const node = this.vrm?.humanoid.getNormalizedBoneNode(bone);
+      if (!node) continue;
+      const local = inFrame(target.rotations.get(bone)!, this.mirroredFrame);
+      this.gestureLayer.keep(node);
+      node.quaternion.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(local.x, local.y, local.z)), raised);
+    }
+  }
+
+  private addOffsetsOverClip(offsets: Pose): void {
+    for (const [bone, offset] of offsets.rotations) {
+      const node = this.vrm?.humanoid.getNormalizedBoneNode(bone);
+      if (!node) continue;
+      const local = inFrame(offset, this.mirroredFrame);
+      this.gestureLayer.keep(node);
+      node.rotation.set(node.rotation.x + local.x, node.rotation.y + local.y, node.rotation.z + local.z);
+    }
+    const hips = this.vrm?.humanoid.getNormalizedBoneNode("hips");
+    if (!hips) return;
+    this.gestureLayer.keep(hips);
+    hips.position.y += offsets.hipsLift;
+  }
+
   private blendInto(target: Pose, deltaSeconds: number): void {
     const blend = 1 - Math.exp(-POSE_SMOOTHING * deltaSeconds);
     for (const [bone, desired] of target.rotations) {
@@ -661,6 +826,7 @@ export class Avatar {
   private applyMouth(): void {
     const expressions = this.vrm?.expressionManager;
     if (!expressions) return;
-    for (const shape of ["aa", "ih", "ou", "ee", "oh"] as const) expressions.setValue(shape, this.mouth[shape]);
+    const mouth = nearestShapes(this.mouth, expressions.expressionMap);
+    for (const shape of ["aa", "ih", "ou", "ee", "oh"] as const) expressions.setValue(shape, mouth[shape]);
   }
 }

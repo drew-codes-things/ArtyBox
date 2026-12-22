@@ -10,6 +10,7 @@ import { inFrame, isMirroredFrame } from "./wave";
 
 export const DIRECTOR_KEY = "artybox.camera-director";
 export const STILL_NOTICE = "Reduce motion is on, so the character stays in place.";
+export const FILM_NOTICE = "The character stays beside the film. Close Together to move around.";
 
 const SHOT_ZOOM: Record<ShotName, number> = { face: CLOSE_ZOOM, waist: (CLOSE_ZOOM + FULL_ZOOM) / 2, full: FULL_ZOOM };
 const STANDING: LegPose = { leftHip: 0, rightHip: 0, leftKnee: 0, rightKnee: 0 };
@@ -58,6 +59,7 @@ export class Direction {
   private readonly walker: Walker;
   private readonly grabs = new Set<number>();
   private walked = false;
+  private beside = false;
   private shownPaused = false;
 
   constructor(private readonly deps: DirectionDeps) {
@@ -85,8 +87,24 @@ export class Direction {
     this.announce();
   }
 
+  get besideFilm(): boolean {
+    return this.beside;
+  }
+
+  stayBesideFilm(on: boolean): void {
+    if (on === this.beside) return;
+    this.beside = on;
+    if (on) this.settle();
+    this.announce();
+  }
+
   halt(): void {
     this.walker.halt();
+  }
+
+  goHome(): void {
+    const stage = this.deps.stage();
+    if (stage) this.sendHome(stage);
   }
 
   viewChanged(): void {
@@ -128,6 +146,10 @@ export class Direction {
   move(command: MoveCommand): boolean {
     const stage = this.deps.stage();
     if (!stage?.avatar.vrm || stage.avatar.bodyHeld || !this.deps.inView()) return false;
+    if (this.beside) {
+      this.deps.notify(FILM_NOTICE);
+      return true;
+    }
     if (this.deps.reducedMotion()) {
       this.sendHome(stage);
       this.deps.notify(STILL_NOTICE);
@@ -156,7 +178,7 @@ export class Direction {
   }
 
   tick(deltaSeconds: number): void {
-    if (!this.active) return;
+    if (!this.active || this.beside) return;
     const stage = this.deps.stage();
     if (!stage) return;
     if (this.walker.busy || this.walked) this.stepWalker(stage, deltaSeconds);

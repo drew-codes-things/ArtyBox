@@ -12,6 +12,11 @@ import type { Spot } from "./walk";
 
 export type CameraMode = "close" | "full";
 
+export interface PassthroughView {
+  restoreScene(): void;
+  restoreView(): void;
+}
+
 const DIRECTED_SMOOTHING = 1.4;
 const FOV = 28;
 const FOG_MARGIN = 1.5;
@@ -33,11 +38,13 @@ export class Room {
   private clock = 0;
   private waving = false;
   private waveEase = 0;
+  private inset = { left: 0, top: 0 };
   private lookTarget = new THREE.Vector3();
   private shot: ShotName | null = null;
   private figure: Figure | null = null;
   private spot: Spot = { x: 0, z: 0 };
   private topInset = 0;
+  private passthrough = false;
   private readonly backgroundFrame: BackgroundFrame = { clock: 0, delta: 0, ambience: 0, reduced: false };
   appliedBackground!: AppliedBackground;
 
@@ -123,13 +130,52 @@ export class Room {
     this.ambience = Math.min(1, Math.max(0, level));
   }
 
+  setViewInset(left: number, top: number): void {
+    if (left === this.inset.left && top === this.inset.top) return;
+    this.inset = { left, top };
+    this.resize();
+  }
+
+  enterPassthrough(): PassthroughView {
+    const position = this.camera.position.clone();
+    const quaternion = this.camera.quaternion.clone();
+    this.passthrough = true;
+    this.scenery.dispose();
+    this.background.setHidden(true);
+    return {
+      restoreScene: () => {
+        this.passthrough = false;
+        this.background.setHidden(false);
+      },
+      restoreView: () => {
+        this.camera.position.copy(position);
+        this.camera.quaternion.copy(quaternion);
+        this.resize();
+      },
+    };
+  }
+
+  holdRenderer(): () => void {
+    const pixelRatio = this.renderer.getPixelRatio();
+    return () => {
+      this.renderer.xr.enabled = false;
+      this.renderer.xr.isPresenting = false;
+      this.renderer.setAnimationLoop(null);
+      this.renderer.setPixelRatio(pixelRatio);
+      this.resize();
+    };
+  }
+
   resize(): void {
+    if (this.renderer.xr?.isPresenting) return;
     const { width, height, top, keyboardOpen } = visibleArea(window.innerWidth, window.innerHeight, window.visualViewport);
     const canvas = this.renderer.domElement;
     canvas.style.top = keyboardOpen ? `${top}px` : "";
     canvas.style.height = keyboardOpen ? `${height}px` : "";
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
+    if (this.inset.left || this.inset.top) this.camera.setViewOffset(width, height, (-this.inset.left * width) / 2, (-this.inset.top * height) / 2, width, height);
+    else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.keepFogBehindAvatar();
   }
@@ -171,7 +217,11 @@ export class Room {
     this.waving = waving;
   }
 
-  render(deltaSeconds: number): void {
+  render(deltaSeconds: number, draw = true): void {
+    if (this.passthrough) {
+      if (draw) this.renderer.render(this.scene, this.camera);
+      return;
+    }
     this.clock += deltaSeconds;
     this.waveEase = this.reducedMotion ? 0 : stepWaveEase(this.waveEase, this.waving, deltaSeconds);
     const goal = this.cameraGoal();
@@ -186,7 +236,8 @@ export class Room {
     frame.ambience = this.ambience;
     frame.reduced = this.reducedMotion;
     this.background.update(frame);
-    this.scenery.update(deltaSeconds, this.clock, this.reducedMotion, this.camera);
+    this.scenery.update(deltaSeconds, this.clock, this.reducedMotion, this.camera, draw);
+    if (!draw) return;
     this.renderer.render(this.scene, this.camera);
     this.background.afterRender();
   }
