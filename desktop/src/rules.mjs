@@ -11,36 +11,61 @@ const HOST_LABEL = /^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?$/;
 const COUNTRY_LABEL = /^([a-z]{2}|xn--.*)$/;
 const LABELS_AT_THE_END = 2;
 const SHARED_HOSTING = [
-  "amazonaws.com",
-  "amazonaws.com.cn",
-  "appspot.com",
+  "app.github.dev",
   "azureedge.net",
-  "azurewebsites.net",
   "blogspot.com",
-  "cloudapp.azure.com",
   "cloudfront.net",
-  "core.windows.net",
+  "ddns.net",
+  "deno.dev",
+  "deno.net",
   "duckdns.org",
+  "dynv6.net",
   "firebaseapp.com",
   "fly.dev",
   "github.io",
   "gitlab.io",
+  "glitch.me",
   "herokuapp.com",
+  "hopto.org",
+  "loca.lt",
   "netlify.app",
   "ngrok-free.app",
+  "ngrok-free.dev",
+  "ngrok.app",
+  "ngrok.dev",
   "ngrok.io",
   "ondigitalocean.app",
   "onrender.com",
   "pages.dev",
   "r2.dev",
-  "run.app",
+  "repl.co",
+  "replit.app",
+  "surge.sh",
+  "sytes.net",
   "trycloudflare.com",
   "ts.net",
   "up.railway.app",
   "vercel.app",
   "web.app",
+  "wixsite.com",
+  "wordpress.com",
   "workers.dev",
+  "zapto.org",
 ];
+const SHARED_HOSTING_WITH_SERVICE_NAMES = [
+  String.raw`(?:(?:s3[a-z0-9-]*|dualstack|execute-api|lambda-url|elb|compute(?:-\d)?|[a-z]{2}(?:-gov)?-[a-z]+-\d)\.)*amazonaws\.com(?:\.cn)?`,
+  String.raw`(?:[a-z]{2}(?:-gov)?-[a-z]+-\d\.)?elasticbeanstalk\.com`,
+  String.raw`(?:(?:blob|web|file|queue|table|dfs|z\d+)\.)*core\.windows\.net`,
+  String.raw`(?:(?:scm|[a-z]+-\d+)\.)*azurewebsites\.net`,
+  String.raw`(?:[a-z0-9]+\.)?cloudapp\.azure\.com`,
+  String.raw`(?:(?:a|[a-z]+-[a-z]+\d)\.)?run\.app`,
+  String.raw`(?:[a-z]{2}\.r\.)?appspot\.com`,
+  String.raw`(?:static\.)?hf\.space`,
+  String.raw`(?:[a-z0-9]+\.)?replit\.dev`,
+];
+const OWNED_NAME = new RegExp(
+  String.raw`(?:^|\.)([^.]+\.(?:${[...SHARED_HOSTING.map((name) => name.replaceAll(".", String.raw`\.`)), ...SHARED_HOSTING_WITH_SERVICE_NAMES].join("|")}))$`,
+);
 
 function parse(address) {
   return typeof address === "string" && URL.canParse(address) ? new URL(address) : null;
@@ -57,7 +82,9 @@ function parseWeb(address) {
 
 export function hostEnd(address) {
   const { hostname } = new URL(address);
-  if (IP_ADDRESS.test(hostname) || SHARED_HOSTING.some((shared) => hostname.endsWith(`.${shared}`))) return hostname;
+  if (IP_ADDRESS.test(hostname)) return hostname;
+  const owned = OWNED_NAME.exec(hostname);
+  if (owned) return owned[1];
   const labels = hostname.split(".");
   return labels.slice(COUNTRY_LABEL.test(labels.at(-1)) ? -LABELS_AT_THE_END - 1 : -LABELS_AT_THE_END).join(".");
 }
