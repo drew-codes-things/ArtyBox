@@ -4,7 +4,7 @@ import type { RoomConfig } from "../src/config";
 import { Conversation } from "../src/conversation";
 import type { StreamEvent } from "../src/stream";
 import { TurnReporter } from "../src/turnreport";
-import { DUCKED_SHARE, Ducker } from "../src/together/duck";
+import { DUCKED_SHARE, MAX_DUCK_MS, Ducker } from "../src/together/duck";
 import { BeatTracker, CLOCK_CYCLE_SECONDS, LOOK_EVERY_MAX_SECONDS, PersonGlance, SWAY_ANGLE, Sway } from "../src/together/motion";
 import { Watch, mediaKind, type WatchDeps } from "../src/together/watch";
 import { TextTimedSpeech } from "../src/visemes";
@@ -18,6 +18,25 @@ describe("ducking", () => {
     expect(player.volume).toBeCloseTo(0.7 * DUCKED_SHARE);
     ducker.follow(false);
     expect(player.volume).toBe(0.7);
+  });
+
+  it("gives the volume back after its own time limit and does not duck again for the same speech", () => {
+    vi.useFakeTimers();
+    try {
+      const player = { volume: 0.7 };
+      const ducker = new Ducker(player);
+      ducker.follow(true);
+      vi.advanceTimersByTime(MAX_DUCK_MS);
+      expect(player.volume).toBe(0.7);
+      ducker.follow(true);
+      expect(player.volume).toBe(0.7);
+      ducker.follow(false);
+      ducker.follow(true);
+      expect(player.volume).toBeCloseTo(0.7 * DUCKED_SHARE);
+      ducker.release();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps a volume the person chose while ducked", () => {

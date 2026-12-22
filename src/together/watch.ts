@@ -142,6 +142,11 @@ export class Watch {
     this.commentary.cancel();
   }
 
+  hide(): void {
+    this.commentary.cancel();
+    this.ducker.release();
+  }
+
   startListening(): void {
     if (this.kind === "music") this.listener ??= this.deps.listen();
   }

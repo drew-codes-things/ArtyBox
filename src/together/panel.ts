@@ -83,6 +83,8 @@ export function setupTogether(options: TogetherOptions): Together {
 
   const watch = new Watch({
     ...options,
+    ready: () => !document.hidden && options.ready(),
+    characterSpeaking: () => !document.hidden && options.characterSpeaking(),
     player,
     say: (text) => {
       status.textContent = "";
@@ -185,6 +187,11 @@ export function setupTogether(options: TogetherOptions): Together {
     if (watch.isOpen()) status.textContent = CANNOT_PLAY_NOTICE;
   });
   window.addEventListener("pagehide", close);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) return;
+    if (watch.isWaitingToSpeak()) status.textContent = "";
+    watch.hide();
+  });
 
   function animate(avatar: Avatar, room: Room, deltaSeconds: number, reducedMotion: boolean): void {
     const open = !panel.hidden;
