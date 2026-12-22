@@ -12,6 +12,8 @@ import { halfWidthInBand } from "./bodywidth";
 import { CLOSED_MOUTH, type MouthWeights } from "./visemes";
 import { FACE_EXPRESSIONS, NEUTRAL_FACE, easeFace, faceFor, type FaceWeights } from "./expression";
 import type { Emotion } from "./speech";
+import { SpeechMotion } from "./speechmotion";
+import { SpeechOverlay } from "./speechoverlay";
 
 const MAX_REST_UPPER_FOR_SPREAD = 0.35;
 const HAND_BAND_MARGIN = 0.1;
@@ -77,7 +79,12 @@ export class Avatar {
   vrm: VRM | null = null;
   modelGeneration = 0;
   reducedMotion: boolean;
+  bodyMotionStrength = 1;
+  bodyHeld = false;
 
+  private readonly speechBody = new SpeechOverlay(new SpeechMotion(Math.floor(Math.random() * 2 ** 32)));
+  private speechLevel = 0;
+  private spokenText = "";
   private mixer: THREE.AnimationMixer | null = null;
   private clips = new Map<string, THREE.AnimationClip>();
   private userClips = new Map<string, THREE.AnimationClip>();
@@ -194,6 +201,7 @@ export class Avatar {
     this.activeAction = null;
     this.restHipsY = null;
     this.springsNeedReset = true;
+    this.speechBody.attach(vrm, this.mirroredFrame);
   }
 
   dispose(): void {
@@ -219,6 +227,15 @@ export class Avatar {
 
   setMouth(weights: MouthWeights): void {
     this.mouth = weights;
+  }
+
+  setSpeech(level: number, spokenText: string): void {
+    this.speechLevel = level;
+    this.spokenText = spokenText;
+  }
+
+  stopSpeechMotion(): void {
+    this.speechBody.motion.interrupt();
   }
 
   setEmotion(emotion: Emotion): void {
@@ -300,6 +317,7 @@ export class Avatar {
 
   private runClip(clip: THREE.AnimationClip, loop: boolean): boolean {
     if (!this.mixer) return false;
+    this.speechBody.restore();
     const next = this.mixer.clipAction(clip);
     next.reset();
     next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
@@ -373,6 +391,7 @@ export class Avatar {
   }
 
   stopClips(): void {
+    this.speechBody.restore();
     this.mixer?.stopAllAction();
     this.activeAction = null;
   }
@@ -403,14 +422,28 @@ export class Avatar {
   update(deltaSeconds: number): void {
     if (!this.vrm) return;
     this.clock += deltaSeconds;
+    this.speechBody.restore();
     this.mixer?.update(deltaSeconds);
     this.updateBlink(deltaSeconds);
     this.updateGlance(deltaSeconds);
     if (!this.clipIsDriving()) this.updatePose(deltaSeconds);
+    this.updateSpeechMotion(deltaSeconds);
     this.applyMouth();
     this.applyFace(deltaSeconds);
     this.resetSpringsAfterFirstPose(this.vrm);
     this.vrm.update(deltaSeconds);
+  }
+
+  private speechStrength(): number {
+    return this.reducedMotion ? 0 : this.bodyMotionStrength;
+  }
+
+  private updateSpeechMotion(deltaSeconds: number): void {
+    const gesturing = this.gesture !== null || (this.clipIsDriving() && this.activeAction?.getClip() !== this.clips.get("idle"));
+    if (this.state === "thinking") this.speechBody.motion.interrupt();
+    const strength = gesturing || this.bodyHeld ? 0 : this.speechStrength();
+    this.speechBody.motion.step(deltaSeconds, this.speechLevel, this.spokenText, this.state === "speaking", strength);
+    this.speechBody.apply();
   }
 
   private resetSpringsAfterFirstPose(vrm: VRM): void {
@@ -504,7 +537,7 @@ export class Avatar {
       head.x += -0.05;
       head.z += 0.04;
     }
-    if (this.state === "speaking" && !this.reducedMotion) {
+    if (this.state === "speaking" && !this.reducedMotion && this.bodyMotionStrength <= 0) {
       head.x += Math.sin((this.clock / NOD_PERIOD_S) * Math.PI * 2) * 0.025;
     }
   }
