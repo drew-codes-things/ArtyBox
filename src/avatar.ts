@@ -289,6 +289,14 @@ export class Avatar {
     return this.clipIsDriving() && this.activeAction?.getClip().name === "wave";
   }
 
+  needsWholeBody(): boolean {
+    if (this.gesture) return BIG_GESTURES.has(this.gesture.name);
+    if (!this.activeAction?.isRunning()) return false;
+    const clip = this.activeAction.getClip();
+    const bigGesture = [...BIG_GESTURES].some((name) => this.clips.get(name) === clip);
+    return bigGesture || [...this.userClips.values()].includes(clip);
+  }
+
   hasClip(name: string): boolean {
     return this.clips.has(name);
   }

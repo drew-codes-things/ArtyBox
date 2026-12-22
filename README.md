@@ -44,6 +44,8 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Captions are capped in height and scroll to the newest text. Screen readers hear one sentence at a time from a separate live region, not every revealed character.
 - Character states: listening (breathing, glances, blinking), thinking (small head tilt, "checking" gesture when the stream reports a tool call), speaking (the mouth follows the real audio through the `AudioQueue` analyser, with text-timed visemes when a sentence has no voice), and a light face expression for each spoken sentence.
 - Procedural idle and gestures (tilt, check, wave, bounce) with no clip files needed. VRMA clips override them when present.
+- Camera director (off by default, saved as `artybox.camera-director`): cuts slowly between face, waist-up and full length from what the character is doing. Moving the view yourself pauses it for 20 seconds; the Auto button gives the camera back at once, or takes it from the director until pressed again. With reduced motion it keeps one waist-up framing.
+- Step closer, Step back, Walk around and Come back move the character inside a small area, from the menu buttons or when a typed or spoken message is exactly that. Reduced motion keeps the character in place.
 - Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
 - One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
 

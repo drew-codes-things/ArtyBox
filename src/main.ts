@@ -48,6 +48,7 @@ import { HoldTracker, abandonHold } from "./hold";
 import { GestureTracker } from "./gestures";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
+import { wireDirection } from "./directorpanel";
 import type { VisibilityRules } from "./addons/outfit";
 
 const REDUCED_MOTION_KEY = "artybox.reduced-motion";
@@ -224,6 +225,13 @@ const speech = new VoicedSpeech({
   },
 });
 
+const direction = wireDirection({
+  stage: () => stage,
+  inView: () => !portraitOnly.value,
+  reducedMotion: () => reducedMotion.value,
+  notify: showNotice,
+});
+
 const conversation = new Conversation({
   audio,
   speech,
@@ -264,6 +272,7 @@ function frame(now: number): void {
   if (stage && presence.inRoom && !portraitOnly.value) {
     stage.avatar.setMouth(result.mouth);
     stage.avatar.setEmotion(result.emotion);
+    direction.tick(deltaSeconds);
     stage.avatar.update(deltaSeconds);
     stage.room.setAmbience(result.level);
     stage.room.setWaving(stage.avatar.isWaving());
@@ -336,6 +345,7 @@ function ensureStage(): Stage | null {
 }
 
 function frameModel(active: Stage): void {
+  direction.figureLoaded();
   active.room.frame(active.avatar.headHeight(), active.avatar.bodyHeight(), active.avatar.verticalExtent());
 }
 
@@ -569,9 +579,14 @@ function applyReducedMotion(on: boolean): void {
     stage.avatar.reducedMotion = on;
     stage.room.reducedMotion = on;
   }
+  direction.motionChanged();
 }
 
 const submit = presence.whenPresent((text: string): void => {
+  if (direction.command(text)) {
+    dom.message.value = "";
+    return;
+  }
   if (!config) {
     showNotice("ArtyBox has no usable config. See the README.");
     return;
@@ -659,6 +674,7 @@ function enterRoom(): void {
 function changeOrbit(change: (state: OrbitState) => OrbitState): void {
   const active = ensureStage();
   if (!active) return;
+  direction.cameraTouched();
   active.room.setOrbit(change(active.room.orbitState()));
   dom.camera.setAttribute("aria-pressed", String(active.room.mode() === "full"));
 }
@@ -734,6 +750,7 @@ function wireControls(): void {
   dom.camera.addEventListener("click", () => {
     const active = ensureStage();
     if (!active) return;
+    direction.cameraTouched();
     const full = active.room.mode() === "close";
     active.room.setCameraMode(full ? "full" : "close");
     dom.camera.setAttribute("aria-pressed", String(full));
