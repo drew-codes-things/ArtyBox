@@ -55,6 +55,18 @@ describe("walker", () => {
     expect(walker.position.x).toBeCloseTo(STEP_LENGTH, 6);
   });
 
+  it.each([-1, -0.001, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])("ignores a frame lasting %s seconds", (bad) => {
+    const walker = new Walker();
+    walker.command("closer", 0);
+    walk(walker, 0.4);
+    const before = { ...walker.position };
+    walker.tick(bad);
+    expect(walker.position).toEqual(before);
+    walk(walker, 2);
+    expect(walker.position.z).toBeCloseTo(STEP_LENGTH, 6);
+    expect(walker.heading).toBe(0);
+  });
+
   it.each(["closer", "back"] as const)("never leaves the area however often it is told to step %s", (command) => {
     const walker = new Walker();
     for (let count = 0; count < 20; count += 1) {

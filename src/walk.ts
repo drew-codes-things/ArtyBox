@@ -103,6 +103,7 @@ export class Walker {
   }
 
   tick(deltaSeconds: number): void {
+    if (!Number.isFinite(deltaSeconds) || deltaSeconds < 0) return;
     const direction = this.advance(deltaSeconds * WALK_SPEED);
     const facing = direction && this.turning ? within(Math.atan2(direction.x, direction.z), -MAX_HEADING, MAX_HEADING) : 0;
     this.heading += (facing - this.heading) * (1 - Math.exp(-TURN_SMOOTHING * deltaSeconds));
