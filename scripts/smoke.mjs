@@ -85,6 +85,13 @@ const MIN_TAP_TARGET_PX = 44;
 const DRAWN_FRAMES = 3;
 const nextDrawnFrames = `new Promise((resolve) => { let left = ${DRAWN_FRAMES}; const tick = () => { left -= 1; if (left <= 0) resolve(true); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`;
 const MAX_TOOLBAR_ROWS = 3;
+const SIDEWAYS_PHONE = { width: 640, height: 360, mobile: true };
+const SLIM_HEADER_PX = 64;
+const WIDER_SIDEWAYS_PHONE = { width: 667, height: 375, mobile: true };
+const MIN_LIST_PX = 40;
+const LISTED_JOBS = 4;
+const SAY_NOW_UNCOVERED = `(() => { const b = document.querySelector('[data-part="now"]'); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit === b || b.contains(hit); })()`;
+const NARROW_PHONES = [320, 360].map((width) => ({ width, height: 640, mobile: true }));
 const GL_COUNTER_SOURCE = `(() => { const counts = { created: 0, deleted: 0, programs: 0 }; window.__gl = counts; for (const name of ["WebGLRenderingContext", "WebGL2RenderingContext"]) { const proto = window[name] && window[name].prototype; if (!proto) continue; const makeProgram = proto.createProgram; proto.createProgram = function () { counts.programs += 1; return makeProgram.apply(this, arguments); }; const create = proto.createBuffer; const remove = proto.deleteBuffer; proto.createBuffer = function () { counts.created += 1; return create.apply(this, arguments); }; proto.deleteBuffer = function (buffer) { if (buffer) counts.deleted += 1; return remove.apply(this, arguments); }; } })()`;
 const ROW_GAP_PX = 10;
 const toolbarRows = `(() => { const tops = [...document.querySelectorAll(".tools > *")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => r.top).sort((a, b) => a - b); return tops.filter((top, index) => index === 0 || top - tops[index - 1] > ${ROW_GAP_PX}).length; })()`;
@@ -188,6 +195,72 @@ async function phone(cdp) {
   await cdp.screenshot("phone-streaming.png");
   await checkLongCaption(cdp, "phone", viewport);
   await cdp.evaluate("document.getElementById('stop').click()");
+}
+
+async function phoneNarrow(cdp) {
+  for (const viewport of NARROW_PHONES) {
+    const name = `phone ${viewport.width}`;
+    await openPage(cdp, viewport, false);
+    await sleep(800);
+    const controls = await cdp.evaluate(`[...document.querySelectorAll(".tools > *")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => ({ left: r.left, right: r.right, top: r.top, height: r.height }))`);
+    check(`${name}: every toolbar control is at least ${MIN_TAP_TARGET_PX}px tall`, controls.every((control) => control.height >= MIN_TAP_TARGET_PX), JSON.stringify(controls.map((control) => control.height)));
+    check(`${name}: the toolbar stays one row inside the viewport`, (await cdp.evaluate(toolbarRows)) === 1 && controls.every((control) => control.left >= 0 && control.right <= viewport.width), JSON.stringify(controls));
+    await cdp.screenshot(`phone-${viewport.width}.png`);
+  }
+}
+
+async function sidewaysPhone(cdp) {
+  await openPage(cdp, SIDEWAYS_PHONE, false);
+  await sleep(800);
+  const header = await cdp.evaluate("document.querySelector('header').getBoundingClientRect().bottom");
+  check("sideways phone: the header is one slim row", header <= SLIM_HEADER_PX, `header bottom ${header}`);
+  for (const id of ["ai-badge", "health", "status", "tools-toggle", "camera-toggle", "mute", "exit"]) {
+    check(`sideways phone: ${id} is on screen and uncovered`, insideViewport(await cdp.evaluate(rectOf(id)), SIDEWAYS_PHONE) && (await cdp.evaluate(topmostIs(id))), JSON.stringify(await cdp.evaluate(rectOf(id))));
+  }
+  await cdp.screenshot("sideways-phone.png");
+  await cdp.evaluate("document.getElementById('tools-toggle').click()");
+  for (const id of ["load-vrm", "connection", "background"]) {
+    check(`sideways phone: Menu shows ${id}`, insideViewport(await cdp.evaluate(rectOf(id)), SIDEWAYS_PHONE) && (await cdp.evaluate(topmostIs(id))), JSON.stringify(await cdp.evaluate(rectOf(id))));
+  }
+  await cdp.screenshot("sideways-phone-menu.png");
+}
+
+async function sidewaysPhoneWithStream(cdp) {
+  for (const viewport of [SIDEWAYS_PHONE, WIDER_SIDEWAYS_PHONE]) {
+    const name = `sideways phone ${viewport.width} with Hide stream`;
+    await openPage(cdp, viewport, false);
+    await sleep(800);
+    await cdp.evaluate("document.getElementById('stream-pause').hidden = false");
+    const header = await cdp.evaluate("document.querySelector('header').getBoundingClientRect().bottom");
+    const rows = await cdp.evaluate(toolbarRows);
+    const rowTops = await cdp.evaluate(`["ai-badge", "stream-pause"].map((id) => document.getElementById(id).getBoundingClientRect()).map((box) => box.top)`);
+    check(`${name}: the header is one row`, rows === 1 && Math.abs(rowTops[0] - rowTops[1]) <= ROW_GAP_PX && header <= SLIM_HEADER_PX, `${rows} rows, tops ${rowTops}, header bottom ${header}`);
+    for (const id of ["ai-badge", "stream-pause", "exit"]) {
+      check(`${name}: ${id} is on screen and uncovered`, insideViewport(await cdp.evaluate(rectOf(id)), viewport) && (await cdp.evaluate(topmostIs(id))), JSON.stringify(await cdp.evaluate(rectOf(id))));
+    }
+    await cdp.screenshot(`sideways-phone-stream-${viewport.width}.png`);
+  }
+}
+
+async function jobListBesideFilm(cdp) {
+  for (const viewport of NARROW_PHONES) {
+    const name = `job list ${viewport.width}`;
+    await openPage(cdp, viewport, false);
+    await cdp.evaluate("document.getElementById('together-toggle').click()");
+    for (let job = 0; job < LISTED_JOBS; job += 1) {
+      await cdp.evaluate(typeAndSend("background job approve"));
+      await sleep(300);
+    }
+    await cdp.waitFor("!document.getElementById('jobs-waiting').hidden", "jobs waiting", 40000);
+    await cdp.evaluate("document.getElementById('jobs-waiting').click()");
+    await sleep(300);
+    await cdp.evaluate(`document.querySelector('[data-part="now"]').scrollIntoView({ block: "nearest" })`);
+    const list = await cdp.evaluate(rectOf("jobs-panel"));
+    check(`${name}: the job list is on screen and readable`, insideViewport(list, viewport) && list.height >= MIN_LIST_PX && (await cdp.evaluate(topmostIs("jobs-panel"))), JSON.stringify(list));
+    check(`${name}: Say something now stays uncovered`, await cdp.evaluate(SAY_NOW_UNCOVERED), JSON.stringify([list, await cdp.evaluate(`document.querySelector('[data-part="now"]').getBoundingClientRect().toJSON()`)]));
+    await cdp.screenshot(`job-list-${viewport.width}.png`);
+    await cdp.evaluate("document.getElementById('stop').click()");
+  }
 }
 
 async function run(cdp, brain, mode) {
@@ -426,15 +499,22 @@ async function handsFreePhase(cdp, brain) {
   await cdp.screenshot("health-trouble.png");
 }
 
+const DIALOG_KINDS = [
+  ["key", /API key/i],
+  ["server", /^Server type/],
+  ["model", /model/i],
+  ["address", /address/i],
+];
+
 async function connectionPhase(cdp, keyed) {
   const url = `http://127.0.0.1:${CONNECTION_SITE_PORT}/`;
   const brainUrl = `http://127.0.0.1:${KEYED_BRAIN_PORT}`;
   const prompts = [];
   const answers = { address: brainUrl, key: BRAIN_KEY };
-  cdp.on("Page.javascriptDialogOpening", ({ message }) => {
+  cdp.on("Page.javascriptDialogOpening", ({ message, defaultPrompt }) => {
     prompts.push(message);
-    const kind = /API key/i.test(message) ? "key" : "address";
-    const answer = answers[kind];
+    const kind = DIALOG_KINDS.find(([, pattern]) => pattern.test(message))?.[0];
+    const answer = kind === "address" || kind === "key" ? answers[kind] : defaultPrompt;
     cdp.send("Page.handleJavaScriptDialog", answer === null ? { accept: false } : { accept: true, promptText: answer });
   });
   await cdp.send("Page.enable");
@@ -485,7 +565,9 @@ async function connectionPhase(cdp, keyed) {
   prompts.length = 0;
   await cdp.evaluate("document.getElementById('connection').click()");
   await cdp.waitFor("document.getElementById('notice').hidden", "notice cleared after fixing the connection", 20000);
-  check("connection: the Connection control fixes the address", prompts.length === 2, JSON.stringify(prompts));
+  await cdp.waitFor("!document.getElementById('ai-model').disabled", "reconnected after fixing the connection", 20000);
+  const asked = prompts.map((message) => DIALOG_KINDS.find(([, pattern]) => pattern.test(message))?.[0]);
+  check("connection: the Connection control fixes the address", asked.join() === "address,key,server,model", JSON.stringify(prompts));
   check("connection: the request is accepted after the fix", (await askAndExpectReply("fifth", "after fix")) === 1);
 
   answers.address = `http://localhost:${KEYED_BRAIN_PORT}`;
@@ -525,6 +607,10 @@ async function main() {
     await run(session.cdp, brain, "scene");
     await run(session.cdp, brain, "portrait");
     await phone(session.cdp);
+    await phoneNarrow(session.cdp);
+    await sidewaysPhone(session.cdp);
+    await sidewaysPhoneWithStream(session.cdp);
+    await jobListBesideFilm(session.cdp);
     await handsFreePhase(session.cdp, brain);
     await checkBackgrounds(session.cdp);
     await connectionPhase(session.cdp, keyed);

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { createServer as createSocketServer } from "node:net";
 import { after, before, beforeEach, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ServerGate, switchOffNameLookups } from "../src/network.mjs";
@@ -147,6 +148,51 @@ test("a server behind the computer's own proxy is reached through it", async () 
   const { ask } = await openGate(async () => `PROXY ${new URL(address).host}; DIRECT`, "http://brain.invalid");
   assert.equal(await (await ask("http://brain.invalid/plain")).text(), "answer");
   assert.equal(seen[0].url, "http://brain.invalid/plain");
+});
+
+test("a request for another server is not carried, even past the request guard", async () => {
+  const reached = [];
+  const other = createServer((request, response) => {
+    reached.push(request.url);
+    response.end();
+  });
+  await new Promise((resolve) => other.listen(0, "127.0.0.1", resolve));
+  const { ask } = await openGate();
+  assert.deepEqual(outcome(await ask(`http://127.0.0.1:${other.address().port}/elsewhere`)), FAILED);
+  other.close();
+  assert.deepEqual(reached, []);
+});
+
+test("an HTTPS proxy is spoken to over TLS", async (context) => {
+  const firstBytes = [];
+  const proxy = createSocketServer((socket) => {
+    socket.on("error", () => undefined);
+    socket.once("data", (piece) => {
+      firstBytes.push(piece[0]);
+      socket.destroy();
+    });
+  });
+  await new Promise((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  context.after(() => proxy.close());
+  const { ask } = await openGate(async () => `HTTPS 127.0.0.1:${proxy.address().port}`, "http://brain.invalid");
+  assert.deepEqual(outcome(await ask("http://brain.invalid/plain")), FAILED);
+  assert.deepEqual(firstBytes, [0x16]);
+});
+
+test("of two requests for the same address, giving one up ends only that one", async () => {
+  const { begin, ask, listeners } = await openGate();
+  const url = `${address}/never`;
+  const first = begin(url);
+  const second = begin(url);
+  let isFirstOver = false;
+  const firstAnswer = ask(url).finally(() => (isFirstOver = true));
+  const secondAnswer = ask(url);
+  await until(() => seen.length === 2);
+  listeners.onErrorOccurred({ id: second.id });
+  assert.deepEqual(outcome(await secondAnswer), FAILED);
+  assert.equal(isFirstOver, false);
+  listeners.onErrorOccurred({ id: first.id });
+  assert.deepEqual(outcome(await firstAnswer), FAILED);
 });
 
 test("a kind of proxy the app cannot use is not passed by", async () => {

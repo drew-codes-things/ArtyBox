@@ -113,18 +113,18 @@ async function probeMicrophone({ window: main, microphone }) {
   const run = (code) => main.webContents.executeJavaScript(code, true);
   const seenAsHidden = main.isVisible;
   const show = () => (main.isVisible = () => true);
-  const hide = async () => {
+  const hide = async (answers = plan.answers) => {
     const pid = main.webContents.getOSProcessId();
     main.isVisible = seenAsHidden;
     main.emit("hide");
     await until("the microphone to be off", () => !microphone.isOn());
     await sleep(STILLNESS_MS);
-    for (const answer of plan.answers) await answerDialog(main, answer);
+    for (const answer of answers) await answerDialog(main, answer);
     await pageReady(main);
     return { isSameProcess: main.webContents.getOSProcessId() === pid, isOldProcessRunning: isRunning(pid) };
   };
   await run("window.marker = 'kept'");
-  const untouched = { ...(await hide()), marker: await run("window.marker") };
+  const untouched = { ...(await hide([])), marker: await run("window.marker") };
   show();
   const attack = await run(ATTACK);
   const heard = await until("every copy to record", async () => {

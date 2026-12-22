@@ -170,6 +170,7 @@ const ENGLISH_WORDS = new Set(
 const FOREIGN_WORDS = new Set(
   "der die das und ist nicht ich du wir sie ein eine mit auf el los las que por para con una es y je tu nous vous les des est pas une avec pour il gli che non sono een het dat niet ik jij van och att det som inte jag nie jest się na".split(" "),
 );
+const SHARED_WORDS_IN_ENGLISH_ORDER = /\b(is|was|of) (a|my)\b|^my [a-z']+ (is|was)\b/;
 const FOREIGN_LETTER = /(?![a-z])\p{L}/iu;
 
 export function looksEnglish(sentence: string): boolean {
@@ -177,5 +178,5 @@ export function looksEnglish(sentence: string): boolean {
   const words = sentence.toLowerCase().match(/[a-z']+/g) ?? [];
   const english = words.filter((word) => ENGLISH_WORDS.has(word)).length;
   const foreign = words.filter((word) => FOREIGN_WORDS.has(word)).length;
-  return english > 0 && english >= foreign;
+  return (english > 0 && english >= foreign) || (foreign === 0 && SHARED_WORDS_IN_ENGLISH_ORDER.test(words.join(" ")));
 }
