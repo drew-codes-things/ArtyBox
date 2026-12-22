@@ -171,7 +171,7 @@ To point at a real brain instead, set the config and run `npm run dev`.
 
 ## In your room
 
-**Put me in your room** (in the menu) shows the character in your real room through the camera view. The button is only there where the browser says it supports WebXR `immersive-ar`: the Quest browser and Chrome on an Android phone with AR support. The iPhone browser has no such mode, so no button is shown there. The page must be secure (`https`, or `localhost` on the device itself); on an Android or Quest browser over plain `http` the menu says so instead. `npm run dev` serves plain `http` on this computer only, so a headset or phone needs a built copy behind `https`.
+**Put me in your room** (in the menu) shows the character in your real room through the camera view. The button is only there where the browser says it supports WebXR `immersive-ar`: the Quest browser and Chrome on an Android phone with AR support. The iPhone browser has no such mode, so no button is shown there and the menu says so. The page must be secure (`https`, or `localhost` on the device itself); on an Android or Quest browser over plain `http` the menu says so instead. `npm run dev` serves plain `http` on this computer only, so a headset or phone needs a built copy behind `https`.
 
 - **Placing.** Where the device can find surfaces, a ring shows on the floor: tap the screen or pull the trigger to place the character. Otherwise it stands 1.5 m in front of you at floor height. To move it, press **Move** (or squeeze the controller), point and tap.
 - **Turning and size.** Two fingers on a phone, the thumbstick in a headset, or the buttons. It starts at real height and **Real size** returns to it. It turns its head to you within a small range; reduced motion keeps the head still.

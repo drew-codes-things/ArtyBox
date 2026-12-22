@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PANEL_BUTTONS, PANEL_METRES, PANEL_PIXELS, buttonAt, wrapLines, type RoomAction } from "../src/mixed/panel";
 import { HEAD_TURN_LIMIT, MAX_SCALE, MIN_SCALE } from "../src/mixed/placement";
 import { MixedReality, NEEDS_PAGE_NOTICE, NO_EARS_NOTICE, SESSION_FEATURES, SWAPPED_NOTICE, type MixedDeps } from "../src/mixed/session";
-import { INSECURE_NOTICE, offerRoomView, wireRoomView, wireTwoFingers } from "../src/mixed/setup";
+import { INSECURE_NOTICE, IOS_NOTICE, offerRoomView, wireRoomView, wireTwoFingers } from "../src/mixed/setup";
 import { MAX_LIGHT_GAIN, MIN_LIGHT_GAIN, Surroundings } from "../src/mixed/surroundings";
 import { Room } from "../src/room";
 import { AVATAR_FILL } from "../src/scenes/kit";
@@ -131,9 +131,19 @@ describe("offering the room view", () => {
     }
   });
 
-  it("shows nothing without WebXR, as in the iPhone browser", async () => {
+  it("says in one sentence that the iPhone browser cannot do it", async () => {
+    for (const isSecureContext of [true, false]) {
+      const shown = elements();
+      await offerRoomView({ isSecureContext, navigator: { userAgent: "Mozilla/5.0 (iPhone)" } }, shown);
+      expect(shown.enter.hidden).toBe(true);
+      expect(shown.secureNote).toMatchObject({ hidden: false, textContent: IOS_NOTICE });
+    }
+    expect(IOS_NOTICE.match(/[.!?]/g)).toHaveLength(1);
+  });
+
+  it("says nothing on a desktop browser without WebXR", async () => {
     const shown = elements();
-    await offerRoomView({ isSecureContext: true, navigator: { userAgent: "Mozilla/5.0 (iPhone)" } }, shown);
+    await offerRoomView({ isSecureContext: true, navigator: { userAgent: "Mozilla/5.0 (Windows NT 10.0)" } }, shown);
     expect(shown.enter.hidden).toBe(true);
     expect(shown.secureNote.hidden).toBe(true);
   });

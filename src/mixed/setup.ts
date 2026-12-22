@@ -2,6 +2,8 @@ import type { RoomAction } from "./panel";
 import type { MixedReality } from "./session";
 
 export const INSECURE_NOTICE = "Putting the character in your room needs a secure (https) page.";
+export const IOS_NOTICE = "The browser on an iPhone or iPad cannot put the character in your room.";
+const IOS_DEVICE = /iPhone|iPad|iPod/;
 const AR_DEVICE = /Android|OculusBrowser/;
 const OVERLAY_CONTROLS = "header, button, input, select, label, a, form, section, #outfit-ask, #notice, #captions, #heard-line, #room-controls";
 
@@ -20,10 +22,13 @@ export interface PageScope {
 export async function offerRoomView(scope: PageScope, elements: Pick<MixedElements, "enter" | "secureNote">): Promise<void> {
   const { navigator } = scope;
   if (!navigator) return;
-  if (scope.isSecureContext === false) {
-    if (!AR_DEVICE.test(navigator.userAgent)) return;
-    elements.secureNote.textContent = INSECURE_NOTICE;
+  const say = (sentence: string): void => {
+    elements.secureNote.textContent = sentence;
     elements.secureNote.hidden = false;
+  };
+  if (!navigator.xr && IOS_DEVICE.test(navigator.userAgent)) return say(IOS_NOTICE);
+  if (scope.isSecureContext === false) {
+    if (AR_DEVICE.test(navigator.userAgent)) say(INSECURE_NOTICE);
     return;
   }
   if (!navigator.xr) return;
