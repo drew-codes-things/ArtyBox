@@ -1,14 +1,13 @@
-const STOP_WAIT_MS = 1000;
-
 export class Microphone {
   #isOn = false;
+  #isEnding = false;
   #hasInnerFrame = false;
   #contents = null;
-  #deadline = null;
 
-  constructor({ isShown, onChange }) {
+  constructor({ isShown, onChange, onPageEnded }) {
     this.isShown = isShown;
     this.onChange = onChange;
+    this.onPageEnded = onPageEnded;
   }
 
   watch(contents) {
@@ -18,14 +17,8 @@ export class Microphone {
     });
     contents.on("did-navigate", () => {
       this.#hasInnerFrame = false;
-      this.#show(false);
     });
-    contents.on("render-process-gone", () => this.#show(false));
-    contents.ipc.on("shell:microphone", (event, isLive) => {
-      if (event.senderFrame !== contents.mainFrame) return;
-      this.#show(isLive === true);
-      if (this.#isOn && !this.isShown()) this.stop();
-    });
+    contents.on("render-process-gone", () => this.#processGone());
   }
 
   isOn() {
@@ -33,31 +26,28 @@ export class Microphone {
   }
 
   mayStart() {
-    return this.isShown() && !this.#hasInnerFrame;
+    return this.isShown() && !this.#hasInnerFrame && !this.#isEnding;
   }
 
   started() {
     this.#show(true);
   }
 
-  stop() {
-    if (!this.#isOn) return;
-    this.#contents.send("shell:stop-microphone");
-    this.#deadline ??= setTimeout(() => this.#endPage(), STOP_WAIT_MS);
+  endPageThatHadIt() {
+    if (!this.#isOn || this.#isEnding || this.#contents.isDestroyed()) return;
+    this.#isEnding = true;
+    this.#contents.forcefullyCrashRenderer();
   }
 
-  #endPage() {
-    this.#deadline = null;
-    if (this.#contents.isDestroyed()) return;
-    this.#contents.forcefullyCrashRenderer();
+  #processGone() {
+    this.#show(false);
+    if (!this.#isEnding) return;
+    this.#isEnding = false;
+    this.onPageEnded();
     this.#contents.reload();
   }
 
   #show(isOn) {
-    if (!isOn) {
-      clearTimeout(this.#deadline);
-      this.#deadline = null;
-    }
     if (isOn === this.#isOn) return;
     this.#isOn = isOn;
     this.onChange(isOn);

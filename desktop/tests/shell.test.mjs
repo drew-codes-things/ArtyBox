@@ -232,10 +232,12 @@ test("a page with an inner frame gets no microphone", async () => {
   assert.equal(askForMicrophone(), false);
   contents.emit("did-navigate");
   assert.equal(askForMicrophone(), true);
+  contents.emit("frame-created", {}, { frame: null });
+  assert.equal(askForMicrophone(), false);
 });
 
-test("the tray shows a running microphone in words and picture", async () => {
-  const { contents, event, microphone } = await open();
+test("the tray says the microphone is on from the yes until the page's process is gone", async () => {
+  const { contents, microphone } = await open();
   const [tray] = seen.trays;
   const quiet = tray.icon;
   assert.equal(tray.text, "ArtyBox");
@@ -244,39 +246,51 @@ test("the tray shows a running microphone in words and picture", async () => {
   assert.match(tray.text, /microphone on/);
   assert.notEqual(tray.icon, quiet);
   assert.match(tray.menu[0].label, /Microphone is on/);
-  contents.ipc.emit("shell:microphone", { senderFrame: { parent: contents.mainFrame } }, false);
+  contents.ipc.emit("shell:microphone", { senderFrame: contents.mainFrame }, false);
+  contents.emit("did-navigate");
   assert.equal(microphone.isOn(), true);
-  contents.ipc.emit("shell:microphone", event, false);
+  contents.emit("render-process-gone");
   assert.equal(tray.text, "ArtyBox");
   assert.equal(tray.icon, quiet);
+  assert.equal(contents.reloads, 0);
 });
 
 for (const [name, leave] of [["hiding", (window) => window.hide()], ["minimising", (window) => window.emit("minimize")]]) {
-  test(`${name} the window stops the microphone, and ends a page that does not`, async (context) => {
-    context.mock.timers.enable({ apis: ["setTimeout"] });
-    const { window, contents, event, microphone } = await open();
-    askForMicrophone();
+  test(`${name} the window ends the process of a page that got the microphone, and loads it again`, async () => {
+    const { window, contents, microphone } = await open();
     leave(window);
-    assert.deepEqual(contents.sent, [["shell:stop-microphone"]]);
-    contents.ipc.emit("shell:microphone", event, false);
-    context.mock.timers.tick(5000);
-    assert.equal(contents.reloads, 0);
+    assert.equal(contents.crashes, 0);
     window.show();
     askForMicrophone();
     leave(window);
-    context.mock.timers.tick(5000);
-    assert.deepEqual([contents.crashes, contents.reloads], [1, 1]);
+    leave(window);
+    assert.deepEqual([contents.crashes, contents.reloads, microphone.isOn()], [1, 0, true]);
+    window.show();
+    assert.equal(askForMicrophone(), false);
     contents.emit("render-process-gone");
-    assert.equal(microphone.isOn(), false);
+    assert.deepEqual([contents.crashes, contents.reloads, microphone.isOn()], [1, 1, false]);
+    leave(window);
+    assert.equal(contents.crashes, 1);
+    window.show();
+    assert.equal(askForMicrophone(), true);
   });
 }
 
-test("a microphone that opens after the window was hidden is stopped too", async () => {
-  const { window, contents, event } = await open();
+test("a server question of a page that was ended comes again from the new page", async () => {
+  const { window, contents, call } = await open();
+  askForMicrophone();
+  void call("shell:open-server", SERVER);
+  await settle();
+  assert.equal(questions().length, 1);
   window.hide();
-  contents.ipc.emit("shell:microphone", event, true);
-  assert.deepEqual(contents.sent, [["shell:stop-microphone"]]);
-  contents.ipc.emit("shell:microphone", event, false);
+  contents.emit("render-process-gone");
+  await settle();
+  assert.equal(questions().length, 0);
+  window.show();
+  const opening = call("shell:open-server", SERVER);
+  await settle();
+  await answer("");
+  assert.equal(await opening, null);
 });
 
 test("closing hides the window when the tray works", async () => {

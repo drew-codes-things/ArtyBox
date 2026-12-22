@@ -44,7 +44,7 @@ async function openShell({ webRoot, mayShow }) {
   const gate = new ServerGate((origin) => session.fromPartition(SYSTEM_PROXY_SESSION).resolveProxy(origin));
   const keys = new KeyStore({ file: join(app.getPath("userData"), KEY_FILE), vault: safeStorage, platform: process.platform });
   const isShown = () => window.isVisible() && !window.isMinimized();
-  const microphone = new Microphone({ isShown, onChange: (isOn) => tray.showMicrophone(isOn) });
+  const microphone = new Microphone({ isShown, onChange: (isOn) => tray.showMicrophone(isOn), onPageEnded: () => questions.abandon() });
   const pass = new ClickPass();
   let quitting = false;
 
@@ -96,8 +96,8 @@ async function openShell({ webRoot, mayShow }) {
     event.preventDefault();
     void leaveWindow();
   });
-  window.on("hide", () => microphone.stop());
-  window.on("minimize", () => microphone.stop());
+  window.on("hide", () => microphone.endPageThatHadIt());
+  window.on("minimize", () => microphone.endPageThatHadIt());
   app.on("before-quit", () => {
     if (quitting) return;
     quitting = true;
