@@ -39,6 +39,8 @@ vi.mock("../src/avatar", () => ({
     stopSpeechMotion = vi.fn();
     triggerGesture = vi.fn(() => true);
     playCuedGesture = vi.fn(() => true);
+    playCuedMove = vi.fn(() => true);
+    stopMove = vi.fn();
     reserveLoad = () => 1;
     isCurrentLoad = () => true;
     loadFromUrl = async () => ((this.hasModel = true), true);
@@ -162,7 +164,7 @@ async function openPage(stored: Record<string, string> = {}) {
   const byId = (id: string) => elements.get(id) ?? elements.set(id, fakeElement()).get(id)!;
   const body = fakeElement();
   const bodies: Record<string, unknown>[] = [];
-  const reply = { text: "Hello." };
+  const reply = { text: "Hello.", cues: [] as unknown[] };
   const clock = { now: 0 };
   const loops = { frame: (_now: number) => undefined as void, lite: () => undefined as void };
   const localStorage = memoryStore({ "artybox.base-url": "http://brain.test", "artybox.server": "arty", ...stored });
@@ -186,7 +188,7 @@ async function openPage(stored: Record<string, string> = {}) {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (!url.endsWith("/v1/chat/completions")) return new Response("", { status: 404 });
     bodies.push(JSON.parse(init!.body as string) as Record<string, unknown>);
-    return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: reply.text }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+    return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: reply.text }, finish_reason: "stop" }], arty: { cues: reply.cues } })}\n\ndata: [DONE]\n\n`);
   });
   await import("../src/main");
   await vi.waitFor(() => expect(body.dataset.ready).toBe("true"));
@@ -209,7 +211,7 @@ async function openPage(stored: Record<string, string> = {}) {
     byId(id).checked = checked;
     byId(id).dispatch("change");
   };
-  return { byId, send, play, feelings, choose, localStorage, bodies };
+  return { byId, send, play, feelings, choose, localStorage, bodies, reply };
 }
 
 beforeEach(() => {
@@ -237,6 +239,17 @@ describe("the page and the cues of a reply", () => {
     await view.send("[[gesture:nod]] It is noon.");
     view.play();
     expect(page.avatar!.playCuedGesture.mock.calls).toEqual([["nod"]]);
+  });
+
+  it("hands a described move to the character and stops it with the reply", async () => {
+    const view = await openPage();
+    view.reply.cues = [{ type: "move", steps: [{ seconds: 1, knees: 1 }] }];
+    await view.send("It is noon.");
+    view.play();
+    expect(page.avatar!.playCuedMove.mock.calls).toEqual([[{ steps: [{ seconds: 1, knees: 1 }] }]]);
+    page.avatar!.stopMove.mockClear();
+    view.byId("stop").dispatch("click");
+    expect(page.avatar!.stopMove).toHaveBeenCalled();
   });
 
   it("drops a gesture asked for in portrait mode", async () => {

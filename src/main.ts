@@ -327,6 +327,7 @@ const conversation = new Conversation({
     },
     onGesture: (name) => portraitOnly.value || (stage?.avatar.playCuedGesture(name) ?? false),
     onOutfit: (id) => outfitAsk.ask(id),
+    onMove: (move) => portraitOnly.value || (stage?.avatar.playCuedMove(move) ?? false),
     onTurnStart: (aside) => {
       streamOutput.replyStarted();
       if (!aside) outfitAsk.dismiss();
@@ -764,6 +765,7 @@ function stopReply(reason: "stop" | "exit" | "barge-in"): InterruptRecord | null
   outfitAsk.dismiss();
   direction.halt();
   stage?.avatar.stopSpeechMotion();
+  stage?.avatar.stopMove();
   dom.stop.hidden = true;
   if (record && record.failures.length > 0) showNotice(`Stopped, but part of it did not stop cleanly: ${record.failures.join("; ")}`);
   return record;
