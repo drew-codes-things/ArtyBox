@@ -64,6 +64,7 @@ const REDUCED_MOTION_KEY = "artybox.reduced-motion";
 const PORTRAIT_KEY = "artybox.portrait";
 const BACKGROUND_KEY = "artybox.background";
 const BODY_MOTION_KEY = "artybox.body-motion";
+const FACE_GUESS_KEY = "artybox.face-guess";
 const HOSTED = import.meta.env.VITE_ARTYBOX_HOSTED === "1";
 const AUTH_MODE = authMode(HOSTED, window.location.search);
 const OWN_AVATARS = ownAvatarAllowance(AUTH_MODE, window as unknown as Record<string, unknown>);
@@ -130,6 +131,7 @@ const dom = {
   reduced: element<HTMLInputElement>("reduced-motion"),
   portraitMode: element<HTMLInputElement>("portrait-mode"),
   bodyMotion: element<HTMLSelectElement>("body-motion"),
+  faceGuess: element<HTMLInputElement>("face-guess"),
   background: element<HTMLSelectElement>("background"),
   aiModel: element<HTMLSelectElement>("ai-model"),
   aiBadge: element<HTMLElement>("ai-badge"),
@@ -534,6 +536,11 @@ function setBodyMotion(value: string): void {
   if (stage) stage.avatar.bodyMotionStrength = BODY_MOTION_STRENGTH[level];
 }
 
+function setFaceGuess(on: boolean): void {
+  localStorage.setItem(FACE_GUESS_KEY, on ? "1" : "0");
+  conversation.cues.guessesFromWords = on;
+}
+
 function commitBackground(applied: AppliedBackground, requested: BackgroundId): void {
   backgroundChoice.value = applied.id;
   localStorage.setItem(BACKGROUND_KEY, applied.id);
@@ -867,6 +874,7 @@ function wireControls(): void {
   dom.reduced.addEventListener("change", () => setReducedMotion(dom.reduced.checked));
   dom.portraitMode.addEventListener("change", () => setPortraitMode(dom.portraitMode.checked));
   dom.bodyMotion.addEventListener("change", () => setBodyMotion(dom.bodyMotion.value));
+  dom.faceGuess.addEventListener("change", () => setFaceGuess(dom.faceGuess.checked));
   dom.aiModel.addEventListener("change", selectAiModel);
   dom.background.addEventListener("change", () => setBackground(parseBackground(dom.background.value)));
   dom.file.addEventListener("change", () => {
@@ -1064,6 +1072,8 @@ async function boot(): Promise<void> {
   setupVoiceSwitch(setupPushToTalk());
   dom.reduced.checked = reducedMotion.value;
   dom.bodyMotion.value = parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY));
+  dom.faceGuess.checked = storedFlag(FACE_GUESS_KEY, true);
+  conversation.cues.guessesFromWords = dom.faceGuess.checked;
   showCaption(dom.captions, GREETING);
   announce([GREETING]);
   await connect();
