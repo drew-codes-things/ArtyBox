@@ -165,19 +165,17 @@ export function englishSounds(rawWord: string): MouthSound[] {
 }
 
 const ENGLISH_WORDS = new Set(
-  "the and is are was you your it this that to of for with have has not be can will what how my we they there here hello yes please thank thanks".split(" "),
+  "the and you your it they there here hello yes please thank thanks with for have has not be can what how our this that sure thing good night morning evening hi hey bye goodbye welcome sorry great why when where who which yeah see very really much more some just about would could should don't can't won't i'm i'll i've it's that's what's let's you're we're they're he's she's isn't know think want need love like look today tomorrow tonight again home happy right well nice cool soon later weather little people something anything nothing always never only from them their his she".split(" "),
 );
 const FOREIGN_WORDS = new Set(
   "der die das und ist nicht ich du wir sie ein eine mit auf el los las que por para con una es y je tu nous vous les des est pas une avec pour il gli che non sono een het dat niet ik jij van och att det som inte jag nie jest się na".split(" "),
 );
 const FOREIGN_LETTER = /(?![a-z])\p{L}/iu;
-const WORDS_NEEDING_ENGLISH_EVIDENCE = 6;
 
 export function looksEnglish(sentence: string): boolean {
   if (FOREIGN_LETTER.test(sentence)) return false;
   const words = sentence.toLowerCase().match(/[a-z']+/g) ?? [];
   const english = words.filter((word) => ENGLISH_WORDS.has(word)).length;
   const foreign = words.filter((word) => FOREIGN_WORDS.has(word)).length;
-  if (foreign > english) return false;
-  return english > 0 || words.length < WORDS_NEEDING_ENGLISH_EVIDENCE;
+  return english > 0 && english >= foreign;
 }

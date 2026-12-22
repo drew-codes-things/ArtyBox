@@ -102,11 +102,32 @@ describe("English sounds", () => {
   it("leaves other languages to the letter rule", () => {
     expect(looksEnglish("The weather is nice today.")).toBe(true);
     expect(looksEnglish("Hello there!")).toBe(true);
-    for (const sentence of ["Ich bin nicht sicher.", "Je ne sais pas.", "Où est la gare ?", "Привет, как дела?", "Kurdish makes long wandering sentences without anything familiar"]) {
+    for (const sentence of ["Ich bin nicht sicher.", "Je ne sais pas.", "Où est la gare ?", "Привет, как дела?", "Kurdish makes long wandering sentences without familiar words"]) {
       expect(looksEnglish(sentence)).toBe(false);
     }
     const sentence = "Das ist nicht meine Katze.";
     expect(buildMouthTrack(sentence, 50)).toEqual(buildTimeline(sentence, 50));
+  });
+});
+
+const SHORT_FOREIGN = [
+  "Hola amigo", "Muchas gracias", "Buenos dias", "No lo se", "Vale, claro", "Hasta luego",
+  "Grazie mille", "Va bene", "Ciao bella", "Come stai?", "Buona notte", "A domani",
+  "Guten Morgen", "Danke dir", "Alles klar", "Was ist das?", "Bis bald", "Sehr gerne",
+  "Merci beaucoup", "Bonne nuit", "Salut toi", "Comme tu veux", "De rien", "A demain",
+  "Terima kasih", "Selamat pagi", "Apa kabar", "Sampai jumpa", "Baik sekali", "Tidak apa",
+  "Arigatou ne", "Ohayou gozaimasu", "Sore wa nani", "Mata ashita", "Genki desu ka", "Ii desu yo",
+];
+const SHORT_ENGLISH = ["Hello there", "Sure thing", "Good night", "Thank you", "See you soon", "I'm here", "Why not?", "Good morning!", "It's done."];
+
+describe("short phrases", () => {
+  it.each(SHORT_FOREIGN)("reads %s by the letter rule", (phrase) => {
+    expect(looksEnglish(phrase)).toBe(false);
+    expect(buildMouthTrack(phrase, 50)).toEqual(buildTimeline(phrase, 50));
+  });
+
+  it.each(SHORT_ENGLISH)("reads %s as English", (phrase) => {
+    expect(looksEnglish(phrase)).toBe(true);
   });
 });
 
@@ -215,7 +236,8 @@ describe("sound blended with the words", () => {
   });
 
   it("takes the written shape when unsure and shuts the lips on m, b and p", () => {
-    const [vowelSound, lips] = [buildMouthTrack("oo", 100)[0], buildMouthTrack("mom", 100)[0]];
+    const vowelSound = buildMouthTrack("the moo", 100).find((entry) => entry.shape === "ou")!;
+    const lips = buildMouthTrack("the mom", 100).find((entry) => entry.lipsShut)!;
     expect(soundedMouth({ kind: "unsure" }, vowelSound).ou).toBeGreaterThan(0);
     expect(soundedMouth({ kind: "unsure" }, buildMouthTrack("tea", 100)[0])).toEqual({ ...CLOSED_MOUTH, aa: 0.9 });
     expect(open(soundedMouth({ kind: "vowel", shape: "aa" }, lips))).toBeLessThan(0.1);
@@ -223,13 +245,13 @@ describe("sound blended with the words", () => {
   });
 
   it("follows the text in order and lets the sound move the timing", () => {
-    const sentence = "so we saw all";
+    const sentence = "so we saw all, yes";
     const early = new SentenceMouth(sentence, 100);
     const plain = new SentenceMouth(sentence, 100);
     let heardAhead: TimedViseme | null = null;
-    for (let frame = 0; frame < 20; frame += 1) heardAhead = early.soundAt(0.28, "ih");
+    for (let frame = 0; frame < 20; frame += 1) heardAhead = early.soundAt(0.2, "ih");
     expect(shapeOf(heardAhead)).toBe("ih");
-    expect(shapeOf(plain.soundAt(0.28, null))).not.toBe("ih");
+    expect(shapeOf(plain.soundAt(0.2, null))).not.toBe("ih");
   });
 
   it("is offered for the sentence being played, using the clip length", async () => {
@@ -240,15 +262,15 @@ describe("sound blended with the words", () => {
       voiceKey: () => "voice",
     });
     speech.reset();
-    speech.append("Moo ah.");
+    speech.append("Moo ah, yes.");
     speech.end();
     expect(speech.textSound(null)).toBeNull();
     await Promise.resolve();
     speech.advance(1);
     await Promise.resolve();
-    position = 0.6;
+    position = 0.3;
     expect(shapeOf(speech.textSound(null))).toBe("ou");
-    position = 1.4;
+    position = 0.6;
     expect(shapeOf(speech.textSound(null))).toBe("aa");
     speech.stop();
     expect(speech.textSound(null)).toBeNull();
