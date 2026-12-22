@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFakeDom } from "./helpers/fake-dom";
 import { fakeRelay } from "./helpers/fake-relay";
 
-const seen = vi.hoisted(() => ({ mics: [] as { open: boolean }[], drawn: [] as boolean[], workers: [] as { onmessage: (() => void) | null; stopped: boolean }[] }));
+const seen = vi.hoisted(() => ({ mics: [] as { open: boolean }[], drawn: [] as boolean[], looks: [] as number[], waits: [] as number[], workers: [] as { onmessage: (() => void) | null; stopped: boolean }[] }));
 
 vi.mock("../src/micinput", async (original) => ({
   ...(await original<typeof import("../src/micinput")>()),
@@ -33,8 +33,10 @@ vi.mock("../src/room", async () => {
       }
       resize(): void {}
       frame(): void {}
-      render(_delta: number, draw = true): void {
+      render(_delta: number, draw = true, look = 0, elapsed = 0): void {
         seen.drawn.push(draw);
+        seen.looks.push(look);
+        seen.waits.push(elapsed);
       }
     },
   };
@@ -46,6 +48,7 @@ vi.mock("../src/avatar", async () => {
     Avatar: class {
       root = new Group();
       vrm: unknown = null;
+      look = 7;
       modelSource: Blob | null = null;
       visibilityRules = null;
       get hasModel(): boolean {
@@ -128,6 +131,8 @@ beforeEach(() => {
   relay = fakeRelay();
   seen.mics = [];
   seen.drawn = [];
+  seen.looks = [];
+  seen.waits = [];
   seen.workers = [];
   Object.assign(dom.window, { SpeechRecognition: FakeRecognition });
   localStorage.setItem("artybox.base-url", "http://127.0.0.1:9");
@@ -159,6 +164,15 @@ async function boot() {
 }
 
 describe("stream output in the page", () => {
+  it("tells the room which look the character has and how long the frame took", async () => {
+    await boot();
+    expect(seen.looks.at(-1)).toBe(7);
+    expect(seen.waits.at(-1)).toBeCloseTo(0.016, 3);
+    vi.stubGlobal("requestAnimationFrame", (callback: (now: number) => void) => setTimeout(() => callback(performance.now()), 400));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(seen.waits.at(-1)).toBeCloseTo(0.4, 3);
+  });
+
   it("closes the panel and releases the relay on Exit", async () => {
     const { panel, power } = await boot();
     expect(panel.hidden).toBe(false);

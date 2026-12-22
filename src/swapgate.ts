@@ -2,22 +2,20 @@ export const NEW_LOOKS_PER_SECOND = 3;
 const WINDOW_SECONDS = 1;
 
 export class SwapGate {
-  private shown: number | null = null;
+  private shown: number | string | null = null;
   private readonly times: number[] = [];
 
-  allows(look: number, now: number): boolean {
+  allows(look: number | string, now: number): boolean {
     if (look === this.shown) return true;
     this.forget(now);
     if (this.times.length >= NEW_LOOKS_PER_SECOND) return false;
-    this.force(look, now);
+    this.times.push(now);
+    this.shown = look;
     return true;
   }
 
-  force(look: number, now: number): void {
-    if (look === this.shown) return;
-    this.forget(now);
-    this.times.push(now);
-    this.shown = look;
+  clear(): void {
+    this.shown = null;
   }
 
   private forget(now: number): void {

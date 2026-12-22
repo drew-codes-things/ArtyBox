@@ -41,16 +41,13 @@ describe("SwapGate", () => {
     expect(gate.allows(3, 0.2)).toBe(true);
   });
 
-  it("draws when the canvas was cleared, and counts it", () => {
+  it("counts a look that comes back after the picture was cleared", () => {
     const gate = new SwapGate();
-    for (const look of [1, 2, 3]) gate.allows(look, 0);
-    gate.force(4, 0.1);
-    expect(gate.allows(4, 0.2)).toBe(true);
-    const counted = new SwapGate();
-    counted.force(1, 0.5);
-    for (const look of [2, 3]) counted.allows(look, 0.5);
-    expect(counted.allows(4, 1.4)).toBe(false);
-    expect(counted.allows(4, 1.5)).toBe(true);
+    for (const look of [1, 2, 3]) gate.allows(look, 0.5);
+    expect(gate.allows(3, 0.6)).toBe(true);
+    gate.clear();
+    expect(gate.allows(3, 1.4)).toBe(false);
+    expect(gate.allows(3, 1.5)).toBe(true);
   });
 });
 

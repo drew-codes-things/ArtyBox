@@ -27,7 +27,8 @@ export class Room {
   private readonly scenery = new SceneryLayer(this.scene);
   private readonly swaps = new SwapGate();
   private backgroundLook = 0;
-  private canvasCleared = false;
+  private pendingSize: { width: number; height: number } | null = null;
+  private swapClock = 0;
   private orbit: OrbitState = initialOrbit();
   private focusHeight = 1.4;
   private bodyHeight = 1.6;
@@ -140,8 +141,7 @@ export class Room {
     const canvas = this.renderer.domElement;
     canvas.style.top = keyboardOpen ? `${top}px` : "";
     canvas.style.height = keyboardOpen ? `${height}px` : "";
-    this.renderer.setSize(width, height, false);
-    this.canvasCleared = true;
+    this.pendingSize = { width, height };
     this.camera.aspect = width / height;
     if (this.inset.left || this.inset.top) this.camera.setViewOffset(width, height, (-this.inset.left * width) / 2, (-this.inset.top * height) / 2, width, height);
     else this.camera.clearViewOffset();
@@ -186,8 +186,9 @@ export class Room {
     this.waving = waving;
   }
 
-  render(deltaSeconds: number, draw = true, characterLook = 0): boolean {
+  render(deltaSeconds: number, draw = true, characterLook = 0, elapsedSeconds = deltaSeconds): boolean {
     this.clock += deltaSeconds;
+    this.swapClock += elapsedSeconds;
     this.waveEase = this.reducedMotion ? 0 : stepWaveEase(this.waveEase, this.waving, deltaSeconds);
     const goal = this.cameraGoal();
     const rate = this.shot ? DIRECTED_SMOOTHING : CAMERA_FOLLOW_RATE;
@@ -202,17 +203,17 @@ export class Room {
     frame.reduced = this.reducedMotion;
     this.background.update(frame);
     this.scenery.update(deltaSeconds, this.clock, this.reducedMotion, this.camera, draw);
-    if (!draw || !this.mayDraw(this.backgroundLook + characterLook)) return false;
+    if (!draw || !this.swaps.allows(this.backgroundLook + characterLook, this.swapClock)) return false;
+    this.applyPendingSize();
     this.renderer.render(this.scene, this.camera);
     this.background.afterRender();
     return true;
   }
 
-  private mayDraw(look: number): boolean {
-    if (!this.canvasCleared) return this.swaps.allows(look, this.clock);
-    this.canvasCleared = false;
-    this.swaps.force(look, this.clock);
-    return true;
+  private applyPendingSize(): void {
+    if (!this.pendingSize) return;
+    this.renderer.setSize(this.pendingSize.width, this.pendingSize.height, false);
+    this.pendingSize = null;
   }
 
   dispose(): void {
