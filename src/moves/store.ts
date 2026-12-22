@@ -46,6 +46,11 @@ export function saveMove(storage: MoveStorage, name: string, move: Move): SaveOu
   return "saved";
 }
 
-export function deleteMove(storage: MoveStorage, name: string): void {
-  storage.setItem(MOVES_KEY, JSON.stringify(readSavedMoves(storage).filter((saved) => saved.name !== name)));
+export function deleteMove(storage: MoveStorage, name: string): boolean {
+  try {
+    storage.setItem(MOVES_KEY, JSON.stringify(readSavedMoves(storage).filter((saved) => saved.name !== name)));
+  } catch {
+    return false;
+  }
+  return true;
 }

@@ -174,6 +174,18 @@ describe("the moves panel", () => {
     expect(readSavedMoves(view.storage)).toEqual([]);
   });
 
+  it("says that a move could not be deleted and keeps it", async () => {
+    const view = rig();
+    saveMove(view.storage, "First", MOVE);
+    view.toggle.click();
+    view.storage.setItem = () => {
+      throw new Error("SecurityError");
+    };
+    view.button("Delete First").click();
+    expect(view.status.textContent).toBe("Not deleted: the storage of this browser is full or blocked.");
+    expect(readSavedMoves(view.storage).map((move) => move.name)).toEqual(["First"]);
+  });
+
   it.each([
     ["the first of two", "First", "Play Second"],
     ["the last saved one", "Second", `Play ${EXAMPLE_MOVES[0].name}`],
