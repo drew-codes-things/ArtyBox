@@ -1,0 +1,315 @@
+import assert from "node:assert/strict";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, test } from "node:test";
+import { setImmediate as settle } from "node:timers/promises";
+import { electron, freshElectron, seen } from "./helpers/electron.mjs";
+
+const { startShell } = await import("../src/shell.mjs");
+const { createTray, desktopShowsTrays } = await import("../src/tray.mjs");
+const { isQuitKey } = await import("../src/window.mjs");
+
+const SERVER = "https://brain.example";
+const LINK = "https://example.com/page?a=1";
+const CLICK = { type: "mouseUp", button: "left" };
+const SOUND_REQUEST = { mediaTypes: ["audio"], isMainFrame: true, requestingUrl: "artybox://app/" };
+const platform = Object.getOwnPropertyDescriptor(process, "platform");
+const usePlatform = (value) => Object.defineProperty(process, "platform", { ...platform, value });
+
+beforeEach(() => {
+  freshElectron();
+  usePlatform("win32");
+});
+afterEach(() => {
+  Object.defineProperty(process, "platform", platform);
+  rmSync(electron.app.folder, { recursive: true, force: true });
+});
+
+const settingsFile = () => join(electron.app.folder, "settings.json");
+
+async function open(settings) {
+  if (settings) writeFileSync(settingsFile(), JSON.stringify(settings));
+  const { window, microphone } = await startShell({ webRoot: electron.app.folder });
+  const contents = window.webContents;
+  const event = { senderFrame: contents.mainFrame };
+  const call = (name, ...given) => contents.handlers[name](event, ...given);
+  return { window, microphone, contents, event, call };
+}
+
+const questions = () => seen.windows.slice(1).filter((window) => !window.isDestroyed());
+
+async function answer(given) {
+  const [dialog] = questions();
+  const event = { senderFrame: dialog.webContents.mainFrame };
+  const question = dialog.webContents.handlers["ask:question"](event);
+  dialog.webContents.handlers["ask:answer"](event, given);
+  await settle();
+  await settle();
+  return question;
+}
+
+function askForMicrophone() {
+  const { request, check } = electron.session.defaultSession;
+  let isAllowed;
+  request(null, "media", (value) => (isAllowed = value), SOUND_REQUEST);
+  assert.equal(check(null, "media", "artybox://app/", { mediaType: "audio", isMainFrame: true }), isAllowed);
+  return isAllowed;
+}
+
+test("the window starts shown, or hidden when the settings say so", async () => {
+  assert.equal((await open()).window.isVisible(), true);
+  freshElectron();
+  assert.equal((await open({ startHidden: true })).window.isVisible(), false);
+});
+
+test("starting a second time shows the running window", async () => {
+  const { window } = await open({ startHidden: true });
+  electron.app.emit("second-instance");
+  assert.equal(window.isVisible(), true);
+  window.minimized = true;
+  electron.app.emit("second-instance");
+  assert.equal(window.isMinimized(), false);
+});
+
+test("a new server waits for the person's yes, which is remembered", async () => {
+  const { call } = await open();
+  const opening = call("shell:open-server", `${SERVER}/v1`);
+  await settle();
+  const question = await answer("");
+  assert.ok(question.message.endsWith(`\n${SERVER}`));
+  assert.equal(question.accept, "Allow");
+  assert.equal(await opening, null);
+  assert.deepEqual(JSON.parse(readFileSync(settingsFile(), "utf8")).servers, [SERVER]);
+  await call("shell:open-server", SERVER);
+  assert.equal(questions().length, 0);
+});
+
+test("a refused server stays closed, and no second question comes without a click", async () => {
+  const { call, contents } = await open();
+  const opening = assert.rejects(call("shell:open-server", SERVER), /not allowed/);
+  await settle();
+  await answer(null);
+  await opening;
+  await assert.rejects(call("shell:open-server", SERVER), /not allowed/);
+  await assert.rejects(call("shell:open-server", "https://other.example"), /not allowed/);
+  assert.equal(questions().length, 0);
+  contents.emit("input-event", {}, CLICK);
+  void call("shell:open-server", SERVER);
+  await settle();
+  assert.equal(questions().length, 1);
+});
+
+test("a server allowed at an earlier start is opened without a question", async () => {
+  const { call } = await open({ servers: [SERVER] });
+  assert.equal(await call("shell:open-server", SERVER), null);
+  assert.equal(questions().length, 0);
+});
+
+test("a flood of links without a click opens and asks nothing", async () => {
+  const { contents } = await open();
+  for (let count = 0; count < 20; count += 1) assert.deepEqual(contents.openWindow(LINK), { action: "deny" });
+  await settle();
+  assert.equal(questions().length, 0);
+  assert.deepEqual(seen.opened, []);
+});
+
+test("one click opens one link, after the person has seen its full address", async () => {
+  const { contents } = await open();
+  contents.emit("input-event", {}, CLICK);
+  for (let count = 0; count < 20; count += 1) contents.openWindow(`${LINK}&n=${count}`);
+  await settle();
+  assert.equal(questions().length, 1);
+  assert.deepEqual(seen.opened, []);
+  const question = await answer("");
+  assert.ok(question.message.endsWith(`\n${LINK}&n=0`));
+  assert.deepEqual(seen.opened, [`${LINK}&n=0`]);
+  contents.emit("input-event", {}, CLICK);
+  contents.openWindow(LINK);
+  await settle();
+  await answer(null);
+  assert.equal(seen.opened.length, 1);
+});
+
+test("an address that holds the key is never offered", async () => {
+  const { contents, call } = await open();
+  const key = "Made-up+key/1";
+  call("shell:save-key", SERVER, key);
+  const shapes = [key, encodeURIComponent(key), "%4dade-up%2Bkey%2f1", Buffer.from(key).toString("base64"), Buffer.from(key).toString("base64url")];
+  for (const shape of shapes) {
+    contents.emit("input-event", {}, CLICK);
+    contents.openWindow(`https://example.com/?x=${shape}&broken=%`);
+    await settle();
+    assert.equal(questions().length, 0, shape);
+  }
+});
+
+for (const name of ["will-frame-navigate", "will-redirect"]) {
+  test(`${name} cannot leave the page`, async () => {
+    const { contents } = await open();
+    let stops = 0;
+    const event = { preventDefault: () => (stops += 1) };
+    contents.emit(name, { ...event, url: "artybox://app/index.html" });
+    assert.equal(stops, 0);
+    contents.emit(name, { ...event, url: LINK });
+    assert.equal(stops, 1);
+    contents.emit("input-event", {}, CLICK);
+    contents.emit(name, { ...event, url: LINK });
+    await settle();
+    assert.equal(questions().length, 1);
+  });
+}
+
+test("a web view is never attached, WebRTC is held back and the page cannot refuse to close", async () => {
+  const { contents } = await open();
+  for (const name of ["will-attach-webview", "will-prevent-unload"]) {
+    let isStopped = false;
+    contents.emit(name, { preventDefault: () => (isStopped = true) });
+    assert.equal(isStopped, true, name);
+  }
+  assert.equal(contents.webRtcPolicy, "disable_non_proxied_udp");
+});
+
+test("the microphone is refused while the window is hidden or minimised", async () => {
+  const { window } = await open({ startHidden: true });
+  assert.equal(askForMicrophone(), false);
+  window.show();
+  assert.equal(askForMicrophone(), true);
+  window.minimized = true;
+  assert.equal(askForMicrophone(), false);
+});
+
+test("a page with an inner frame gets no microphone", async () => {
+  const { contents } = await open();
+  contents.emit("frame-created", {}, { frame: contents.mainFrame });
+  assert.equal(askForMicrophone(), true);
+  contents.emit("frame-created", {}, { frame: { parent: contents.mainFrame } });
+  assert.equal(askForMicrophone(), false);
+  contents.emit("did-navigate");
+  assert.equal(askForMicrophone(), true);
+});
+
+test("the tray shows a running microphone in words and picture", async () => {
+  const { contents, event, microphone } = await open();
+  const [tray] = seen.trays;
+  const quiet = tray.icon;
+  assert.equal(tray.text, "ArtyBox");
+  askForMicrophone();
+  assert.equal(microphone.isOn(), true);
+  assert.match(tray.text, /microphone on/);
+  assert.notEqual(tray.icon, quiet);
+  assert.match(tray.menu[0].label, /Microphone is on/);
+  contents.ipc.emit("shell:microphone", { senderFrame: { parent: contents.mainFrame } }, false);
+  assert.equal(microphone.isOn(), true);
+  contents.ipc.emit("shell:microphone", event, false);
+  assert.equal(tray.text, "ArtyBox");
+  assert.equal(tray.icon, quiet);
+});
+
+for (const [name, leave] of [["hiding", (window) => window.hide()], ["minimising", (window) => window.emit("minimize")]]) {
+  test(`${name} the window stops the microphone, and ends a page that does not`, async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const { window, contents, event, microphone } = await open();
+    askForMicrophone();
+    leave(window);
+    assert.deepEqual(contents.sent, [["shell:stop-microphone"]]);
+    contents.ipc.emit("shell:microphone", event, false);
+    context.mock.timers.tick(5000);
+    assert.equal(contents.reloads, 0);
+    window.show();
+    askForMicrophone();
+    leave(window);
+    context.mock.timers.tick(5000);
+    assert.deepEqual([contents.crashes, contents.reloads], [1, 1]);
+    contents.emit("render-process-gone");
+    assert.equal(microphone.isOn(), false);
+  });
+}
+
+test("a microphone that opens after the window was hidden is stopped too", async () => {
+  const { window, contents, event } = await open();
+  window.hide();
+  contents.ipc.emit("shell:microphone", event, true);
+  assert.deepEqual(contents.sent, [["shell:stop-microphone"]]);
+  contents.ipc.emit("shell:microphone", event, false);
+});
+
+test("closing hides the window when the tray works", async () => {
+  const { window } = await open();
+  window.close();
+  await settle();
+  assert.deepEqual([window.isVisible(), window.isDestroyed(), seen.quits], [false, false, 0]);
+});
+
+test("closing quits when there is no tray, and a hidden start shows the window", async () => {
+  electron.Tray.broken = true;
+  const { window } = await open({ startHidden: true });
+  assert.equal(window.isVisible(), true);
+  window.close();
+  await settle();
+  assert.equal(seen.quits, 1);
+});
+
+test("a Linux desktop counts as having a tray only when it says so", async () => {
+  assert.equal(await desktopShowsTrays("win32", assert.fail), true);
+  assert.equal(await desktopShowsTrays("linux", async () => ({ stdout: "variant       boolean true\n" })), true);
+  assert.equal(await desktopShowsTrays("linux", async () => ({ stdout: "variant       boolean false\n" })), false);
+  assert.equal(await desktopShowsTrays("linux", async () => Promise.reject(new Error("no such name"))), false);
+});
+
+test("the tray offers Show, Mute and Quit, and keeps Mute when the microphone changes", () => {
+  const muted = [];
+  const tray = createTray({ show: () => undefined, setMuted: (value) => muted.push(value), quit: () => electron.app.quit() });
+  const [icon] = seen.trays;
+  assert.deepEqual(icon.menu.map((item) => item.label), ["Show", "Mute", "Quit"]);
+  icon.menu[1].click({ checked: true });
+  tray.showMicrophone(true);
+  assert.equal(icon.menu.find((item) => item.label === "Mute").checked, true);
+  assert.deepEqual(muted, [true]);
+  icon.menu.at(-1).click();
+  assert.equal(seen.quits, 1);
+});
+
+test("Ctrl+Q quits before the page sees the key, from the main window and from a question", async () => {
+  const { contents, event } = await open();
+  const press = { type: "keyDown", key: "q", control: true, meta: false, alt: false, shift: false };
+  contents.ipc.emit("shell:ask", event, "Address?", "");
+  await settle();
+  let stops = 0;
+  for (const window of seen.windows) window.webContents.emit("before-input-event", { preventDefault: () => (stops += 1) }, press);
+  assert.deepEqual([seen.windows.length, stops, seen.quits], [2, 2, 2]);
+  for (const other of [{ key: "w" }, { control: false }, { alt: true }, { shift: true }, { type: "keyUp" }]) assert.equal(isQuitKey({ ...press, ...other }, "linux"), false);
+  assert.equal(isQuitKey({ ...press, control: false, meta: true }, "darwin"), true);
+  assert.equal(isQuitKey(press, "darwin"), false);
+});
+
+test("quitting ends every window even when a page holds on", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const { window } = await open();
+  electron.app.quit();
+  assert.equal(window.isDestroyed(), false);
+  context.mock.timers.tick(5000);
+  assert.equal(window.isDestroyed(), true);
+});
+
+test("no question opens while the app is quitting", async () => {
+  const { contents, event } = await open();
+  electron.app.quit();
+  contents.ipc.emit("shell:ask", event, "Address?", "");
+  await settle();
+  assert.equal(event.returnValue, null);
+  assert.equal(seen.windows.length, 1);
+});
+
+test("only the question window may read its question and answer it", async () => {
+  const { contents, event } = await open();
+  contents.ipc.emit("shell:ask", event, "Address?", "x");
+  await settle();
+  const [dialog] = questions();
+  const { handlers } = dialog.webContents;
+  for (const senderFrame of [null, contents.mainFrame, { url: "artybox://ask/", parent: dialog.webContents.mainFrame }]) {
+    assert.throws(() => handlers["ask:question"]({ senderFrame }));
+    assert.throws(() => handlers["ask:answer"]({ senderFrame }, "forged"));
+  }
+  await answer("typed");
+  assert.equal(event.returnValue, "typed");
+});

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { KeyStore } from "../src/keystore.mjs";
-import { readSettings, saveBounds } from "../src/settings.mjs";
+import { allowServer, readSettings, saveBounds } from "../src/settings.mjs";
+import { writeWhole } from "../src/storage.mjs";
 
 const ORIGIN = "https://brain.example";
 const KEY = "made-up-key";
@@ -44,6 +46,68 @@ test("forgetting removes the file", () => {
   store().forget();
 });
 
+test("forgetting also removes a half written file", () => {
+  writeFileSync(join(folder, "key.partial"), "left over");
+  store().forget();
+  assert.deepEqual(readdirSync(folder), []);
+});
+
+test("a save that fails keeps the older key", () => {
+  store().save(ORIGIN, KEY);
+  const broken = store();
+  broken.vault = { ...vault(), encryptString: () => assert.fail("locked") };
+  assert.throws(() => broken.save(ORIGIN, "newer"));
+  mkdirSync(join(folder, "key.partial"));
+  assert.throws(() => store().save(ORIGIN, "newer"));
+  assert.equal(store().read(ORIGIN), KEY);
+});
+
+test("a kept key is not read once the secret store is gone", () => {
+  store().save(ORIGIN, KEY);
+  assert.equal(store({ available: false }).read(ORIGIN), null);
+  assert.equal(store({ backend: "basic_text" }, "linux").read(ORIGIN), null);
+  assert.equal(store().read(ORIGIN), KEY);
+});
+
+test("the store knows a key it read or was given, and an empty one is in no address", () => {
+  store().save(ORIGIN, KEY);
+  const later = store();
+  assert.equal(later.appearsIn(`https://example.com/${KEY}`), false);
+  later.read(ORIGIN);
+  assert.equal(later.appearsIn(`https://example.com/${KEY}`), true);
+  assert.equal(later.appearsIn("https://example.com/"), false);
+  later.save(ORIGIN, "");
+  assert.equal(later.appearsIn("https://example.com/"), false);
+  assert.equal(later.appearsIn(`https://${KEY}.example.com/`), true);
+});
+
+test("files are written whole, and for the owner only", (context) => {
+  const steps = [];
+  const { writeFileSync: write, renameSync: rename } = fs;
+  context.after(() => {
+    Object.assign(fs, { writeFileSync: write, renameSync: rename });
+    syncBuiltinESMExports();
+  });
+  fs.writeFileSync = (file, content, options) => {
+    steps.push(["write", file, options.mode]);
+    write(file, content, options);
+  };
+  fs.renameSync = (from, to) => {
+    steps.push(["rename", from, to]);
+    rename(from, to);
+  };
+  syncBuiltinESMExports();
+  const file = join(folder, "deep", "key");
+  writeWhole(file, "content");
+  assert.deepEqual(steps, [["write", `${file}.partial`, 0o600], ["rename", `${file}.partial`, file]]);
+  assert.equal(readFileSync(file, "utf8"), "content");
+  fs.renameSync = () => assert.fail("disk full");
+  syncBuiltinESMExports();
+  assert.throws(() => writeWhole(file, "newer"));
+  assert.equal(readFileSync(file, "utf8"), "content");
+  assert.deepEqual(readdirSync(join(folder, "deep")), ["key"]);
+});
+
 test("without a secret store nothing is written and an older key is dropped", () => {
   store().save(ORIGIN, KEY);
   assert.equal(store({ available: false }).save(ORIGIN, "newer"), false);
@@ -63,12 +127,23 @@ test("a damaged key file counts as no key", () => {
 
 test("start hidden is off unless it is exactly true", () => {
   const file = join(folder, "settings.json");
-  assert.deepEqual(readSettings(file), { startHidden: false, bounds: null });
+  assert.deepEqual(readSettings(file), { startHidden: false, bounds: null, servers: [] });
   for (const text of ["not json", "null", "[]", '{"startHidden":"yes"}']) {
     writeFileSync(file, text);
     assert.equal(readSettings(file).startHidden, false);
   }
   writeFileSync(file, '{"startHidden":true}');
   saveBounds(file, BOUNDS);
-  assert.deepEqual(readSettings(file), { startHidden: true, bounds: BOUNDS });
+  assert.deepEqual(readSettings(file), { startHidden: true, bounds: BOUNDS, servers: [] });
+});
+
+test("allowed servers are kept once each, next to the other settings", () => {
+  const file = join(folder, "settings.json");
+  saveBounds(file, BOUNDS);
+  for (const server of [ORIGIN, "http://192.0.2.7:8787", ORIGIN]) allowServer(file, server);
+  assert.deepEqual(readSettings(file), { startHidden: false, bounds: BOUNDS, servers: [ORIGIN, "http://192.0.2.7:8787"] });
+  for (const servers of [ORIGIN, { 0: ORIGIN }, [7, null, "file:///x", `${ORIGIN}/path`, "nonsense"]]) {
+    writeFileSync(file, JSON.stringify({ servers }));
+    assert.deepEqual(readSettings(file).servers, []);
+  }
 });

@@ -33,12 +33,12 @@ test("the size fits the screen and stays usable", () => {
 });
 
 test("no look can loosen the page's locks", () => {
-  const options = lockedOptions({ width: 10, transparent: true, show: true, webPreferences: { nodeIntegration: true, sandbox: false } }, "preload.cjs");
+  const options = lockedOptions({ width: 10, transparent: true, show: true, webPreferences: { nodeIntegration: true, sandbox: false, webviewTag: true, navigateOnDragDrop: true } }, "preload.cjs");
   assert.equal(options.transparent, true);
   assert.equal(options.show, false);
-  const { contextIsolation, sandbox, nodeIntegration, nodeIntegrationInWorker, nodeIntegrationInSubFrames, webSecurity, allowRunningInsecureContent, webviewTag, preload } = options.webPreferences;
+  const { contextIsolation, sandbox, nodeIntegration, nodeIntegrationInWorker, nodeIntegrationInSubFrames, webSecurity, allowRunningInsecureContent, webviewTag, navigateOnDragDrop, preload } = options.webPreferences;
   assert.deepEqual(
-    { contextIsolation, sandbox, nodeIntegration, nodeIntegrationInWorker, nodeIntegrationInSubFrames, webSecurity, allowRunningInsecureContent, webviewTag, preload },
-    { contextIsolation: true, sandbox: true, nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, preload: "preload.cjs" },
+    { contextIsolation, sandbox, nodeIntegration, nodeIntegrationInWorker, nodeIntegrationInSubFrames, webSecurity, allowRunningInsecureContent, webviewTag, navigateOnDragDrop, preload },
+    { contextIsolation: true, sandbox: true, nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, navigateOnDragDrop: false, preload: "preload.cjs" },
   );
 });

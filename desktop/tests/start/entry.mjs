@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell as systemShell } from "electron";
+import { app, BrowserWindow, safeStorage, shell as systemShell } from "electron";
 import { setTimeout as sleep } from "node:timers/promises";
 import { startShell } from "../../src/shell.mjs";
 
@@ -8,6 +8,8 @@ const CONTROL_NAME = "artybox-test-control";
 const CENTRE = { left: 0.35, right: 0.65, top: 0.2, bottom: 0.75 };
 const SKIN_MIN_RED = 150;
 const DRAWN_WAIT_MS = 15000;
+const PACKET_WAIT_MS = 5000;
+const FLOOD = 20;
 
 const openedOutside = [];
 const problems = [];
@@ -61,19 +63,93 @@ async function skinShare(main) {
 
 const PROBE_LOCKS = `(async () => {
   const outcome = async (work) => { try { return await work(); } catch (error) { return error.name; } };
-  const sound = await outcome(() => navigator.mediaDevices.getUserMedia({ audio: true }).then((stream) => { stream.getTracks().forEach((track) => track.stop()); return "allowed"; }));
+  const hiddenSound = await outcome(() => navigator.mediaDevices.getUserMedia({ audio: true }).then(() => "allowed"));
+  const hiddenSpeech = await new Promise((resolve) => { const speech = new webkitSpeechRecognition(); speech.onerror = (event) => resolve(event.error); speech.onend = () => resolve("ended"); speech.start(); });
   const camera = await outcome(() => navigator.mediaDevices.getUserMedia({ video: true }).then(() => "allowed"));
   const place = await new Promise((resolve) => navigator.geolocation.getCurrentPosition(() => resolve("allowed"), (error) => resolve(error.code)));
   const elsewhere = await outcome(() => fetch(${JSON.stringify(plan.elsewhere)}).then(() => "allowed"));
   const popup = window.open("https://example.com/popup");
+  for (let count = 1; count < ${FLOOD}; count += 1) window.open("https://example.com/popup");
   const strange = window.open("file:///c:/");
   const badAddress = await outcome(() => window.ArtyBoxShell.openServer("file:///c:/").then(() => "allowed"));
   const inline = document.createElement("script");
   inline.textContent = "window.inlineCodeRan = true";
   document.head.append(inline);
   const codeFromText = await outcome(async () => typeof setTimeout.constructor("return 1")());
-  return { inlineCode: typeof window.inlineCodeRan, codeFromText, sound, camera, place, elsewhere, popup: popup === null && strange === null, badAddress, bridge: Object.keys(window.ArtyBoxShell).sort(), node: typeof require + typeof process, folderWrites: typeof window.showDirectoryPicker };
+  return { inlineCode: typeof window.inlineCodeRan, codeFromText, hiddenSound, hiddenSpeech, camera, place, elsewhere, popup: popup === null && strange === null, badAddress, bridge: Object.keys(window.ArtyBoxShell).sort(), node: typeof require + typeof process, folderWrites: typeof window.showDirectoryPicker };
 })()`;
+
+const HOLD_MICROPHONE = `(async () => {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  window.heldTracks = [stream.getTracks()[0], stream.getTracks()[0].clone(), ...stream.clone().getTracks()];
+  return window.heldTracks.map((track) => track.readyState);
+})()`;
+
+const BORROW_FROM_INNER_FRAME = `(async () => {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const outcome = await frame.contentWindow.MediaDevices.prototype.getUserMedia.call(navigator.mediaDevices, { audio: true }).then(() => "allowed", (error) => error.name);
+  frame.remove();
+  return outcome;
+})()`;
+
+async function probeMicrophone(main, microphone) {
+  const run = (code) => main.webContents.executeJavaScript(code);
+  const seenAsHidden = main.isVisible;
+  main.isVisible = () => true;
+  const shown = await run(HOLD_MICROPHONE);
+  const isOnWhileShown = microphone.isOn();
+  main.isVisible = seenAsHidden;
+  main.emit("hide");
+  await until("the microphone to stop", () => !microphone.isOn());
+  const hidden = await run("window.heldTracks.map((track) => track.readyState)");
+  main.isVisible = () => true;
+  const borrowed = await run(BORROW_FROM_INNER_FRAME);
+  main.isVisible = seenAsHidden;
+  return { shown, isOnWhileShown, hidden, borrowed };
+}
+
+async function clickOneOfManyLinks(main) {
+  const press = { x: 40, y: 40, button: "left", clickCount: 1 };
+  await main.webContents.executeJavaScript(`(() => {
+    const cover = document.createElement("div");
+    cover.style.cssText = "position:fixed;inset:0;z-index:99999";
+    cover.addEventListener("click", () => { for (let count = 0; count < ${FLOOD}; count += 1) window.open("https://example.com/clicked?n=" + count); cover.remove(); });
+    document.body.append(cover);
+  })()`);
+  main.webContents.sendInputEvent({ type: "mouseDown", ...press });
+  main.webContents.sendInputEvent({ type: "mouseUp", ...press });
+  await answerDialog(main, "");
+  await sleep(500);
+}
+
+const CALL_OUT = `(async () => {
+  const { stun, turn, peer, quic } = ${JSON.stringify(plan.listeners ?? {})};
+  new WebTransport("https://127.0.0.1:" + quic).ready.catch(() => undefined);
+  const link = new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:" + stun }, { urls: "turn:127.0.0.1:" + turn + "?transport=tcp", username: "a", credential: "b" }] });
+  link.createDataChannel("x");
+  await link.setLocalDescription(await link.createOffer());
+  const lines = ["v=0", "o=- 1 1 IN IP4 127.0.0.1", "s=-", "t=0 0", "a=group:BUNDLE 0", "m=application 9 UDP/DTLS/SCTP webrtc-datachannel", "c=IN IP4 0.0.0.0", "a=ice-ufrag:abcd", "a=ice-pwd:abcdefghijklmnopqrstuvwx", "a=fingerprint:sha-256 " + Array(32).fill("AA").join(":"), "a=setup:active", "a=mid:0", "a=sctp-port:5000", "a=candidate:1 1 tcp 1518280447 127.0.0.1 " + peer + " typ host tcptype passive", ""];
+  await link.setRemoteDescription({ type: "answer", sdp: lines.join("\\r\\n") });
+})()`;
+
+async function callOutFrom(contents) {
+  void contents.executeJavaScript(CALL_OUT).catch((error) => problems.push(error.message));
+  await sleep(PACKET_WAIT_MS);
+}
+
+async function callOutFromPlainWindow() {
+  const plain = new BrowserWindow({ show: false, webPreferences: { partition: "plain" } });
+  plain.webContents.setWebRTCIPHandlingPolicy("default_public_interface_only");
+  await plain.loadURL(plan.plainPage, { extraHeaders: `Authorization: Bearer ${plan.plainKey}` });
+  await callOutFrom(plain.webContents);
+  plain.destroy();
+}
+
+async function blockQuitting(main) {
+  await main.webContents.executeJavaScript("addEventListener('beforeunload', (event) => { event.preventDefault(); event.returnValue = 'stay'; }); setTimeout(() => { for (;;); }, 100); undefined", true);
+  await sleep(500);
+}
 
 async function pictureOfCharacter(main) {
   const deadline = Date.now() + DRAWN_WAIT_MS;
@@ -85,12 +161,15 @@ async function pictureOfCharacter(main) {
   return picture;
 }
 
-async function probeLocks(main) {
+async function probeLocks({ window: main, microphone }) {
   const run = (code) => main.webContents.executeJavaScript(code, true);
   const locks = await run(PROBE_LOCKS);
   await run("location.href = 'https://example.com/away'; undefined");
   await sleep(500);
-  return { ...locks, stillAt: main.webContents.getURL(), windows: BrowserWindow.getAllWindows().length, openedOutside };
+  const withoutClick = { opened: [...openedOutside], windows: BrowserWindow.getAllWindows().length };
+  const sound = await probeMicrophone(main, microphone);
+  await clickOneOfManyLinks(main);
+  return { ...locks, withoutClick, sound, stillAt: main.webContents.getURL(), windows: BrowserWindow.getAllWindows().length, openedOutside };
 }
 
 async function chat(main) {
@@ -103,11 +182,13 @@ async function run(shell) {
   main.webContents.setBackgroundThrottling(false);
   for (const answer of plan.answers) await answerDialog(main, answer);
   await until("the page", () => main.webContents.executeJavaScript("document.body?.dataset.ready === 'true'"));
-  const report = { asked, bounds: main.getNormalBounds(), notice: await main.webContents.executeJavaScript("document.getElementById('notice').textContent") };
+  const backend = process.platform === "linux" ? safeStorage.getSelectedStorageBackend() : "";
+  const secretStore = safeStorage.isEncryptionAvailable() && !["basic_text", "unknown"].includes(backend);
+  const report = { asked, secretStore, bounds: main.getNormalBounds(), notice: await main.webContents.executeJavaScript("document.getElementById('notice').textContent") };
   Object.assign(report, await pictureOfCharacter(main));
   if (plan.chat) report.caption = await chat(main);
   report.problems = [...problems];
-  if (plan.locks) report.locks = await probeLocks(main);
+  if (plan.locks) report.locks = await probeLocks(shell);
   if (plan.control) await main.webContents.executeJavaScript(`sessionStorage.setItem(${JSON.stringify(CONTROL_NAME)}, ${JSON.stringify(plan.control)})`);
   if (plan.moveTo) main.setBounds(plan.moveTo);
   main.close();
@@ -121,11 +202,14 @@ async function finish() {
   const shell = await startShell({ webRoot: plan.webRoot, mayShow: false });
   if (shell === null) return;
   const report = await run(shell);
+  if (plan.callOut === "plain") await callOutFromPlainWindow();
+  if (plan.callOut === "page") await callOutFrom(shell.window.webContents);
   if (plan.holdMs) {
     console.log("HOLDING");
     await sleep(plan.holdMs);
   }
   console.log(`REPORT ${JSON.stringify(report)}`);
+  if (plan.stubborn) await blockQuitting(shell.window);
   app.quit();
 }
 

@@ -25,13 +25,14 @@ test("an error never repeats the value it refused", () => {
   assert.throws(() => checkedKey(secret), (error) => !error.message.includes("made-up-secret"));
 });
 
-function bridgeWith({ answer = "typed", ask = async () => answer } = {}) {
+function bridgeWith({ answer = "typed", ask = async () => answer, admits = async () => true } = {}) {
   const handlers = {};
   const calls = [];
   const mainFrame = { url: "artybox://app/" };
   const contents = { mainFrame, ipc: { handle: (name, run) => (handlers[name] = run), on: (name, run) => (handlers[name] = run) } };
   connectBridge(contents, {
     gate: { open: (origin) => calls.push(["open", origin]) },
+    door: { admits },
     keys: { read: (origin) => `key of ${origin}`, save: (...args) => calls.push(["save", ...args]) > 0, forget: () => calls.push(["forget"]) },
     ask,
   });
@@ -42,22 +43,43 @@ test("the bridge offers exactly three functions", () => {
   assert.deepEqual(Object.keys(bridgeWith().handlers).sort(), ["shell:ask", "shell:open-server", "shell:save-key"]);
 });
 
-test("the bridge opens a server, returns its key and saves or forgets one", () => {
+test("the bridge opens a server, returns its key and saves or forgets one", async () => {
   const { handlers, calls, mainFrame } = bridgeWith();
   const event = { senderFrame: mainFrame };
-  assert.equal(handlers["shell:open-server"](event, "https://brain.example/x"), "key of https://brain.example");
+  assert.equal(await handlers["shell:open-server"](event, "https://brain.example/x"), "key of https://brain.example");
   assert.equal(handlers["shell:save-key"](event, "https://brain.example/x", "k"), true);
   assert.equal(handlers["shell:save-key"](event, "", null), true);
   assert.deepEqual(calls, [["open", "https://brain.example"], ["save", "https://brain.example", "k"], ["forget"]]);
 });
 
-test("bad arguments and other frames change nothing", () => {
+test("the bridge keeps the door shut when the server is not allowed", async () => {
+  const { handlers, calls, mainFrame } = bridgeWith({ admits: async (origin) => origin !== "https://brain.example" });
+  await assert.rejects(handlers["shell:open-server"]({ senderFrame: mainFrame }, "https://brain.example/x"));
+  assert.deepEqual(calls, []);
+});
+
+test("a question from another frame is not asked", async () => {
+  let asked = 0;
+  const { handlers, mainFrame } = bridgeWith({ ask: async () => (asked += 1) });
+  for (const senderFrame of [null, { url: "artybox://app/" }, { url: "artybox://app/", parent: mainFrame }]) {
+    const event = { senderFrame };
+    await assert.rejects(handlers["shell:ask"](event, "Address?", ""));
+    assert.equal(event.returnValue, null);
+  }
+  assert.equal(asked, 0);
+});
+
+test("a question from the page cannot look like one the app asks", () => {
+  assert.deepEqual(Object.keys(checkedQuestion("Allow?", "")), ["message", "initial"]);
+});
+
+test("bad arguments and other frames change nothing", async () => {
   const { handlers, calls, mainFrame } = bridgeWith();
   const event = { senderFrame: mainFrame };
-  assert.throws(() => handlers["shell:open-server"](event, "file:///x"));
+  await assert.rejects(handlers["shell:open-server"](event, "file:///x"));
   assert.throws(() => handlers["shell:save-key"](event, "https://brain.example", { key: "k" }));
   assert.throws(() => handlers["shell:save-key"](event, "nowhere", "k"));
-  for (const senderFrame of [null, { url: "artybox://app/" }]) assert.throws(() => handlers["shell:open-server"]({ senderFrame }, "https://brain.example"));
+  for (const senderFrame of [null, { url: "artybox://app/" }]) await assert.rejects(handlers["shell:open-server"]({ senderFrame }, "https://brain.example"));
   mainFrame.url = "https://example.com/";
   assert.throws(() => handlers["shell:save-key"](event, "https://brain.example", "k"));
   assert.throws(() => handlers["shell:save-key"](event, "", null));
