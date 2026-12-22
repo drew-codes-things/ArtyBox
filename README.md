@@ -70,7 +70,7 @@ A small icon over the character's head shows what is going on: three dots (think
 
 It appears when a message is sent, changes with the tool names in the reply stream and goes away when the reply text arrives. Each icon stays at least 0.7 seconds so quick changes do not flicker. Stop, Escape, Exit, an error and a failed request clear it at once. Going offline also hides it until the connection returns, unless the server is on this computer or the home network (private and 100.64.0.0/10 addresses, `.local` and `.lan` names, names without a dot) and may still answer. The Status badge box in the menu turns it off (saved as `artybox.status-badge`). Portrait mode has no badge.
 
-The badge can only show tools the stream names. A brain that runs its tools on the server without naming them in the stream (the Arty brain does this today) shows the thinking icon until the reply starts.
+The badge can only show tools the stream names. ArtyBox asks an Arty server for the names (`arty_tool_names` in the request, never sent to another kind of server). A server that does not name them shows the thinking icon until the reply starts.
 
 ---
 
@@ -84,7 +84,7 @@ Keyboard and screen reader users get the same three reactions from the Pat head,
 
 ## Photo mode
 
-Photo mode (in the menu) hides the interface and holds the character still. Choose the pose (as it was, relaxed, wave, head tilt, cheer), the expression (as it was, neutral, happy, sad, surprised) and the backdrop (the scene, a plain colour or see-through; the last two leave the weather out), move the camera with the usual drag, wheel and camera buttons, then Save photo hands a PNG the size of the view to the browser to download. A page cannot tell whether the download succeeded, and an empty picture or a lost graphics context is reported instead of downloaded. Nothing is uploaded. Done or Escape puts the pose, expression, backdrop and camera back. A reply that is being spoken carries on. Photo mode needs the 3D view with a character loaded.
+Photo mode (in the menu) hides the interface and holds the character still. Choose the pose (as it was, relaxed, wave, head tilt, cheer), the expression (as it was, neutral, happy, sad, surprised) and the backdrop (the scene, a plain colour or see-through; the last two leave the weather out), move the camera with the usual drag, wheel and camera buttons, then Save photo hands a PNG the size of the view to the browser to download. A page cannot tell whether the download succeeded, and an empty picture or a lost graphics context is reported instead of downloaded. Nothing is uploaded. Done or Escape puts the pose, expression, backdrop and camera back. A reply that is being spoken carries on. While it is open the camera director, walking and the sway beside a film wait. Photo mode needs the 3D view with a character loaded.
 
 ---
 
@@ -203,6 +203,7 @@ To point at a real brain instead, set the config and run `npm run dev`.
 - **Placing.** Where the device can find surfaces, a ring shows on the floor: tap the screen or pull the trigger to place the character. Otherwise it stands 1.5 m in front of you at floor height. To move it, press **Move** (or squeeze the controller), point and tap. In a headset each controller draws a ray with a dot where it lands, and the controller whose trigger you pull is the one that aims.
 - **Turning and size.** Two fingers on a phone, the thumbstick in a headset, or the buttons. It starts at real height and **Real size** returns to it. It turns its head to you within a small range; reduced motion keeps the head still.
 - **The look.** Your camera view replaces the background scene, scenery and ambience. The character has a soft shadow under it, and follows the room's lighting where the device estimates it, within fixed limits and slowly.
+- **Not in the room.** The status badge, touching the character and photo mode are put away, and going in closes photo mode. All three are back on the page.
 - **Talking.** Replies, the mouth, gestures and animations work as on the page. On a phone the captions, the message box, hold-to-talk, hands-free, Stop and the outfit question stay on screen. A headset shows a small panel with the latest notice or caption, job news and buttons, including hands-free where the browser has speech recognition. A browser without it cannot hear you from inside the room, and the panel says so; there is no typing there.
 - **Questions.** A headset cannot show the page, so an outfit question, a sign-in or a connection question ends the room view and shows it on the page with the reason.
 - **Leaving.** **Leave room**, Exit, the system's own way out, a lost session, a hidden page, portrait mode and a change of character all return to the normal page.
