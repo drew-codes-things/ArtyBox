@@ -3,9 +3,19 @@ import { BackgroundHost, applyBackground, type AppliedBackground, type Backgroun
 import { avatarClearDistance, closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "./framing";
 import { visibleArea } from "./visiblearea";
 import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type OrbitState } from "./orbit";
-import type { PhotoBackdrop } from "./photo";
+import { takePicture, type PhotoBackdrop } from "./photo";
 
 export type CameraMode = "close" | "full";
+
+function readPixels(source: HTMLCanvasElement): Uint8ClampedArray | null {
+  const copy = document.createElement("canvas");
+  copy.width = source.width;
+  copy.height = source.height;
+  const context = copy.getContext("2d");
+  if (!context) return null;
+  context.drawImage(source, 0, 0);
+  return context.getImageData(0, 0, copy.width, copy.height).data;
+}
 
 const CAMERA_SMOOTHING = 3.5;
 const FOV = 28;
@@ -57,9 +67,14 @@ export class Room {
     else this.renderer.setClearColor(this.appliedBackground.clearColor, backdrop === "clear" ? 0 : 1);
   }
 
-  snapshot(): Promise<Blob | null> {
+  snapshot(): Promise<Blob> {
     this.renderer.render(this.scene, this.camera);
-    return new Promise((resolve) => this.renderer.domElement.toBlob(resolve, "image/png"));
+    const canvas = this.renderer.domElement;
+    return takePicture({
+      contextLost: () => this.renderer.getContext().isContextLost(),
+      pixels: () => readPixels(canvas),
+      encode: () => new Promise((resolve) => canvas.toBlob(resolve, "image/png")),
+    });
   }
 
   frame(focusHeight: number, bodyHeight: number, extent: { bottom: number; top: number }): void {

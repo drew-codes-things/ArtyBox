@@ -44,6 +44,32 @@ export function restorePose(snapshot: PoseSnapshot): void {
   }
 }
 
+const CHANNELS_PER_PIXEL = 4;
+const ALPHA_CHANNEL = 3;
+
+export function hasVisiblePixels(rgba: ArrayLike<number>): boolean {
+  for (let index = ALPHA_CHANNEL; index < rgba.length; index += CHANNELS_PER_PIXEL) {
+    if (rgba[index] !== 0) return true;
+  }
+  return false;
+}
+
+export interface PictureSource {
+  contextLost(): boolean;
+  pixels(): ArrayLike<number> | null;
+  encode(): Promise<Blob | null>;
+}
+
+export async function takePicture(source: PictureSource): Promise<Blob> {
+  if (source.contextLost()) throw new Error("the 3D view has lost its graphics context");
+  const pixels = source.pixels();
+  if (!pixels) throw new Error("the picture could not be checked");
+  if (!hasVisiblePixels(pixels)) throw new Error("the picture came out empty");
+  const blob = await source.encode();
+  if (!blob) throw new Error("the browser returned no image");
+  return blob;
+}
+
 export function photoFileName(taken: Date): string {
   const pad = (value: number): string => String(value).padStart(2, "0");
   const day = `${taken.getFullYear()}${pad(taken.getMonth() + 1)}${pad(taken.getDate())}`;

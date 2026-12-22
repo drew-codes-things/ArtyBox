@@ -3,6 +3,7 @@ import type { OrbitState } from "./orbit";
 import { parseBackdrop, parsePhotoExpression, parsePhotoPose, photoFileName, type PhotoBackdrop } from "./photo";
 
 const REVOKE_AFTER_MS = 10000;
+const DOWNLOAD_REQUESTED = "Photo sent to the browser to download. Look in your downloads folder. If it is not there, check that this page may download files.";
 const NEEDS_CHARACTER = "Photo mode needs the 3D view with a character on screen.";
 
 export interface PhotoStage {
@@ -10,7 +11,7 @@ export interface PhotoStage {
   room: {
     orbitState(): OrbitState;
     setPhotoBackdrop(backdrop: PhotoBackdrop, plainColor: string): void;
-    snapshot(): Promise<Blob | null>;
+    snapshot(): Promise<Blob>;
   };
 }
 
@@ -91,9 +92,9 @@ export class PhotoMode {
     this.elements.pose.focus();
   }
 
-  leave(): void {
+  leave(): boolean {
     const session = this.session;
-    if (!session) return;
+    if (!session) return false;
     this.session = null;
     window.removeEventListener("error", this.fail);
     try {
@@ -106,6 +107,7 @@ export class PhotoMode {
       this.elements.panel.hidden = true;
       if (session.focus instanceof HTMLElement) session.focus.focus();
     }
+    return true;
   }
 
   private apply(): void {
@@ -126,10 +128,8 @@ export class PhotoMode {
     if (!this.session) return;
     this.elements.status.textContent = "";
     try {
-      const blob = await this.session.stage.room.snapshot();
-      if (!blob) throw new Error("the browser returned no image");
-      download(blob);
-      this.elements.status.textContent = "Photo saved to your downloads.";
+      download(await this.session.stage.room.snapshot());
+      this.elements.status.textContent = DOWNLOAD_REQUESTED;
     } catch (error) {
       this.elements.status.textContent = `Could not save the photo: ${(error as Error).message}`;
     }

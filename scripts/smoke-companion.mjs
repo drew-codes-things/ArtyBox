@@ -90,7 +90,7 @@ async function checkTouch(cdp, check) {
 
 async function savedPhoto(cdp, folder) {
   await cdp.evaluate(click("photo-save"));
-  await cdp.waitFor("document.getElementById('photo-status').textContent.includes('saved')", "photo saved");
+  await cdp.waitFor("document.getElementById('photo-status').textContent.includes('download')", "photo download requested");
   for (let waited = 0; waited < 5000; waited += 100) {
     const name = readdirSync(folder).find((file) => file.endsWith(".png"));
     if (name) return readFileSync(join(folder, name));
@@ -100,6 +100,18 @@ async function savedPhoto(cdp, folder) {
 }
 
 const cornerAlpha = (bytes) => `(async () => { const image = await createImageBitmap(new Blob([Uint8Array.from(atob(${JSON.stringify(bytes)}), (c) => c.charCodeAt(0))], { type: "image/png" })); const canvas = new OffscreenCanvas(image.width, image.height); const context = canvas.getContext("2d"); context.drawImage(image, 0, 0); return context.getImageData(2, 2, 1, 1).data[3]; })()`;
+
+const graphicsContext = (method) => `(() => { window.__lose ??= document.getElementById("stage").getContext("webgl2").getExtension("WEBGL_lose_context"); window.__lose.${method}(); })()`;
+
+async function checkLostPicture(cdp, check) {
+  await cdp.evaluate(graphicsContext("loseContext"));
+  await cdp.evaluate(click("photo-save"));
+  await cdp.waitFor("document.getElementById('photo-status').textContent.startsWith('Could not save')", "refused photo");
+  const status = await cdp.evaluate("document.getElementById('photo-status').textContent");
+  check("photo: a lost graphics context is reported, not downloaded", status.includes("lost its graphics context"), status);
+  await cdp.evaluate(graphicsContext("restoreContext"));
+  await drawFrames(cdp, 3);
+}
 
 async function checkPhoto(cdp, check) {
   const folder = mkdtempSync(join(tmpdir(), "artybox-photo-"));
@@ -125,6 +137,7 @@ async function checkPhoto(cdp, check) {
     await cdp.evaluate(choose("photo-backdrop", "plain"));
     await drawFrames(cdp, 3);
     await cdp.screenshot("photo-plain.png");
+    await checkLostPicture(cdp, check);
     await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await drawFrames(cdp, SETTLE_FRAMES);

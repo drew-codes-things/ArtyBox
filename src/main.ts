@@ -756,8 +756,7 @@ function wireControls(): void {
   dom.stop.addEventListener("click", presence.whenPresent(() => stopReply("stop")));
   window.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !presence.inRoom) return;
-    if (photo.active) photo.leave();
-    else stopReply("stop");
+    if (!photo.leave()) stopReply("stop");
   });
   dom.exit.addEventListener("click", leaveRoom);
   dom.reenter.addEventListener("click", enterRoom);
