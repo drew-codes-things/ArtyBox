@@ -58,6 +58,12 @@ async function heldFrameScenario(cdp, viewport, label) {
   if (!passed) failures.push(label);
 }
 
+async function stopBrowser(chrome) {
+  const gone = new Promise((resolve) => chrome.once("exit", resolve));
+  chrome.kill();
+  await gone;
+}
+
 async function main() {
   const site = await createServer({ server: { port: SITE_PORT, host: "127.0.0.1", strictPort: true }, logLevel: "error" });
   await site.listen();
@@ -84,7 +90,7 @@ async function main() {
       }
     }
   } finally {
-    session?.chrome.kill();
+    if (session) await stopBrowser(session.chrome);
     await site.close();
     await sleep(300);
     rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });

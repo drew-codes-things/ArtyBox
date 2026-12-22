@@ -81,6 +81,12 @@ async function phase(cdp, mode, { width, height, mobile }) {
   await click(cdp, "exit");
 }
 
+async function stopBrowser(chrome) {
+  const gone = new Promise((resolve) => chrome.once("exit", resolve));
+  chrome.kill();
+  await gone;
+}
+
 async function main() {
   const { server: brain } = createFakeBrain({ delayMs: 40, speakMsPerChar: SPOKEN_MS_PER_CHAR });
   await new Promise((resolve) => brain.listen(BRAIN_PORT, "127.0.0.1", resolve));
@@ -98,7 +104,7 @@ async function main() {
     failures.push(error.message);
     console.log(`FAIL ${error.message}`);
   } finally {
-    session?.chrome.kill();
+    if (session) await stopBrowser(session.chrome);
     await site.close();
     brain.close();
     await sleep(300);
