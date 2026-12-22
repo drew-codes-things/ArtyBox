@@ -385,6 +385,41 @@ describe("stopping a walk", () => {
   });
 });
 
+describe("a pointer that is already gone", () => {
+  const noActivePointer = (): void => {
+    throw new DOMException("No active pointer with the given id is found.", "NotFoundError");
+  };
+
+  it("still turns the view on a drag", async () => {
+    const room = await page();
+    const { Room } = await import("../src/room");
+    const turned = vi.spyOn(Room.prototype, "setOrbit");
+    room.element("stage").setPointerCapture = noActivePointer;
+    room.fire("stage", "pointerdown", { pointerId: 1, clientX: 100, clientY: 100 });
+    room.fire("stage", "pointermove", { pointerId: 1, clientX: 300, clientY: 100 });
+    expect(turned).toHaveBeenCalled();
+  });
+
+  it("still starts and ends hold to talk", async () => {
+    const calls: string[] = [];
+    const room = await page({}, {
+      SpeechRecognition: class {
+        start(): void {
+          calls.push("start");
+        }
+        stop(): void {
+          calls.push("stop");
+        }
+        abort(): void {}
+      },
+    });
+    room.element("ptt").setPointerCapture = noActivePointer;
+    room.fire("ptt", "pointerdown", { pointerId: 1 });
+    room.fire("ptt", "pointerup", { pointerId: 1 });
+    expect(calls).toEqual(["start", "stop"]);
+  });
+});
+
 describe("moving from the menu", () => {
   it("offers the movement buttons only while the director is on", async () => {
     const room = await page();

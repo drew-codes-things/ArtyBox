@@ -872,6 +872,14 @@ function setupVoiceSwitch(cancelHold: () => void): void {
   });
 }
 
+function capturePointer(target: Element, pointerId: number): void {
+  try {
+    target.setPointerCapture(pointerId);
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error;
+  }
+}
+
 function setupPushToTalk(): () => void {
   const Recognition = recognitionConstructor();
   if (!Recognition) return () => undefined;
@@ -928,7 +936,7 @@ function setupPushToTalk(): () => void {
   };
   dom.ptt.addEventListener("pointerdown", (event) => {
     event.preventDefault();
-    dom.ptt.setPointerCapture(event.pointerId);
+    capturePointer(dom.ptt, event.pointerId);
     begin(event.pointerId);
   });
   dom.ptt.addEventListener("pointerup", (event) => end(event.pointerId));
@@ -1006,7 +1014,7 @@ function wireCameraGestures(): void {
     if (next) changeOrbit(() => next);
   };
   dom.canvas.addEventListener("pointerdown", (event) => {
-    dom.canvas.setPointerCapture(event.pointerId);
+    capturePointer(dom.canvas, event.pointerId);
     gestures.down(event.pointerId, event.clientX, event.clientY);
   });
   dom.canvas.addEventListener("pointermove", (event) => apply(gestures.move(event.pointerId, event.clientX, event.clientY)));
