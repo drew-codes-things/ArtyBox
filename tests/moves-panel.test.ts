@@ -75,6 +75,21 @@ describe("asking the brain for a move", () => {
     for (const reply of ["", "Sure! " + REPLY, REPLY + REPLY, '{"steps":[]}', "alert(1)"]) expect(moveFromReply(reply), reply).toBeNull();
   });
 
+  it("takes a fence off only when it opens and closes the answer", () => {
+    expect(moveFromReply(`~~~${REPLY}\n\`\`\``)).toBeNull();
+    expect(moveFromReply(`\`\`\`${REPLY}~~~`)).toBeNull();
+  });
+
+  it("reads past any blank space left inside a fence", () => {
+    expect(moveFromReply(`\`\`\`json\n${REPLY}\u00a0\n\`\`\``)).toEqual(MOVE);
+  });
+
+  it("leaves a lone fence as it is", () => {
+    const parse = vi.spyOn(JSON, "parse");
+    expect(moveFromReply("```")).toBeNull();
+    expect(parse.mock.calls).toEqual([["```"]]);
+  });
+
   it("gives no move for a tool call, an error or an endless answer", async () => {
     const ask = (stream: AsyncGenerator<StreamEvent>) => askForMove(() => stream, "bow", new AbortController().signal);
     await expect(ask(text(REPLY))).resolves.toEqual(MOVE);
