@@ -96,6 +96,10 @@ export class Walker {
     }
   }
 
+  halt(): void {
+    this.route = [];
+  }
+
   reset(): void {
     this.position = { x: 0, z: 0 };
     this.heading = 0;

@@ -87,6 +87,7 @@ export class Room {
   }
 
   mode(): CameraMode {
+    if (this.shot && this.figure) return this.shot === "full" ? "full" : "close";
     return this.orbit.zoom > (CLOSE_ZOOM + FULL_ZOOM) / 2 ? "full" : "close";
   }
 

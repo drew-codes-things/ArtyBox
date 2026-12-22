@@ -73,6 +73,7 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
 .tools { order: 3; display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; font-size: 0.85rem; }
 .tools-more { order: 2; }
 .moves { display: flex; flex-wrap: wrap; gap: inherit; }
+#auto-camera { margin-block: 0; }
 
 .status {
   order: 4;

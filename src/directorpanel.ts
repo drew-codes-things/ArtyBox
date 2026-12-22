@@ -9,6 +9,8 @@ const MOVE_BUTTONS: Record<string, MoveCommand> = {
   "move-return": "return",
 };
 
+const PORTRAIT_REASON = "Moving is unavailable in portrait mode.";
+
 function element<T extends HTMLElement>(id: string): T {
   const found = document.getElementById(id);
   if (!found) throw new Error(`index.html is missing #${id}`);
@@ -21,15 +23,23 @@ export function wireDirection(deps: Pick<DirectionDeps, "stage" | "inView" | "re
   const canvas = element<HTMLCanvasElement>("stage");
   const bar = element<HTMLElement>("bar");
   const talk = element<HTMLButtonElement>("ptt");
+  const handsFree = element<HTMLButtonElement>("handsfree");
+  const moves = element<HTMLElement>("moves");
+  const movesNote = element<HTMLElement>("moves-note");
+  const moveButtons = Object.entries(MOVE_BUTTONS).map(([id, command]) => ({ button: element<HTMLButtonElement>(id), command }));
 
   const show = (): void => {
     setting.checked = direction.enabled;
     hold.hidden = !direction.enabled;
     hold.setAttribute("aria-pressed", String(!direction.paused));
+    moves.hidden = !direction.enabled;
+    const unavailable = !deps.inView();
+    movesNote.textContent = unavailable ? PORTRAIT_REASON : "";
+    for (const { button } of moveButtons) button.disabled = unavailable;
   };
   const direction: Direction = new Direction({
     ...deps,
-    hearing: () => talk.dataset.active === "true",
+    hearing: () => talk.dataset.active === "true" || handsFree.dataset.state === "hearing",
     topInset: () => {
       const view = canvas.getBoundingClientRect();
       return barInset(bar.getBoundingClientRect().bottom, view.top, view.height);
@@ -40,8 +50,8 @@ export function wireDirection(deps: Pick<DirectionDeps, "stage" | "inView" | "re
 
   setting.addEventListener("change", () => direction.setEnabled(setting.checked));
   hold.addEventListener("click", () => direction.toggleHold());
-  for (const [id, command] of Object.entries(MOVE_BUTTONS)) {
-    element<HTMLButtonElement>(id).addEventListener("click", () => direction.move(command));
+  for (const { button, command } of moveButtons) {
+    button.addEventListener("click", () => direction.move(command));
   }
   canvas.addEventListener("pointerdown", (event) => direction.grab(event.pointerId));
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {

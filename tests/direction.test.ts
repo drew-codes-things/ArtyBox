@@ -10,7 +10,7 @@ import { STEP_LENGTH, type Spot } from "../src/walk";
 
 const FIGURE: Figure = { footY: 0, hipsY: 0.85, headY: 1.35, topY: 1.63, headHalfWidth: 0.13, bodyHeight: 1.6 };
 
-function rig(saved: string | null = null, onChange: (direction: Direction) => void = () => {}) {
+function rig(saved: string | null = null, onChange: (direction: Direction) => void = () => {}, random?: () => number) {
   const bones = new Map<string, THREE.Object3D>();
   const boneNode = (name: string) => {
     if (!bones.has(name)) bones.set(name, new THREE.Object3D());
@@ -23,6 +23,7 @@ function rig(saved: string | null = null, onChange: (direction: Direction) => vo
     state: "listening" as AvatarState,
     reduced: false,
     inView: true,
+    hearing: false,
     notices: [] as string[],
     stored: new Map<string, string>(saved === null ? [] : [[DIRECTOR_KEY, saved]]),
   };
@@ -45,18 +46,20 @@ function rig(saved: string | null = null, onChange: (direction: Direction) => vo
       vrm: { scene: new THREE.Group(), humanoid: { getNormalizedBoneNode: boneNode } } as unknown as VRM,
       currentState: () => seen.state,
       needsWholeBody: () => false,
+      bodyHeld: false,
     },
   };
   const direction: Direction = new Direction({
     stage: () => stage,
     inView: () => seen.inView,
     reducedMotion: () => seen.reduced,
-    hearing: () => false,
+    hearing: () => seen.hearing,
     topInset: () => 0.12,
     storage: { getItem: (key) => seen.stored.get(key) ?? null, setItem: (key, value) => void seen.stored.set(key, value) },
     notify: (message) => seen.notices.push(message),
     onChange: () => onChange(direction),
     measure: () => FIGURE,
+    random,
   });
   const run = (seconds: number) => {
     for (let elapsed = 0; elapsed < seconds; elapsed += 0.1) direction.tick(0.1);
@@ -159,7 +162,7 @@ describe("moving the character", () => {
   });
 
   it("steps closer on the bare command and settles with straight legs", () => {
-    const { direction, stage, seen, run, boneNode } = rig();
+    const { direction, stage, seen, run, boneNode } = rig("1");
     expect(direction.command("Step closer.")).toBe(true);
     run(0.3);
     expect(boneNode("leftUpperLeg").rotation.x).not.toBe(0);
@@ -167,13 +170,13 @@ describe("moving the character", () => {
     expect(stage.avatar.root.position.z).toBeCloseTo(STEP_LENGTH, 6);
     expect(seen.spot.z).toBeCloseTo(STEP_LENGTH, 6);
     expect(Math.abs(boneNode("leftUpperLeg").rotation.x)).toBe(0);
-    expect(direction.active).toBe(false);
+    expect((direction as unknown as { walker: { busy: boolean } }).walker.busy).toBe(false);
   });
 
   it("leaves any other message to the chat", () => {
-    const { direction } = rig();
+    const { direction } = rig("1");
     expect(direction.command("could you step closer to an answer")).toBe(false);
-    expect(direction.active).toBe(false);
+    expect((direction as unknown as { walker: { busy: boolean } }).walker.busy).toBe(false);
   });
 
   it("does not move under reduced motion and says why", () => {
@@ -196,7 +199,7 @@ describe("moving the character", () => {
   });
 
   it("measures a character that finished loading out of view, and leaves commands to the chat there", () => {
-    const { direction, stage, seen } = rig();
+    const { direction, stage, seen } = rig("1");
     seen.inView = false;
     direction.figureLoaded();
     expect(stage.room.setSubject).toHaveBeenCalledWith(FIGURE);
@@ -211,6 +214,91 @@ describe("moving the character", () => {
     expect(stage.avatar.root.position.z).toBe(0);
     expect(seen.spot).toEqual({ x: 0, z: 0 });
     expect(stage.room.setSubject).toHaveBeenCalledWith(FIGURE);
+  });
+});
+
+describe("handing the camera over", () => {
+  it("clears the shot on screen as soon as the director is switched off", () => {
+    const { direction, seen, run } = rig("1");
+    run(1);
+    expect(seen.shot).not.toBeNull();
+    direction.setEnabled(false);
+    expect(seen.shot).toBeNull();
+  });
+
+  it("levels the person's view when it takes over a shot", () => {
+    const { direction, seen, run } = rig("1");
+    seen.orbit = { zoom: 0, yaw: 0.4, pitch: 0.3 };
+    run(1);
+    direction.cameraTouched();
+    expect(seen.orbit).toEqual({ zoom: 0.5, yaw: 0.4, pitch: 0 });
+  });
+
+  it("has nothing to pause while the director is off", () => {
+    const onChange = vi.fn();
+    const { direction } = rig(null, onChange);
+    direction.cameraTouched();
+    expect(direction.paused).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps attending while the person is being heard", () => {
+    const { seen, run } = rig("1");
+    seen.hearing = true;
+    run(IDLE_AFTER_SECONDS * 2);
+    expect(seen.shot).not.toBe("full");
+  });
+});
+
+describe("who owns the body", () => {
+  it("turns towards the way it is wandering", () => {
+    let seed = 0;
+    const { direction, stage, run } = rig(null, () => {}, () => [1, 0.5][seed++ % 2]);
+    direction.move("wander");
+    run(0.5);
+    expect(stage.avatar.root.rotation.y).toBeGreaterThan(0.1);
+  });
+
+  it("stops walking where it is when told to halt", () => {
+    const { direction, stage, run, boneNode } = rig();
+    direction.move("closer");
+    run(0.4);
+    direction.halt();
+    const stopped = stage.avatar.root.position.z;
+    run(3);
+    expect(stage.avatar.root.position.z).toBe(stopped);
+    expect(Math.abs(boneNode("leftUpperLeg").rotation.x)).toBe(0);
+    expect(direction.active).toBe(false);
+  });
+
+  it("leaves the root and legs alone while something else holds the body", () => {
+    const { direction, stage, run, boneNode } = rig("1");
+    direction.move("closer");
+    run(0.4);
+    stage.avatar.bodyHeld = true;
+    stage.avatar.root.position.set(2, 0, 2);
+    stage.avatar.root.rotation.y = 1;
+    boneNode("leftUpperLeg").rotation.x = 0.7;
+    run(3);
+    direction.figureLoaded();
+    expect(direction.move("back")).toBe(false);
+    expect(direction.command("step back")).toBe(false);
+    run(3);
+    expect(stage.avatar.root.position.toArray()).toEqual([2, 0, 2]);
+    expect(stage.avatar.root.rotation.y).toBe(1);
+    expect(boneNode("leftUpperLeg").rotation.x).toBe(0.7);
+  });
+
+  it("does not resume the old walk when the body is handed back", () => {
+    const { direction, stage, run } = rig();
+    direction.move("closer");
+    run(0.4);
+    const held = stage.avatar.root.position.z;
+    stage.avatar.bodyHeld = true;
+    run(1);
+    stage.avatar.bodyHeld = false;
+    run(3);
+    expect(stage.avatar.root.position.z).toBe(held);
   });
 });
 

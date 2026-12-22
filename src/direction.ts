@@ -35,6 +35,7 @@ export interface DirectedStage {
     vrm: VRM | null;
     currentState(): AvatarState;
     needsWholeBody(): boolean;
+    bodyHeld: boolean;
   };
 }
 
@@ -80,8 +81,16 @@ export class Direction {
     this.on = on;
     this.deps.storage.setItem(DIRECTOR_KEY, on ? "1" : "0");
     this.director.release();
-    if (!on) this.deps.stage()?.room.setShot(null);
+    if (!on) this.settle();
     this.announce();
+  }
+
+  halt(): void {
+    this.walker.halt();
+  }
+
+  viewChanged(): void {
+    this.deps.onChange();
   }
 
   toggleHold(): void {
@@ -111,13 +120,14 @@ export class Direction {
   }
 
   command(text: string): boolean {
+    if (!this.on) return false;
     const command = parseMoveCommand(text);
     return command !== null && this.move(command);
   }
 
   move(command: MoveCommand): boolean {
     const stage = this.deps.stage();
-    if (!stage?.avatar.vrm || !this.deps.inView()) return false;
+    if (!stage?.avatar.vrm || stage.avatar.bodyHeld || !this.deps.inView()) return false;
     if (this.deps.reducedMotion()) {
       this.sendHome(stage);
       this.deps.notify(STILL_NOTICE);
@@ -153,6 +163,13 @@ export class Direction {
     if (this.on) this.direct(stage, deltaSeconds);
   }
 
+  private settle(): void {
+    const stage = this.deps.stage();
+    if (!stage) return;
+    stage.room.setShot(null);
+    this.sendHome(stage);
+  }
+
   private direct(stage: DirectedStage, deltaSeconds: number): void {
     const shot = this.director.tick(deltaSeconds, {
       state: stage.avatar.currentState(),
@@ -166,6 +183,10 @@ export class Direction {
   }
 
   private stepWalker(stage: DirectedStage, deltaSeconds: number): void {
+    if (stage.avatar.bodyHeld) {
+      this.walker.halt();
+      return;
+    }
     if (this.deps.reducedMotion()) {
       this.sendHome(stage);
       return;
@@ -182,6 +203,7 @@ export class Direction {
   }
 
   private place(stage: DirectedStage, legs: LegPose | null): void {
+    if (stage.avatar.bodyHeld) return;
     const { x, z } = this.walker.position;
     stage.avatar.root.position.x = x;
     stage.avatar.root.position.z = z;
