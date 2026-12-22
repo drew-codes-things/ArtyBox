@@ -51,15 +51,21 @@ function envelopeDb(frequency: number, formants: readonly number[]): number {
   return level;
 }
 
-function toProfile(levels: number[]): number[] {
-  const floor = Math.max(...levels) - DYNAMIC_RANGE_DB;
-  const lifted = levels.map((level) => Math.max(floor, level));
-  const mean = lifted.reduce((sum, level) => sum + level, 0) / lifted.length;
-  return lifted.map((level) => level - mean);
+function toProfile(levels: Float64Array): Float64Array {
+  let top = -Infinity;
+  for (const level of levels) top = Math.max(top, level);
+  const floor = top - DYNAMIC_RANGE_DB;
+  let sum = 0;
+  for (let band = 0; band < BAND_COUNT; band += 1) {
+    levels[band] = Math.max(floor, levels[band]);
+    sum += levels[band];
+  }
+  for (let band = 0; band < BAND_COUNT; band += 1) levels[band] -= sum / BAND_COUNT;
+  return levels;
 }
 
-function templateFor(formants: readonly number[]): number[] {
-  const levels = Array.from({ length: BAND_COUNT }, (_, band) => {
+function templateFor(formants: readonly number[]): Float64Array {
+  const levels = new Float64Array(BAND_COUNT).map((_, band) => {
     let peak = -Infinity;
     for (let frequency = BAND_EDGES_HZ[band]; frequency < BAND_EDGES_HZ[band + 1]; frequency += TEMPLATE_STEP_HZ) {
       peak = Math.max(peak, envelopeDb(frequency, formants));
@@ -69,7 +75,7 @@ function templateFor(formants: readonly number[]): number[] {
   return toProfile(levels);
 }
 
-const TEMPLATES = Object.fromEntries(SHAPES.map((shape) => [shape, templateFor(FORMANTS[shape])])) as Record<VowelShape, number[]>;
+const TEMPLATES = Object.fromEntries(SHAPES.map((shape) => [shape, templateFor(FORMANTS[shape])])) as Record<VowelShape, Float64Array>;
 
 function peakBetween({ decibels, binHz }: Spectrum, fromHz: number, toHz: number): number {
   const end = Math.min(decibels.length, Math.ceil(toHz / binHz));
@@ -80,7 +86,7 @@ function peakBetween({ decibels, binHz }: Spectrum, fromHz: number, toHz: number
   return peak;
 }
 
-function distance(a: number[], b: number[]): number {
+function distance(a: Float64Array, b: Float64Array): number {
   let sum = 0;
   for (let band = 0; band < BAND_COUNT; band += 1) sum += (a[band] - b[band]) ** 2;
   return Math.sqrt(sum / BAND_COUNT);
@@ -102,42 +108,64 @@ function ooOrIh(spectrum: Spectrum): VowelShape | null {
 }
 
 export class VowelListener {
-  private readonly voice = new Map<VowelShape, number[]>();
+  private readonly voice = new Map<VowelShape, Float64Array>();
+  private readonly measured = new Float64Array(BAND_COUNT);
+  private readonly corrected = new Float64Array(BAND_COUNT);
+  private readonly offset = new Float64Array(BAND_COUNT);
 
   hear(spectrum: Spectrum): Heard {
-    const levels = Array.from({ length: BAND_COUNT }, (_, band) => peakBetween(spectrum, BAND_EDGES_HZ[band], BAND_EDGES_HZ[band + 1]));
-    const loudest = Math.max(...levels, peakBetween(spectrum, HISS_FROM_HZ, HISS_TO_HZ));
-    if (!(loudest >= SILENT_DB)) return { kind: "silent" };
-    if (peakBetween(spectrum, HISS_FROM_HZ, HISS_TO_HZ) > Math.max(...levels.slice(0, LOW_BANDS))) return { kind: "noise" };
-    return this.classify(spectrum, toProfile(levels));
+    for (let band = 0; band < BAND_COUNT; band += 1) this.measured[band] = peakBetween(spectrum, BAND_EDGES_HZ[band], BAND_EDGES_HZ[band + 1]);
+    let lowest = -Infinity;
+    for (let band = 0; band < LOW_BANDS; band += 1) lowest = Math.max(lowest, this.measured[band]);
+    let loudest = lowest;
+    for (let band = LOW_BANDS; band < BAND_COUNT; band += 1) loudest = Math.max(loudest, this.measured[band]);
+    const hiss = peakBetween(spectrum, HISS_FROM_HZ, HISS_TO_HZ);
+    if (!(Math.max(loudest, hiss) >= SILENT_DB)) return { kind: "silent" };
+    if (hiss > lowest) return { kind: "noise" };
+    toProfile(this.measured);
+    return this.classify(spectrum);
   }
 
-  private classify(spectrum: Spectrum, measured: number[]): Heard {
-    const offset = this.voiceOffset();
-    const corrected = measured.map((level, band) => level - offset[band]);
-    const [best, second] = SHAPES.map((shape) => ({ shape, apart: distance(corrected, TEMPLATES[shape]) })).sort((a, b) => a.apart - b.apart);
-    const nearest = best.apart > MAX_DISTANCE_DB || second.apart - best.apart < MIN_LEAD_DB ? null : best.shape;
+  private classify(spectrum: Spectrum): Heard {
+    const nearest = this.nearestTemplate();
     const shape = isOoOrIh(spectrum, nearest) ? ooOrIh(spectrum) : nearest;
     if (shape === null) return { kind: "unsure" };
-    this.learn(shape, measured);
+    this.learn(shape);
     return { kind: "vowel", shape };
   }
 
-  private voiceOffset(): number[] {
-    const offset = new Array<number>(BAND_COUNT).fill(0);
-    if (this.voice.size < MIN_HEARD_SHAPES) return offset;
-    for (const [shape, average] of this.voice) {
-      for (let band = 0; band < BAND_COUNT; band += 1) offset[band] += (average[band] - TEMPLATES[shape][band]) / this.voice.size;
+  private nearestTemplate(): VowelShape | null {
+    this.measureVoiceOffset();
+    for (let band = 0; band < BAND_COUNT; band += 1) this.corrected[band] = this.measured[band] - this.offset[band];
+    let best: VowelShape | null = null;
+    let bestApart = Infinity;
+    let secondApart = Infinity;
+    for (const shape of SHAPES) {
+      const apart = distance(this.corrected, TEMPLATES[shape]);
+      if (apart < bestApart) {
+        secondApart = bestApart;
+        bestApart = apart;
+        best = shape;
+      } else if (apart < secondApart) secondApart = apart;
     }
-    return offset.map((value) => Math.max(-MAX_VOICE_OFFSET_DB, Math.min(MAX_VOICE_OFFSET_DB, value)));
+    return bestApart > MAX_DISTANCE_DB || secondApart - bestApart < MIN_LEAD_DB ? null : best;
   }
 
-  private learn(shape: VowelShape, measured: number[]): void {
+  private measureVoiceOffset(): void {
+    this.offset.fill(0);
+    if (this.voice.size < MIN_HEARD_SHAPES) return;
+    for (const [shape, average] of this.voice) {
+      for (let band = 0; band < BAND_COUNT; band += 1) this.offset[band] += (average[band] - TEMPLATES[shape][band]) / this.voice.size;
+    }
+    for (let band = 0; band < BAND_COUNT; band += 1) this.offset[band] = Math.max(-MAX_VOICE_OFFSET_DB, Math.min(MAX_VOICE_OFFSET_DB, this.offset[band]));
+  }
+
+  private learn(shape: VowelShape): void {
     const average = this.voice.get(shape);
     if (!average) {
-      this.voice.set(shape, [...measured]);
+      this.voice.set(shape, this.measured.slice());
       return;
     }
-    for (let band = 0; band < BAND_COUNT; band += 1) average[band] += (measured[band] - average[band]) * LEARN_RATE;
+    for (let band = 0; band < BAND_COUNT; band += 1) average[band] += (this.measured[band] - average[band]) * LEARN_RATE;
   }
 }

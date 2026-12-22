@@ -251,6 +251,18 @@ describe("VowelListener", () => {
     expect(heardShares(IH_VOICES, "ih")).toBeGreaterThan(0.85);
   });
 
+  it("makes no new arrays while it listens", () => {
+    const listener = new VowelListener();
+    const sounds = [voiced(SPOKEN_VOWELS.aa, 120), voiced(SPOKEN_VOWELS.ee, 120)];
+    for (const sound of sounds) listener.hear(sound);
+    const spies = [vi.spyOn(Array, "from"), vi.spyOn(Array.prototype, "map"), vi.spyOn(Array.prototype, "sort"), vi.spyOn(Array.prototype, "slice")];
+    for (const sound of sounds) listener.hear(sound);
+    const [from, map, sort, slice] = spies;
+    const made = [from.mock.calls.length, map.mock.calls.length, sort.mock.calls.length, slice.mock.calls.length];
+    vi.restoreAllMocks();
+    expect(made).toEqual([0, 0, 0, 0]);
+  });
+
   it("tells silence and hiss apart and does not guess at a sound with no formants", () => {
     const listener = new VowelListener();
     expect(listener.hear(flat(-Infinity))).toEqual({ kind: "silent" });
