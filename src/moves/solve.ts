@@ -41,7 +41,7 @@ export interface CrouchedLegs {
   foot: THREE.Quaternion;
 }
 
-interface ArmTurns {
+export interface ArmTurns {
   upper: THREE.Quaternion;
   lower: THREE.Quaternion;
 }
@@ -271,6 +271,27 @@ function postureOf(body: Body, held: Held, armSpread: number): Posture {
   }
   for (const [bone, turn] of bones) bones.set(bone, canonicalTurn(turn, body.mirrored));
   return { bones, knees: held.knees, sway: held.sway };
+}
+
+function elbowBend(shape: ArmShape, turns: ArmTurns, mirrored: boolean) {
+  const upperTurn = turns.upper.clone().multiply(turns.lower);
+  const upper = canonicalVector(shape.upperRest, mirrored).applyQuaternion(turns.upper);
+  const forearm = canonicalVector(shape.lowerRest, mirrored).applyQuaternion(upperTurn);
+  const front = canonicalVector(FORWARD, mirrored).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(DOWN, upper));
+  const aside = new THREE.Vector3().crossVectors(upper, front);
+  return { upper, forearm, front, aside, amounts: new THREE.Vector3(forearm.dot(front), forearm.dot(aside), upper.angleTo(forearm)) };
+}
+
+export function keepElbowAhead(body: Body, side: ArmSide, from: ArmTurns, to: ArmTurns, between: ArmTurns, share: number): THREE.Quaternion {
+  const shape = body.arms[side]!;
+  const bendOf = (turns: ArmTurns) => elbowBend(shape, turns, body.mirrored);
+  const { x: ahead, y: sideways, z: flex } = bendOf(from).amounts.lerp(bendOf(to).amounts, share);
+  const { upper, forearm, front, aside } = bendOf(between);
+  const around = Math.atan2(sideways, ahead);
+  const bend = front.multiplyScalar(Math.cos(around)).addScaledVector(aside, Math.sin(around));
+  const wanted = upper.multiplyScalar(Math.cos(flex)).addScaledVector(bend, Math.sin(flex));
+  const correction = new THREE.Quaternion().setFromUnitVectors(forearm, wanted);
+  return between.upper.clone().invert().multiply(correction).multiply(between.upper).multiply(between.lower);
 }
 
 export function posturesOf(body: Body, move: Move, armSpread: number): Posture[] {
