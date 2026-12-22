@@ -67,7 +67,7 @@ function headAxis(vrm: VRM, axis: THREE.Vector3): THREE.Vector3 {
 }
 
 describe("a move described in very quick steps", () => {
-  it.each([[95, 75], [110, 70], [90, 85]])("turns the hand round at most three times in any second between %i and %i degrees", async (high, low) => {
+  it.each([[95, 75], [110, 70], [90, 85]])("turns the hand round at most twice in any second between %i and %i degrees", async (high, low) => {
     const vrm = await loadPlaceholder(1);
     const player = playerFor(vrm);
     const steps = Array.from({ length: MOVE_LIMITS.maxSteps }, (_, index) => ({ seconds: 0.1, rightArm: { raise: index % 2 === 0 ? high : low, forward: 10, elbow: 80 } }));
@@ -85,7 +85,7 @@ describe("a move described in very quick steps", () => {
       last = height;
     });
     expect(turnedAt.length).toBeGreaterThanOrEqual(MOVE_LIMITS.maxSteps - 1);
-    for (let index = 3; index < turnedAt.length; index += 1) expect(turnedAt[index]! - turnedAt[index - 3]!).toBeGreaterThanOrEqual(1 - 2 * FRAME);
+    for (let index = 2; index < turnedAt.length; index += 1) expect(turnedAt[index]! - turnedAt[index - 2]!).toBeGreaterThanOrEqual(1 - 2 * FRAME);
   });
 });
 

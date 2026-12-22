@@ -49,7 +49,7 @@ A step names a side once: a hand or an arm, not both. An angle left out of `head
 
 - Angles and amounts beyond the ranges in [gestures.json](gestures.json) are moved to the nearest limit. `seconds` below 0.1 becomes 0.1.
 - The whole move is refused, and nothing moves, for any other fault: an unknown field, joint or target, a value that is not a finite number where a number belongs, more than 12 steps, more than 10 seconds in all, more than 4000 characters of JSON, a name outside the rule above, or no part in any step.
-- No joint turns faster than 4 radians a second, about the speed of a quick wave. No step is shorter than a third of a second either, so a hand crosses the same spot at most three times a second. A step that asks for more takes longer. A move that would then run past 10 seconds is not played.
+- No joint turns faster than 4 radians a second, about the speed of a quick wave. No step is shorter than half a second either, so that quick swings do not flash. A step that asks for more takes longer. A move that would then run past 10 seconds is not played.
 - After the last step the character eases back to rest, which takes under a second more.
 
 ## When it plays
