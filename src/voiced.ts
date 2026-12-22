@@ -18,10 +18,12 @@ export interface VoicedSpeechOptions {
   voiceKey: () => string | null;
   onFallback?: (reason: VoiceFallback) => void;
   msPerChar?: number;
+  now?: () => number;
 }
 
 export const FETCHES_AHEAD = 2;
 export const AUDIO_END_GRACE_MS = 750;
+export const ABSENT_RETRY_MS = 60000;
 const MS_PER_SECOND = 1000;
 
 interface Track {
@@ -133,11 +135,14 @@ export class VoicedSpeech implements Speech {
   private stopped = false;
   private generation = 0;
   private absentFor: string | null = null;
+  private absentAt = 0;
+  private readonly now: () => number;
   private reported = new Set<VoiceFallback>();
 
   constructor(private readonly options: VoicedSpeechOptions) {
     this.msPerChar = options.msPerChar ?? MS_PER_CHAR;
     this.stream = new TextTimedSpeech(this.msPerChar);
+    this.now = options.now ?? (() => Date.now());
   }
 
   isVoiced(): boolean {
@@ -162,7 +167,8 @@ export class VoicedSpeech implements Speech {
 
   private voiceReady(): boolean {
     const key = this.options.voiceKey();
-    return key !== null && key !== this.absentFor && this.options.player.canPlay();
+    const stillAbsent = key === this.absentFor && this.now() - this.absentAt < ABSENT_RETRY_MS;
+    return key !== null && !stillAbsent && this.options.player.canPlay();
   }
 
   append(piece: string): void {
@@ -210,7 +216,10 @@ export class VoicedSpeech implements Speech {
 
   private audioFrom(answer: VoiceAnswer): ArrayBuffer | null {
     if (answer.kind === "audio") return answer.audio;
-    if (answer.kind === "absent") this.absentFor = this.options.voiceKey();
+    if (answer.kind === "absent") {
+      this.absentFor = this.options.voiceKey();
+      this.absentAt = this.now();
+    }
     this.report(answer.kind);
     return null;
   }

@@ -17,13 +17,14 @@ Remaining:
 
 Done: `interruptReply` stops audio, mouth and the reply stream together and records spoken text and character counts. Wired to Stop, Escape, Exit, page hide, push-to-talk press (barge-in) and sending while busy.
 
+Done: hands-free voice with talk-over (speech found from loudness, echo cancellation and a higher bar while a reply is spoken), and the heard text sent to the brain with a server-side stop on talk-over.
+
 Remaining:
-- Send the spoken-so-far record back to the brain so the next turn knows what was heard (the history already holds only the spoken part).
-- Server-side stop for the running turn, if the brain offers one.
-- Voice barge-in detection (reuse the voice branch's barge-in logic), echo handling and a nearby second speaker.
+- Report what was heard for Stop and hold-to-talk too, not only for a hands-free talk-over.
+- A nearby second speaker, and checking talk-over with real speakers and microphones.
 - Mid-sentence correction and thoughtful-pause handling.
 - Measure end-of-speech to first audible word, and interruption to silence.
-- Continuous or wake mode alongside hold-to-talk; captions are already shown.
+- A wake word for hands-free.
 
 ## Item 5: expressive face
 

@@ -7,6 +7,7 @@
   --edge: rgba(160, 175, 255, 0.28);
   --accent: #8fa8ff;
   --danger: #ff8f9d;
+  --good: #7ae0a0;
 }
 
 * { box-sizing: border-box; }
@@ -221,9 +222,51 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
   background: #05060f;
 }
 
+.health {
+  display: inline-grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  padding: 0;
+}
+
+.health::before {
+  content: "";
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  background: var(--dim);
+}
+
+.health[data-status="ok"]::before { background: var(--good); }
+.health[data-status="trouble"]::before { content: "!"; width: 1rem; height: 1rem; font: bold 0.75rem/1rem sans-serif; color: #05060f; background: var(--danger); }
+
+.health-panel {
+  position: fixed;
+  top: 4.5rem;
+  left: 1rem;
+  width: min(92vw, 24rem);
+  padding: 0.6rem 1rem;
+  background: var(--panel-solid);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  font-size: 0.9rem;
+  z-index: 6;
+}
+
+.health-panel p { margin: 0.3rem 0; }
+
+.handsfree-note { margin: 0; font-size: 0.75rem; text-align: center; color: var(--dim); text-shadow: 0 1px 3px #000; }
+
+.handsfree[data-state="listening"], .handsfree[data-state="hearing"] { border-color: var(--good); }
+.handsfree[data-state="listening"]::before, .handsfree[data-state="hearing"]::before { content: "\25CF  "; color: var(--good); }
+.handsfree[data-state="hearing"] { background: rgba(122, 224, 160, 0.3); }
+
 [hidden] { display: none !important; }
 
 @media (max-width: 600px) {
+  .health { width: 40px; height: 40px; }
+  .health-panel { top: 15.5rem; }
   .addons { top: 15.5rem; max-height: calc(100vh - 17rem); max-height: calc(100dvh - 17rem); }
   .badge { font-size: 0.72rem; }
   .bar { padding: 0.5rem 0.6rem; gap: 0.3rem; }

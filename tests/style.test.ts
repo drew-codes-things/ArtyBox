@@ -107,3 +107,11 @@ describe("camera buttons", () => {
     expect(mobileBlock()).toMatch(/\.camera-controls\s*\{[^}]*flex-direction:\s*row/);
   });
 });
+
+describe("status light and its explanation", () => {
+  it("stays round on a small screen and opens below the top bar, so Exit stays reachable", () => {
+    const block = mobileBlock();
+    expect(block).toMatch(/\.health\s*\{\s*width:\s*40px;\s*height:\s*40px/);
+    expect(block).toMatch(/\.health-panel\s*\{\s*top:\s*15\.5rem/);
+  });
+});
