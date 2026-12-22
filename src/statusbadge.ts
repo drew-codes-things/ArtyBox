@@ -59,7 +59,11 @@ export class StatusBadge {
   }
 
   hide(): void {
-    this.node.hidden = true;
+    this.setHidden(true);
+  }
+
+  private setHidden(hidden: boolean): void {
+    if (this.node.hidden !== hidden) this.node.hidden = hidden;
   }
 
   frame(now: number, avatar: Avatar, camera: THREE.Camera, canvas: HTMLCanvasElement): void {
@@ -79,7 +83,7 @@ export class StatusBadge {
       this.node.dataset.activity = activity;
       this.path.setAttribute("d", BADGE_ICONS[activity]);
     }
-    this.node.hidden = false;
+    this.setHidden(false);
     const size = this.node.offsetWidth;
     const bounds = { width: box.width, height: box.bottom, topAt: (left: number) => headerClearance(this.header, left, left + size) };
     const spot = placeBadge(head, size, bounds);
