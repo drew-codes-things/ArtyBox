@@ -22,9 +22,11 @@ export class ActivityTracker {
   private shown: Activity | null = null;
   private wanted: Activity | null = null;
   private shownAt = 0;
+  private muted = false;
 
   begin(now: number): number {
     this.turn += 1;
+    this.muted = false;
     this.request("thinking", now);
     return this.turn;
   }
@@ -50,13 +52,17 @@ export class ActivityTracker {
     this.wanted = null;
   }
 
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+  }
+
   current(now: number): Activity | null {
     const held = this.shown !== null && now - this.shownAt < MIN_SHOW_MS;
     if (this.wanted !== this.shown && !held) {
       this.shown = this.wanted;
       this.shownAt = now;
     }
-    return this.shown;
+    return this.muted ? null : this.shown;
   }
 
   private request(next: Activity | null, now: number): void {
@@ -67,7 +73,7 @@ export class ActivityTracker {
 }
 
 const HOSTS_REACHED_WITHOUT_INTERNET =
-  /^(localhost|.+\.localhost|.+\.local|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|169\.254(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|\[::1\]|\[f[cd][0-9a-f]{2}:.*\]|\[fe80:.*\])$/;
+  /^(localhost|.+\.localhost|.+\.local|.+\.lan|[^.:]+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])(\.\d+){2}|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|169\.254(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|\[::1\]|\[f[cd][0-9a-f]{2}:.*\]|\[fe80:.*\])$/;
 
 function mayAnswerOffline(address: string | undefined): boolean {
   if (!address || !URL.canParse(address)) return false;
@@ -76,8 +82,9 @@ function mayAnswerOffline(address: string | undefined): boolean {
 
 export function watchOffline(target: EventTarget, tracker: ActivityTracker, serverAddress: () => string | undefined): void {
   target.addEventListener("offline", () => {
-    if (!mayAnswerOffline(serverAddress())) tracker.clear();
+    if (!mayAnswerOffline(serverAddress())) tracker.setMuted(true);
   });
+  target.addEventListener("online", () => tracker.setMuted(false));
 }
 
 export async function* watchActivity<Event extends StreamEvent>(
