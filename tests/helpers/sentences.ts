@@ -1,0 +1,30 @@
+export const SHORT_ENGLISH_SENTENCES = [
+  "Sam is in bed.", "The dog is wet.", "Ann was at school.", "Dad is in the garden.", "My naan is hot.", "Tom was in a hurry.", "A cup of tea.", "Dinner is in an hour.",
+  "Venice is full of water.", "Ben was at work in York.", "Time is money.", "Lucy is asleep.", "Mum is cooking dinner.", "The shop is shut.", "His bike is red.", "Rain is falling.",
+  "Kate was late again.", "The kettle is boiling.", "Lunch is ready.", "Jack is at the park.", "Snow was on the roof.", "Her eyes are blue.", "The bus is full.", "Max is a good boy.",
+  "Breakfast was lovely.", "The milk is off.", "Emma is reading a book.", "It is raining.", "We are leaving.", "I am tired.", "Open the window.", "Close the door.",
+  "Sit down.", "Come with me.", "Wait a minute.", "Look at that.", "Turn it up.", "Let us go.", "Call me tomorrow.", "I love this song.",
+  "That film was funny.", "The cake is delicious.", "Our train leaves soon.", "Feed the cat.", "My phone is dead.", "My keys are missing.", "My name is Peter.", "My brother is tall.",
+  "My feet hurt.", "My car is old.", "Is dinner ready?", "Was it cold outside?", "Are you busy?", "Do you like cheese?", "Can I help?", "How old is he?",
+  "What time is it?", "Where are my shoes?", "Who ate my sandwich?", "Why is it dark?", "Fine by me.", "Not at all.", "Of course.", "No problem.",
+  "Well done!", "Happy birthday!", "Take care.", "Good luck.", "Have fun.", "Sleep well.", "Best wishes.", "Sorry about that.",
+  "Peter is a teacher.", "This is a nice place.", "Summer is over.", "The river is deep.", "Birds sing early.", "Grandma knits socks.", "Bill owns a boat.", "Nina paints walls.",
+];
+
+export const OTHER_SENTENCES: Record<string, string[]> = {
+  Afrikaans: ["My naam is Piet", "My hond is siek", "Die kat is in die huis", "Ek is moeg", "My ma was daar", "Dit is baie mooi", "Wat is jou naam"],
+  Dutch: ["Waar is mijn fiets", "Het is koud vandaag", "Hij was gisteren ziek", "Jan is in de tuin", "Mijn naam is Sanne", "De hond is nat", "Ik ga naar huis"],
+  German: ["Der Hund ist nass", "Ich bin sehr froh", "Was machst du heute", "Das Essen ist fertig", "Mein Name ist Karl", "Wir sehen uns morgen", "Er war in Bonn"],
+  Polish: ["My lubimy was", "My kochamy was", "My was znamy", "A my idziemy do domu", "Kot jest w domu", "My tu zostaniemy", "Dobranoc wszystkim"],
+  Welsh: ["Mae o yn y ty", "Sut wyt ti heddiw", "Bore da a hwyl", "A my fydd yn mynd", "Diolch yn fawr", "Mae hi yn oer", "Rydw i wedi blino"],
+  Swedish: ["Jag heter Anna", "Hunden sover nu", "Vi ses i morgon", "Det var en fin dag", "Han is inte hemma", "Tack for maten"],
+  Danish: ["Jeg hedder Mads", "Vi ses i morgen", "Hunden sover nu", "Det var en god dag", "Hvor er min cykel"],
+  Norwegian: ["Jeg er veldig glad", "Han er hjemme na", "Takk for maten", "Hva heter du"],
+  French: ["Je suis fatigue", "Il est tard", "Mon chien dort", "Nous allons au parc", "On se voit demain", "Elle a un chat"],
+  Spanish: ["Voy a casa", "Tengo mucho sueno", "Mi casa es tu casa", "El perro duerme", "Nos vemos pronto", "A veces llueve"],
+  Italian: ["Sono in ritardo", "Torno a casa in macchina", "Il cane dorme", "Vado a letto", "Ci vediamo domani"],
+  Portuguese: ["Estou com sono", "Vou para casa", "O meu nome is Rui", "Ate logo amigo"],
+  Indonesian: ["Saya mau pulang", "Anjing itu tidur", "Nama saya Budi", "Sudah makan belum"],
+  Finnish: ["Minun nimeni on Aino", "Koira nukkuu nyt", "Olen kotona"],
+  Czech: ["Jak se mas", "Pes uz spi"],
+};

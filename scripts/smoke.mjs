@@ -92,6 +92,10 @@ const WIDER_SIDEWAYS_PHONE = { width: 667, height: 375, mobile: true };
 const MIN_LIST_PX = 40;
 const LISTED_JOBS = 4;
 const SAY_NOW_UNCOVERED = `(() => { const b = document.querySelector('[data-part="now"]'); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit === b || b.contains(hit); })()`;
+const WIDE_FONT = "Verdana, 'DejaVu Sans', sans-serif";
+const LARGE_TEXT = "17px";
+const WIDE_FONT_WIDTHS = [601, 613, 640, 760, 766, 778];
+const TURNED_PHONE = { sideways: { width: 667, height: 375, mobile: true }, upright: { width: 375, height: 667, mobile: true } };
 const NARROW_PHONES = [320, 360].map((width) => ({ width, height: 640, mobile: true }));
 const GL_COUNTER_SOURCE = `(() => { const counts = { created: 0, deleted: 0, programs: 0 }; window.__gl = counts; for (const name of ["WebGLRenderingContext", "WebGL2RenderingContext"]) { const proto = window[name] && window[name].prototype; if (!proto) continue; const makeProgram = proto.createProgram; proto.createProgram = function () { counts.programs += 1; return makeProgram.apply(this, arguments); }; const create = proto.createBuffer; const remove = proto.deleteBuffer; proto.createBuffer = function () { counts.created += 1; return create.apply(this, arguments); }; proto.deleteBuffer = function (buffer) { if (buffer) counts.deleted += 1; return remove.apply(this, arguments); }; } })()`;
 const ROW_GAP_PX = 10;
@@ -243,6 +247,21 @@ async function sidewaysPhoneWithStream(cdp) {
   }
 }
 
+async function sidewaysPhoneWithWideFont(cdp) {
+  await openPage(cdp, SIDEWAYS_PHONE, false);
+  await sleep(800);
+  await cdp.evaluate(`document.getElementById('stream-pause').hidden = false; document.body.style.fontFamily = ${JSON.stringify(WIDE_FONT)}; document.documentElement.style.fontSize = ${JSON.stringify(LARGE_TEXT)}`);
+  for (const width of WIDE_FONT_WIDTHS) {
+    await cdp.send("Emulation.setDeviceMetricsOverride", { ...SIDEWAYS_PHONE, width, deviceScaleFactor: 1 });
+    await sleep(200);
+    const header = await cdp.evaluate("document.querySelector('header').getBoundingClientRect().bottom");
+    check(`sideways phone ${width} in a wide font: the header is one slim row`, header <= SLIM_HEADER_PX, `header bottom ${header}`);
+    for (const id of ["ai-badge", "stream-pause", "exit"]) {
+      check(`sideways phone ${width} in a wide font: ${id} is on screen and uncovered`, insideViewport(await cdp.evaluate(rectOf(id)), { ...SIDEWAYS_PHONE, width }) && (await cdp.evaluate(topmostIs(id))), JSON.stringify(await cdp.evaluate(rectOf(id))));
+    }
+  }
+}
+
 async function jobListBesideFilm(cdp) {
   for (const viewport of NARROW_PHONES) {
     const name = `job list ${viewport.width}`;
@@ -262,6 +281,26 @@ async function jobListBesideFilm(cdp) {
     await cdp.screenshot(`job-list-${viewport.width}.png`);
     await cdp.evaluate("document.getElementById('stop').click()");
   }
+}
+
+async function jobListAfterTurningUpright(cdp) {
+  await openPage(cdp, TURNED_PHONE.sideways, false);
+  await cdp.evaluate("document.getElementById('together-toggle').click()");
+  for (let job = 0; job < LISTED_JOBS; job += 1) {
+    await cdp.evaluate(typeAndSend("background job approve"));
+    await sleep(300);
+  }
+  await cdp.waitFor("!document.getElementById('jobs-waiting').hidden", "jobs waiting", 40000);
+  await cdp.evaluate("document.getElementById('jobs-waiting').click()");
+  await sleep(300);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { ...TURNED_PHONE.upright, deviceScaleFactor: 1 });
+  await cdp.waitFor("document.getElementById('together').getBoundingClientRect().top >= document.querySelector('header').getBoundingClientRect().bottom", "film panel below the upright header");
+  await sleep(700);
+  const list = await cdp.evaluate(rectOf("jobs-panel"));
+  const film = await cdp.evaluate(rectOf("together"));
+  check("turned upright: the job list leaves the film uncovered", list.height >= MIN_LIST_PX && list.top >= film.bottom, JSON.stringify({ list, film }));
+  await cdp.screenshot("job-list-turned-upright.png");
+  await cdp.evaluate("document.getElementById('stop').click()");
 }
 
 async function run(cdp, brain, mode) {
@@ -611,7 +650,9 @@ async function main() {
     await phoneNarrow(session.cdp);
     await sidewaysPhone(session.cdp);
     await sidewaysPhoneWithStream(session.cdp);
+    await sidewaysPhoneWithWideFont(session.cdp);
     await jobListBesideFilm(session.cdp);
+    await jobListAfterTurningUpright(session.cdp);
     await handsFreePhase(session.cdp, brain);
     await openPage(session.cdp, DESKTOP, false);
     await checkBadgeTouchAndPhoto(session.cdp, check);

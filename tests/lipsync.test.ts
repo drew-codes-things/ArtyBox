@@ -5,6 +5,7 @@ import { MouthDriver, type VolumeSource } from "../src/mouth";
 import { CLOSE_MS, OPEN_MS, fitMouth, limitMouth, nearestShapes, smileOpening, soundedMouth } from "../src/mouthshape";
 import { GrowingMouthTrack, SentenceMouth, buildMouthTrack } from "../src/mouthtrack";
 import { englishSounds, looksEnglish } from "../src/phonetics";
+import { OTHER_SENTENCES, SHORT_ENGLISH_SENTENCES } from "./helpers/sentences";
 import { CLOSED_MOUTH, TextTimedSpeech, buildTimeline, timelineDurationMs, type MouthWeights, type TimedViseme } from "../src/visemes";
 import { VoicedSpeech } from "../src/voiced";
 import { VowelListener, type Spectrum, type VowelShape } from "../src/vowels";
@@ -191,8 +192,8 @@ const PLAIN_ENGLISH = [
   "Good morning!", "It's done.", "London is a big place.", "That was a long day.", "My dog is asleep.", "It is a lot of work.", "This is my house.", "He is a kind man.", "It was my fault.", "Bob is my best friend.",
   "Rome was a great empire.", "One of my books.", "My mum is a nurse.", "The box is empty.", "Where is it?", "She was tired.", "What a day!", "Is it open?", "Jane is a doctor in Leeds.", "My train was late.",
   "Most of it is gone.", "It costs a lot of money.", "Cork is a port.", "My sister was born in May.",
+  "Tom was in a hurry.", "A cup of tea.", "Dinner is in an hour.", "Venice is full of water.", "Ben was at work in York.", "Time is money.",
 ];
-const ENGLISH_GIVEN_UP = ["Tom was in a hurry.", "A cup of tea.", "Dinner is in an hour.", "Venice is full of water.", "Ben was at work in York.", "Time is money."];
 
 describe("telling short English from other languages", () => {
   it.each(FOREIGN_WITH_SHARED_WORDS)("does not take %s for English", (sentence) => {
@@ -202,9 +203,24 @@ describe("telling short English from other languages", () => {
   it.each(PLAIN_ENGLISH)("reads %s as English", (sentence) => {
     expect(looksEnglish(sentence)).toBe(true);
   });
+});
 
-  it.each(ENGLISH_GIVEN_UP)("leaves %s to the letter rule, as its words are shared", (sentence) => {
-    expect(looksEnglish(sentence)).toBe(false);
+const ENGLISH_STILL_MISSED = ["Let us go.", "Fine by me.", "Of course.", "No problem."];
+const OTHER_STILL_TAKEN: string[] = [];
+const otherSentences = Object.values(OTHER_SENTENCES).flat();
+
+describe("a table of short sentences", () => {
+  it("holds 80 English and 80 others from at least 12 languages", () => {
+    expect([SHORT_ENGLISH_SENTENCES.length, otherSentences.length]).toEqual([80, 80]);
+    expect(Object.keys(OTHER_SENTENCES).length).toBeGreaterThanOrEqual(12);
+  });
+
+  it("takes all but the listed English sentences as English", () => {
+    expect(SHORT_ENGLISH_SENTENCES.filter((sentence) => !looksEnglish(sentence))).toEqual(ENGLISH_STILL_MISSED);
+  });
+
+  it("takes none of the other sentences as English", () => {
+    expect(otherSentences.filter(looksEnglish)).toEqual(OTHER_STILL_TAKEN);
   });
 });
 
