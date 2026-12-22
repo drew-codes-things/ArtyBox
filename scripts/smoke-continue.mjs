@@ -292,6 +292,13 @@ async function layouts(page) {
     if (name.startsWith("phone")) await pressButton(tab, "Menu");
     await pressButton(tab, "Transcript");
     check(`${name}: the toolbar button opens it again`, (await tab.cdp.evaluate(onTop(".transcript-head button"))) && (await history(tab)).length > 0);
+    await tab.cdp.evaluate("document.querySelector('.transcript-head button').click()");
+    const opened = await tab.cdp.evaluate("(() => { const b = [...document.querySelectorAll('.bar button')].find((x) => x.textContent === 'Transcript'); b.focus(); b.click(); const f = document.activeElement; const r = f.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { open: !document.getElementById('transcript').hidden, onTop: hit === f || f.contains(hit), focused: f.textContent }; })()");
+    check(`${name}: opening it never leaves focus behind it`, opened.open && opened.onTop, JSON.stringify(opened));
+    await tab.cdp.screenshot(`continue/${name}-reopened.png`);
+    const behind = await tab.cdp.evaluate("(() => { const b = document.getElementById('mute'); b.focus(); return { focused: document.activeElement === b, closed: document.getElementById('transcript').hidden }; })()");
+    check(`${name}: focus never sits behind the transcript`, behind.focused && behind.closed === overlays, JSON.stringify(behind));
+    if (behind.closed) await pressButton(tab, "Transcript");
     await tab.cdp.evaluate("document.getElementById('exit').click()");
     check(`${name}: nothing of it shows over the screen after Exit`, await tab.cdp.evaluate("document.getElementById('transcript').getBoundingClientRect().width === 0"));
     await closeTab(tab);

@@ -10,22 +10,32 @@ export interface TranscriptPlace {
   fallbackFocus: HTMLElement;
 }
 
+function isOverlapping(first: Element, second: Element): boolean {
+  const a = first.getBoundingClientRect();
+  const b = second.getBoundingClientRect();
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
 export class Transcript {
   private readonly note = node("p", { className: "transcript-note" });
   private readonly list = node("ol", { className: "transcript-list", tabIndex: 0 });
   private readonly panel = node("section", { id: "transcript", className: "transcript", hidden: true });
+  private readonly closer = button("Close", () => this.setOpen(false));
   private readonly toggle = button("Transcript", () => this.setOpen(this.panel.hidden === true));
 
   constructor(private readonly place: TranscriptPlace) {
     const title = node("h2", { id: "transcript-title", textContent: "Transcript" });
     this.panel.setAttribute("aria-labelledby", title.id);
     this.list.setAttribute("aria-label", "Messages");
-    this.panel.append(node("div", { className: "transcript-head" }, [title, button("Close", () => this.setOpen(false))]), this.note, this.list);
+    this.panel.append(node("div", { className: "transcript-head" }, [title, this.closer]), this.note, this.list);
     this.toggle.setAttribute("aria-controls", this.panel.id);
     this.toggle.setAttribute("aria-expanded", "false");
     this.toggle.hidden = true;
     place.toggleAfter.after(this.toggle);
     place.panelBefore.before(this.panel);
+    document.addEventListener("focusin", ({ target }) => {
+      if (this.isHiding(target as Element)) this.close();
+    });
   }
 
   show(note: string): void {
@@ -51,6 +61,11 @@ export class Transcript {
     this.note.textContent = "";
   }
 
+  private isHiding(element: Element | null): boolean {
+    if (this.panel.hidden || !element || element === document.body) return false;
+    return !this.panel.contains(element) && !element.closest("dialog") && isOverlapping(this.panel, element);
+  }
+
   private setOpen(open: boolean): void {
     const hadFocus = this.panel.contains(document.activeElement);
     this.panel.hidden = !open;
@@ -58,6 +73,7 @@ export class Transcript {
     if (open) {
       document.body.dataset.transcript = "open";
       this.refresh();
+      if (this.isHiding(document.activeElement)) this.closer.focus();
       return;
     }
     delete document.body.dataset.transcript;
