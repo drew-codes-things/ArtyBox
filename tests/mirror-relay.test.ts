@@ -65,7 +65,7 @@ describe("who may use the relay", () => {
   });
 
   it.each([
-    ["another computer", "POST", "192.168.1.20", good],
+    ["another computer", "POST", "10.0.0.20", good],
     ["a missing address", "GET", undefined, good],
     ["a rebound host name", "GET", "127.0.0.1", { host: "evil.example:5173" }],
     ["a host that only starts like loopback", "GET", "127.0.0.1", { host: "127.0.0.1.evil.example" }],
