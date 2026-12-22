@@ -83,3 +83,21 @@ describe("fake brain turn stop", () => {
     expect(running?.stops).toEqual([{ turnId: "turn-7", heard: "Hello" }]);
   });
 });
+
+describe("fake brain job list", () => {
+  const list = async (base: string) => ((await (await fetch(`${base}/v1/artybox/jobs`)).json()) as { jobs: { state: string; title: string }[] }).jobs;
+  const say = (base: string, content: string) => fetch(`${base}/v1/chat/completions`, { method: "POST", body: JSON.stringify({ messages: [{ role: "user", content }] }) }).then((r) => r.text());
+
+  it("is empty until a message starts a job, then lists it in the documented shape", async () => {
+    const base = await start({ jobStepMs: 60000 });
+    await say(base, "hello");
+    expect(await list(base)).toEqual([]);
+    await say(base, "start a background job");
+    expect(await list(base)).toEqual([{ id: "job_1", title: "Example background job", state: "running" }]);
+  });
+
+  it("needs the key like the chat route", async () => {
+    const base = await start({ apiKey: "made-up" });
+    expect((await fetch(`${base}/v1/artybox/jobs`)).status).toBe(401);
+  });
+});
