@@ -96,6 +96,17 @@ describe("fake brain job list", () => {
     expect(await list(base)).toEqual([{ id: "job_1", title: "Example background job", state: "running" }]);
   });
 
+  it("shows both the question and the approval when asked for both", async () => {
+    const base = await start({ jobStepMs: 60 });
+    await say(base, "start a background job with a question and approve it");
+    const seen = new Set<string>();
+    while (!seen.has("done")) {
+      for (const job of await list(base)) seen.add(job.state);
+      await new Promise((wait) => setTimeout(wait, 15));
+    }
+    expect([...seen]).toEqual(["running", "question", "approval", "done"]);
+  });
+
   it("needs the key like the chat route", async () => {
     const base = await start({ apiKey: "made-up" });
     expect((await fetch(`${base}/v1/artybox/jobs`)).status).toBe(401);

@@ -49,8 +49,12 @@ function readBody(request) {
 
 function scriptedJob(id, asked, startedAt) {
   const steps = [{ state: "running", until: 1 }];
-  if (/\bquestion\b/i.test(asked)) steps.push({ state: "question", until: 3 }, { state: "running", until: 4 });
-  if (/\bapprov/i.test(asked)) steps.push({ state: "approval", until: 3 }, { state: "running", until: 4 });
+  const waitThenResume = (state) => {
+    const from = steps.at(-1).until;
+    steps.push({ state, until: from + 2 }, { state: "running", until: from + 3 });
+  };
+  if (/\bquestion\b/i.test(asked)) waitThenResume("question");
+  if (/\bapprov/i.test(asked)) waitThenResume("approval");
   return { id, title: "Example background job", startedAt, steps, end: /\bfail/i.test(asked) ? "failed" : "done" };
 }
 
