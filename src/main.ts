@@ -273,6 +273,7 @@ const conversation = new Conversation({
       dom.status.textContent = `Checking: ${name}`;
       stage?.avatar.triggerGesture("check");
     },
+    onGesture: (name) => stage?.avatar.playCuedGesture(name) ?? false,
     onTurnStart: () => {
       announcer.reset();
       lastSpoken = "";
@@ -297,7 +298,7 @@ function frame(now: number): void {
   showMouthSource();
   if (stage && presence.inRoom && !portraitOnly.value) {
     stage.avatar.setMouth(result.mouth);
-    stage.avatar.setEmotion(result.emotion);
+    stage.avatar.setFeeling(result);
     stage.avatar.setSpeech(result.level, lastSpoken);
     stage.avatar.update(deltaSeconds);
     stage.room.setAmbience(result.level);

@@ -10,8 +10,9 @@ import { ARM_DOWN_ANGLE, T_POSE_REST, armSpreadFor, inFrame, isMirroredFrame, me
 import { CROWN_ABOVE_HEAD_BONE, REFERENCE_BODY_HEIGHT } from "./framing";
 import { halfWidthInBand } from "./bodywidth";
 import { CLOSED_MOUTH, type MouthWeights } from "./visemes";
-import { FACE_EXPRESSIONS, NEUTRAL_FACE, easeFace, faceFor, type FaceWeights } from "./expression";
-import type { Emotion } from "./speech";
+import { ModelFaces, NEUTRAL_FACE, easeFace, type FaceWeights } from "./expression";
+import { NO_FEELING, type CueGesture, type Feeling } from "./cues/protocol";
+import { GestureGate } from "./cues/gesturegate";
 import { SpeechMotion } from "./speechmotion";
 import { SpeechOverlay } from "./speechoverlay";
 
@@ -20,7 +21,7 @@ const HAND_BAND_MARGIN = 0.1;
 const HAND_BAND_TOP_SHARE = 0.6;
 
 export type AvatarState = "listening" | "thinking" | "speaking";
-export type GestureName = "wave" | "tilt" | "bounce" | "check";
+export type GestureName = CueGesture | "check";
 
 const BREATH_HZ = 0.27;
 const BREATH_CHEST = 0.018;
@@ -43,8 +44,10 @@ const SHIFT_SPINE_COUNTER = 0.015;
 const SHIFT_CHEST_COUNTER = 0.01;
 const SHIFT_HEAD_COUNTER = 0.012;
 const MIN_BODY_SCALE = 0.5;
+const NOD_ANGLE = 0.24;
+const SHAKE_ANGLE = 0.32;
 
-const GESTURE_DURATION_S: Record<GestureName, number> = { wave: 2.2, tilt: 1.4, bounce: 0.9, check: 1.6 };
+const GESTURE_DURATION_S: Record<GestureName, number> = { wave: 2.2, tilt: 1.4, bounce: 0.9, check: 1.6, nod: 1.4, shake: 1.4 };
 const BIG_GESTURES: ReadonlySet<GestureName> = new Set(["wave", "bounce"]);
 
 const CONTROLLED_BONES: VRMHumanBoneName[] = [
@@ -102,8 +105,10 @@ export class Avatar {
   private lastBigGestureAt = -Infinity;
   private lastCheckAt = -Infinity;
   private mouth: MouthWeights = { ...CLOSED_MOUTH };
-  private face: FaceWeights = { ...NEUTRAL_FACE };
-  private faceTarget: FaceWeights = { ...NEUTRAL_FACE };
+  private readonly gate = new GestureGate();
+  private faces = new ModelFaces(null);
+  private face: FaceWeights = NEUTRAL_FACE;
+  private feeling: Feeling = NO_FEELING;
   private pose = emptyPose();
   private ownUrls = new Set<string>();
   private loadingManager = new THREE.LoadingManager();
@@ -188,6 +193,8 @@ export class Avatar {
     });
     this.vrm = vrm;
     this.modelGeneration += 1;
+    this.faces = new ModelFaces(vrm.expressionManager);
+    this.face = NEUTRAL_FACE;
     this.mirroredFrame = isMirroredFrame(vrm.humanoid.getNormalizedBoneNode("rightLowerArm")?.position.x ?? 0);
     this.armRests = { left: this.measureArm(vrm, "left"), right: this.measureArm(vrm, "right") };
     this.armSpread = 0;
@@ -238,8 +245,8 @@ export class Avatar {
     this.speechBody.motion.interrupt();
   }
 
-  setEmotion(emotion: Emotion): void {
-    this.faceTarget = faceFor(emotion);
+  setFeeling(feeling: Feeling): void {
+    this.feeling = feeling;
   }
 
   headHeight(): number {
@@ -414,7 +421,19 @@ export class Avatar {
     return true;
   }
 
+  playCuedGesture(name: CueGesture): boolean {
+    if (this.reducedMotion || this.bodyHeld || this.isGesturing() || !this.gate.allows(name, this.clock)) return false;
+    if (!this.triggerGesture(name)) return false;
+    this.gate.noteCued(this.clock);
+    return true;
+  }
+
+  private isGesturing(): boolean {
+    return this.gesture !== null || (this.clipIsDriving() && this.activeAction?.getClip() !== this.clips.get("idle"));
+  }
+
   private markGesture(name: GestureName): void {
+    this.gate.notePlayed(name);
     if (BIG_GESTURES.has(name)) this.lastBigGestureAt = this.clock;
     if (name === "check") this.lastCheckAt = this.clock;
   }
@@ -440,9 +459,8 @@ export class Avatar {
   }
 
   private updateSpeechMotion(deltaSeconds: number): void {
-    const gesturing = this.gesture !== null || (this.clipIsDriving() && this.activeAction?.getClip() !== this.clips.get("idle"));
     if (this.state === "thinking") this.speechBody.motion.interrupt();
-    const strength = gesturing || this.bodyHeld ? 0 : this.speechStrength();
+    const strength = this.isGesturing() || this.bodyHeld ? 0 : this.speechStrength();
     this.speechBody.motion.step(deltaSeconds, this.speechLevel, this.spokenText, this.state === "speaking", strength);
     this.speechBody.apply();
   }
@@ -566,6 +584,12 @@ export class Avatar {
       case "bounce":
         target.hipsLift += 0.025 * Math.abs(Math.sin(progress * Math.PI * 3)) * weight;
         break;
+      case "nod":
+        head.x += NOD_ANGLE * Math.sin(progress * Math.PI * 4) * weight;
+        break;
+      case "shake":
+        head.y += SHAKE_ANGLE * Math.sin(progress * Math.PI * 4) * weight;
+        break;
       case "wave":
         this.setArm(target, "right", waveArm(progress, this.armSpread));
         break;
@@ -605,8 +629,8 @@ export class Avatar {
   private applyFace(deltaSeconds: number): void {
     const expressions = this.vrm?.expressionManager;
     if (!expressions) return;
-    this.face = easeFace(this.face, this.faceTarget, deltaSeconds);
-    for (const name of FACE_EXPRESSIONS) expressions.setValue(name, this.face[name]);
+    this.face = easeFace(this.face, this.faces.faceFor(this.feeling, this.state === "speaking"), deltaSeconds);
+    for (const [name, weight] of Object.entries(this.face)) expressions.setValue(name, weight);
   }
 
   private applyMouth(): void {
