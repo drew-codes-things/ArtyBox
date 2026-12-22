@@ -41,23 +41,91 @@ describe("tags in a reply", () => {
     ["a misspelt keyword", "A [[emotoin:happy]] [[gestur:wave]] [[outfits:red]] b", "A b"],
     ["both misspelt", "A [[emoton:hapy]] b", "A b"],
     ["a missing mark", "A [[emotoin happy 0.5]] b", "A b"],
+    ["a misspelt keyword with a made-up value", "A [[emotoin:joyful]] b", "A b"],
+    ["a tag built around another", "A [[emo[[emotion:sleepy]]tion:sleepy]] b", "A b"],
+    ["a tag with a tag inside its brackets", "A [[[gesture:nob]][emotion:sleepy]] b", "A b"],
+    ["an outfit id with a space", "A [[outfit:bad id]] b", "A b"],
     ["one closing bracket", "A [[emotion:happy] b", "A b"],
-    ["one bracket each side", "A [emotion:happy 0.7] b", "A b"],
-    ["one opening bracket", "A [gesture:wave]] b", "A b"],
     ["an empty value", "A [[emotion:]] b", "A b"],
     ["a nested tag", "A [[emotion:happy [[gesture:wave]]]] b", "A b"],
     ["never closed", "A [[emotion:happy 0.7 4s I am glad.\nNext", "A I am glad.\nNext"],
-    ["never closed and misspelt", "A [[emotion:hapyy I am glad.", "A I am glad."],
-    ["cut off in the keyword", "A [[emo", "A "],
-    ["cut off in the name", "A [[emotion: hap", "A "],
-    ["cut off at the bracket", "A [[emotion:happy]", "A "],
-    ["code", "```\nx = 1 [[emotion:hapy]]\n    [[gesture:wav]]y = 2\n```", "```\nx = 1 \n    y = 2\n```"],
+    ["never closed and misspelt", "A [[emotion:hapyy I am glad.\nNext", "A I am glad.\nNext"],
+    ["over two lines", "A [[emotion:happy\ncalm]] b", "A \ncalm]] b"],
   ])("removes %s without an effect", (_what, reply, text) => {
     expect(strip(reply)).toEqual({ text, cues: [] });
   });
 
-  it("removes a well-formed tag in a code block too", () => {
-    expect(strip("```\n[[emotion:happy]]\ncode\n```").text).toBe("```\ncode\n```");
+  it("reassembles nothing from a tag nested in another, however deep", () => {
+    expect(strip("[[emo[[ges[[gesture:nod]]ture:wave]]tion:sad]] Hi").text).toBe("Hi");
+  });
+
+  it.each(["[[emotion [[gesture:nod]]: sad]]", "[[emotion: [[gesture:nod]] sad]]", "[[emotion =[[gesture:nod]]sad]]"])("leaves nothing of %j", (reply) => {
+    expect(strip(`${reply} Hi`).text).toBe("Hi");
+  });
+
+  it.each([100, 112, 130, 200])("places a cue the same however it is cut, with %i spaces before a nested tag", (spaces) => {
+    const reply = `4s[[emo[[emotion:${" ".repeat(spaces)}[[gesture:wave]]4s`;
+    expect(strip(...reply)).toEqual(strip(reply));
+  });
+
+  it("takes any number of spaces after the opening brackets", () => {
+    expect(strip("[[     emotion:happy]] Hi")).toEqual({ text: "Hi", cues: [{ cue: happy(), at: 0 }] });
+  });
+
+  it("reads tags again after code ends", () => {
+    expect(strip("Type `[[gesture:nod]]` or\n```\n[[outfit:red]]\n```\n[[emotion:happy]] Hi")).toEqual({
+      text: "Type `[[gesture:nod]]` or\n```\n[[outfit:red]]\n```\nHi",
+      cues: [{ cue: happy(), at: 49 }],
+    });
+    expect(strip("Use ```[[x``` then [[emotion:happy]] go").text).toBe("Use ```[[x``` then go");
+    expect(strip("```a``` b\n[[emotion:happy]] go").text).toBe("```a``` b\ngo");
+    expect(strip("A lone ` here\n[[emotion:happy]] go").text).toBe("A lone ` here\ngo");
+  });
+
+  it("keeps the line breaks and indentation that follow a tag", () => {
+    expect(strip("[[emotion:happy]]\n\n    four").text).toBe("\n    four");
+    expect(strip("a\n[[emotion:happy]]\n    b").text).toBe("a\n    b");
+    expect(strip("[[emotion:happy]]   three").text).toBe("  three");
+  });
+
+  it.each([
+    "[[gesture nob]] and [[emotion sda]] stay",
+    "[Emotion: happy](https://x.test)",
+    "I chose [outfit: red] today",
+    "a [emotion:happy 0.7] b [gesture:wave]] c",
+    "```\n[[emotion:happy]]\ncode\n```",
+    "~~~\n[[outfit:red]]\n~~~",
+    "Write `[[gesture:nod]]` to nod.",
+    "if [[",
+    "A [[",
+    "A [[emo",
+    "A [[emotion: hap",
+    "A [[emotion:happy]",
+    "A [[emotion:happy I am glad.",
+    "A [",
+  ])("leaves the ordinary text %j as it was", (text) => {
+    expect(strip(text)).toEqual({ text, cues: [] });
+  });
+
+  it("changes nothing in 5000 ordinary texts cut at random places", () => {
+    const random = seededRandom(1973);
+    const pick = <Value,>(values: readonly Value[]): Value => values[Math.floor(random() * values.length)];
+    const parts = [
+      "if [[ -f x ]]; then ", "[[Home page]] ", "a[[0]] = b[1][2]; ", "[link](https://x.test) ", "[Emotion: happy](https://x.test) ", "[outfit: red] ",
+      "[emotion:sad] ", "[gesture:wave]] ", "`[[emotion:happy]]` ", "\n```\n[[gesture:nod]]\n```\n", "\n~~~\n[[outfit:red]]\n~~~\n", "[x] ", "[ ] ", "[1]",
+      "] ", "]] ", "[[ ", "[[emo ", "[[note:happy]] ", "[[gesture drawing]] ", "words ", "Hello. ", "\n", "\n\n", "  ", "    ", "\t", ":", "😀", "é",
+    ];
+    const endings = ["", "[", "[[", "if [[", "[[emo", "[[emotion:", "[[emotion:hap", "[[emotion:happy]", "[[gesture:nod I see", "`[[emotion:happy"];
+    for (let round = 0; round < 5000; round += 1) {
+      const reply = Array.from({ length: Math.floor(random() * 9) }, () => pick(parts)).join("") + pick(endings);
+      const pieces: string[] = [];
+      for (let from = 0; from < reply.length; ) {
+        const size = random() < 0.4 ? 1 : 1 + Math.floor(random() * LONGEST_CHUNK);
+        pieces.push(reply.slice(from, from + size));
+        from += size;
+      }
+      expect(strip(...pieces), JSON.stringify(pieces)).toEqual({ text: reply, cues: [] });
+    }
   });
 
   it("still uses a good tag that follows an unfinished one", () => {
@@ -92,8 +160,8 @@ describe("tags in a reply", () => {
     const stripper = new TagStripper();
     expect(stripper.push("Hi [[emo").text).toBe("Hi ");
     expect(stripper.push("ji]] ok").text).toBe("[[emoji]] ok");
-    expect(stripper.push(" [b").text).toBe(" ");
-    expect(stripper.push("ig]").text).toBe("[big]");
+    expect(stripper.push(" [b").text).toBe(" [b");
+    expect(stripper.push("ig] [").text).toBe("ig] ");
   });
 
   it("gives the same answer however the reply is cut up", () => {
@@ -114,7 +182,7 @@ describe("tags in a reply", () => {
       }
       const whole = strip(reply);
       expect(strip(...pieces), JSON.stringify(pieces)).toEqual(whole);
-      expect(whole.text, JSON.stringify(reply)).not.toMatch(/\[\[(?:emotion|gesture|outfit):\w/);
+      if (!/[`~]/.test(reply)) expect(strip(`${reply}\n`).text, JSON.stringify(reply)).not.toMatch(/\[\[(?:emotion|gesture|outfit):\w/);
     }
   });
 
