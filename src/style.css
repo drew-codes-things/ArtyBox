@@ -372,6 +372,8 @@ body:has(#exited:not([hidden])) .helper { display: none; }
   .camera-controls button { min-width: 2.4rem; min-height: 2.4rem; padding: 0.2rem 0.5rem; }
   button, label.check, select { padding: 0.3rem 0.7rem; min-height: 40px; }
   label.check:has(select) { padding: 0; min-height: 0; }
+  .composer { flex-wrap: wrap; justify-content: flex-end; }
+  .composer input { flex-basis: 8rem; min-width: 8rem; }
   .helper { left: 0.5rem; width: calc(33vw - 0.5rem); }
   .helper-bubble { padding: 0.3rem 0.4rem; font-size: 0.72rem; }
   .jobs-waiting { padding: 0 0.5rem; }

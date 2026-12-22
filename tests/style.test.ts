@@ -146,6 +146,11 @@ describe("job helper", () => {
     expect(messageRow).toMatch(/<button type="button" id="jobs-waiting"/);
   });
 
+  it("lets the message row break on a phone so Stop and the message box always fit", () => {
+    expect(mobileBlock()).toMatch(/\.composer \{ flex-wrap: wrap;/);
+    expect(mobileBlock()).toMatch(/\.composer input \{ flex-basis: 8rem; min-width: 8rem; \}/);
+  });
+
   it("is told by the page whenever the connection changes", () => {
     const main = readFileSync(join(import.meta.dirname, "..", "src", "main.ts"), "utf8");
     expect(main.match(/jobHelper\?\.connectionChanged\(\);/g)).toHaveLength(4);
