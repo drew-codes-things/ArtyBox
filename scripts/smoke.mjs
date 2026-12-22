@@ -87,6 +87,7 @@ const nextDrawnFrames = `new Promise((resolve) => { let left = ${DRAWN_FRAMES}; 
 const MAX_TOOLBAR_ROWS = 3;
 const SIDEWAYS_PHONE = { width: 640, height: 360, mobile: true };
 const SLIM_HEADER_PX = 64;
+const WIDER_SIDEWAYS_PHONE = { width: 667, height: 375, mobile: true };
 const MIN_LIST_PX = 40;
 const LISTED_JOBS = 4;
 const SAY_NOW_UNCOVERED = `(() => { const b = document.querySelector('[data-part="now"]'); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit === b || b.contains(hit); })()`;
@@ -222,6 +223,23 @@ async function sidewaysPhone(cdp) {
     check(`sideways phone: Menu shows ${id}`, insideViewport(await cdp.evaluate(rectOf(id)), SIDEWAYS_PHONE) && (await cdp.evaluate(topmostIs(id))), JSON.stringify(await cdp.evaluate(rectOf(id))));
   }
   await cdp.screenshot("sideways-phone-menu.png");
+}
+
+async function sidewaysPhoneWithStream(cdp) {
+  for (const viewport of [SIDEWAYS_PHONE, WIDER_SIDEWAYS_PHONE]) {
+    const name = `sideways phone ${viewport.width} with Hide stream`;
+    await openPage(cdp, viewport, false);
+    await sleep(800);
+    await cdp.evaluate("document.getElementById('stream-pause').hidden = false");
+    const header = await cdp.evaluate("document.querySelector('header').getBoundingClientRect().bottom");
+    const rows = await cdp.evaluate(toolbarRows);
+    const rowTops = await cdp.evaluate(`["ai-badge", "stream-pause"].map((id) => document.getElementById(id).getBoundingClientRect()).map((box) => box.top)`);
+    check(`${name}: the header is one row`, rows === 1 && Math.abs(rowTops[0] - rowTops[1]) <= ROW_GAP_PX && header <= SLIM_HEADER_PX + ROW_GAP_PX, `${rows} rows, tops ${rowTops}, header bottom ${header}`);
+    for (const id of ["ai-badge", "stream-pause", "exit"]) {
+      check(`${name}: ${id} is on screen and uncovered`, insideViewport(await cdp.evaluate(rectOf(id)), viewport) && (await cdp.evaluate(topmostIs(id))), JSON.stringify(await cdp.evaluate(rectOf(id))));
+    }
+    await cdp.screenshot(`sideways-phone-stream-${viewport.width}.png`);
+  }
 }
 
 async function jobListBesideFilm(cdp) {
@@ -591,6 +609,7 @@ async function main() {
     await phone(session.cdp);
     await phoneNarrow(session.cdp);
     await sidewaysPhone(session.cdp);
+    await sidewaysPhoneWithStream(session.cdp);
     await jobListBesideFilm(session.cdp);
     await handsFreePhase(session.cdp, brain);
     await checkBackgrounds(session.cdp);

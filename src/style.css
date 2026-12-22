@@ -436,6 +436,11 @@ body[data-room="ar"] :is(#camera-controls, #camera-toggle, #stream-toggle, #room
   .status { order: 1; flex: 0 1 5rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.78rem; }
 }
 
+@media (max-height: 480px) and (min-width: 601px) and (max-width: 760px) {
+  .bar:has(#stream-pause:not([hidden])) .tools:not(.tools-more) button { min-width: 44px; padding-inline: 0.4rem; }
+  .bar:has(#stream-pause:not([hidden])) .status { flex: 1 1 0; }
+}
+
 @media (max-width: 600px), (max-height: 480px) {
   body[data-together="open"] .camera-controls { display: none; }
 }
