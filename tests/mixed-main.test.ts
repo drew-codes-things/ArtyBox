@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installFakeDom } from "./helpers/fake-dom";
+import { FakeElement, installFakeDom } from "./helpers/fake-dom";
 import { FakeFrame, FakeManager, FakeSession } from "./helpers/fake-xr";
 
 const seen = vi.hoisted(() => ({
@@ -11,6 +11,9 @@ const seen = vi.hoisted(() => ({
   lights: null as null | (() => unknown),
   hidesFacing: null as null | (() => boolean),
   focused: [] as string[],
+  holds: 0,
+  releases: 0,
+  touches: 0,
 }));
 
 vi.mock("../src/mirror/controls", () => ({
@@ -44,7 +47,7 @@ vi.mock("three", async (original) => ({
 }));
 
 vi.mock("../src/avatar", async () => {
-  const { Group } = await vi.importActual<typeof import("three")>("three");
+  const { Group, Vector3 } = await vi.importActual<typeof import("three")>("three");
   return {
     Avatar: class {
       root = new Group();
@@ -84,6 +87,11 @@ vi.mock("../src/avatar", async () => {
       setSpeech = () => undefined;
       stopSpeechMotion = () => undefined;
       update = () => undefined;
+      holdForPhoto = () => void (seen.holds += 1);
+      releasePhoto = () => void (seen.releases += 1);
+      react = () => ((seen.touches += 1), "all");
+      bonePoint = () => new Vector3(0, 1.5, 0);
+      bodyScale = () => 1;
     },
   };
 });
@@ -124,6 +132,10 @@ beforeEach(() => {
   seen.draws = 0;
   seen.goneHome = 0;
   seen.halted = 0;
+  seen.holds = 0;
+  seen.releases = 0;
+  seen.touches = 0;
+  vi.stubGlobal("HTMLElement", class {});
   seen.focused = [];
   written = [];
   session = new FakeSession({ overlay: true, hitTest: false });
@@ -304,5 +316,59 @@ describe("the room view on the page", () => {
     await vi.advanceTimersByTimeAsync(300);
     manager.loop?.(performance.now(), frame);
     expect(written.join(" ")).toContain("approval.");
+  });
+});
+
+describe("the badge, touch and photo mode around the room view", () => {
+  async function leave() {
+    await session.end();
+    await expectPageBack();
+  }
+
+  it("closes photo mode on the way in, keeps it shut inside and offers it again outside", async () => {
+    await boot();
+    dom.element("photo-open").click();
+    expect(dom.document.body.dataset.photo).toBe("on");
+    await enter();
+    expect(dom.document.body.dataset.photo).toBeUndefined();
+    expect(dom.element("photo-panel").hidden).toBe(true);
+    expect(seen.releases).toBe(1);
+    const held = seen.holds;
+    dom.element("photo-open").click();
+    expect(dom.document.body.dataset.photo).toBeUndefined();
+    expect(seen.holds).toBe(held);
+    await leave();
+    dom.element("photo-open").click();
+    expect(dom.document.body.dataset.photo).toBe("on");
+  });
+
+  it("takes no touch inside and takes them again outside", async () => {
+    const button = new FakeElement("button");
+    button.dataset.touch = "head";
+    dom.element("touch-keys").querySelectorAll = () => [button];
+    await boot();
+    await enter();
+    button.click();
+    expect(seen.touches).toBe(0);
+    await leave();
+    button.click();
+    expect(seen.touches).toBe(1);
+  });
+
+  it("puts the badge away inside and brings it back for a reply still running", async () => {
+    Object.assign(dom.element("stage"), { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600, bottom: 600 }) });
+    Object.assign(dom.element("status-badge"), { offsetWidth: 36 });
+    vi.stubGlobal("fetch", async (url: string) => (url.endsWith("/v1/chat/completions") ? new Promise<Response>(() => undefined) : new Response("{}", { status: 404 })));
+    await boot();
+    dom.element("message").value = "hi";
+    dom.element("composer").dispatch("submit");
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(dom.element("status-badge").hidden).toBe(false);
+    await enter();
+    manager.loop?.(performance.now(), frame);
+    expect(dom.element("status-badge").hidden).toBe(true);
+    await leave();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(dom.element("status-badge").hidden).toBe(false);
   });
 });

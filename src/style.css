@@ -449,7 +449,7 @@ body:has(#exited:not([hidden])) .helper { display: none; }
 html:has(body[data-room="ar"]), body[data-room="ar"] { background: transparent; }
 body[data-room="ar"] { touch-action: none; }
 body[data-room="ar"] #stage, body[data-room="ar"] #portrait { visibility: hidden; }
-body[data-room="ar"] :is(#camera-controls, #camera-toggle, #stream-toggle, #room-view) { display: none; }
+body[data-room="ar"] :is(#camera-controls, #camera-toggle, #stream-toggle, #room-view, #photo-open, #touch-keys, .status-badge) { display: none; }
 
 [hidden] { display: none !important; }
 

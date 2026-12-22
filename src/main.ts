@@ -251,7 +251,7 @@ const photo = new PhotoMode(
     status: element("photo-status"),
   },
   {
-    stage: () => photoStageFor(portraitOnly.value, stage),
+    stage: () => photoStageFor(portraitOnly.value || mixed.active, stage),
     restoreOrbit: (orbit) => stage?.room.setOrbit(orbit),
     notice: showNotice,
   },
@@ -415,6 +415,7 @@ const mixed = new MixedReality({
   stop: () => stopReply("stop"),
   createCanvas: () => document.createElement("canvas"),
   entering: () => {
+    photo.leave();
     stopLoops();
     lastFrame = performance.now();
     direction.halt();
@@ -473,7 +474,7 @@ function advance(now: number, draw: boolean): void {
     stage.room.setWaving(stage.avatar.isWaving());
     stage.room.render(deltaSeconds, draw);
     showCameraMode(stage.room);
-    if (draw) badge.frame(now, stage.avatar, stage.room.camera, dom.canvas);
+    if (draw && !mixed.active) badge.frame(now, stage.avatar, stage.room.camera, dom.canvas);
   }
   streamOutput.tick();
 }
@@ -1124,7 +1125,7 @@ function wireControls(): void {
     keys: element("touch-keys"),
     announcer: element("touch-announcer"),
     stage: () => stage,
-    allowed: () => mayTouch({ inRoom: presence.inRoom, photoActive: photo.active, portraitOnly: portraitOnly.value }),
+    allowed: () => mayTouch({ inRoom: presence.inRoom, photoActive: photo.active, portraitOnly: portraitOnly.value, mixedReality: mixed.active }),
   });
   watchOffline(window, activity, () => config?.baseUrl);
   bindScenery(element<HTMLSelectElement>("scenery"), localStorage, (choice) => stage?.room.setScenery(choice));

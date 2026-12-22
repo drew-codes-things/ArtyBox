@@ -130,6 +130,13 @@ describe("status badge, touch buttons and photo mode", () => {
   });
 });
 
+describe("the room view", () => {
+  it("leaves out the photo button, the touch buttons and the badge", () => {
+    const hidden = /body\[data-room="ar"\] :is\(([^)]*)\)\s*\{\s*display:\s*none/.exec(CSS)?.[1].split(", ");
+    expect(hidden).toEqual(["#camera-controls", "#camera-toggle", "#stream-toggle", "#room-view", "#photo-open", "#touch-keys", ".status-badge"]);
+  });
+});
+
 describe("status light and its explanation", () => {
   it("stays round on a small screen and opens below the top bar, so Exit stays reachable", () => {
     const block = mobileBlock();
