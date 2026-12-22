@@ -439,15 +439,22 @@ async function handsFreePhase(cdp, brain) {
   await cdp.screenshot("health-trouble.png");
 }
 
+const DIALOG_KINDS = [
+  ["key", /API key/i],
+  ["server", /^Server type/],
+  ["model", /model/i],
+  ["address", /address/i],
+];
+
 async function connectionPhase(cdp, keyed) {
   const url = `http://127.0.0.1:${CONNECTION_SITE_PORT}/`;
   const brainUrl = `http://127.0.0.1:${KEYED_BRAIN_PORT}`;
   const prompts = [];
   const answers = { address: brainUrl, key: BRAIN_KEY };
-  cdp.on("Page.javascriptDialogOpening", ({ message }) => {
+  cdp.on("Page.javascriptDialogOpening", ({ message, defaultPrompt }) => {
     prompts.push(message);
-    const kind = /API key/i.test(message) ? "key" : "address";
-    const answer = answers[kind];
+    const kind = DIALOG_KINDS.find(([, pattern]) => pattern.test(message))?.[0];
+    const answer = kind === "address" || kind === "key" ? answers[kind] : defaultPrompt;
     cdp.send("Page.handleJavaScriptDialog", answer === null ? { accept: false } : { accept: true, promptText: answer });
   });
   await cdp.send("Page.enable");
@@ -498,7 +505,9 @@ async function connectionPhase(cdp, keyed) {
   prompts.length = 0;
   await cdp.evaluate("document.getElementById('connection').click()");
   await cdp.waitFor("document.getElementById('notice').hidden", "notice cleared after fixing the connection", 20000);
-  check("connection: the Connection control fixes the address", prompts.length === 2, JSON.stringify(prompts));
+  await cdp.waitFor("!document.getElementById('ai-model').disabled", "reconnected after fixing the connection", 20000);
+  const asked = prompts.map((message) => DIALOG_KINDS.find(([, pattern]) => pattern.test(message))?.[0]);
+  check("connection: the Connection control fixes the address", asked.join() === "address,key,server,model", JSON.stringify(prompts));
   check("connection: the request is accepted after the fix", (await askAndExpectReply("fifth", "after fix")) === 1);
 
   answers.address = `http://localhost:${KEYED_BRAIN_PORT}`;
