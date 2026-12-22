@@ -10,6 +10,7 @@ export interface Player extends VolumeControl {
   readonly paused: boolean;
   readonly ended: boolean;
   pause(): void;
+  play(): Promise<void>;
   load(): void;
   removeAttribute(name: "src"): void;
 }
@@ -33,6 +34,13 @@ export interface WatchDeps extends CommentaryDeps {
 
 export type MediaKind = "video" | "music";
 
+export interface FilmHold {
+  wasAudible(): boolean;
+  release(): void;
+}
+
+export const FILM_TAIL_MS = 1500;
+
 const VIDEO_NAME = /\.(mp4|m4v|webm|ogv|mov|mkv)$/i;
 const MUSIC_NAME = /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)$/i;
 
@@ -50,6 +58,8 @@ export class Watch {
   private kind: MediaKind | null = null;
   private listener: Listener | null = null;
   private generation = 0;
+  private audibleAt = -Infinity;
+  private starts = 0;
 
   constructor(private readonly deps: WatchDeps) {
     this.commentary = new Commentary(deps);
@@ -62,6 +72,34 @@ export class Watch {
 
   isPlaying(): boolean {
     return this.url !== null && !this.deps.player.paused && !this.deps.player.ended;
+  }
+
+  noteStarted(): void {
+    this.starts += 1;
+    this.noteSound();
+  }
+
+  noteStopped(): void {
+    this.audibleAt = this.deps.now();
+  }
+
+  filmAudible(): boolean {
+    this.noteSound();
+    return this.deps.now() - this.audibleAt <= FILM_TAIL_MS;
+  }
+
+  holdFilm(resumeFailed: (error: Error) => void): FilmHold {
+    const heard = this.filmAudible();
+    const paused = this.isPlaying();
+    if (paused) this.deps.player.pause();
+    const { generation, starts } = this;
+    const untouched = (): boolean => generation === this.generation && starts === this.starts;
+    return {
+      wasAudible: () => heard || starts !== this.starts || this.isPlaying(),
+      release: () => {
+        if (paused && untouched() && this.deps.player.paused) void this.deps.player.play().catch(resumeFailed);
+      },
+    };
   }
 
   load(file: File): boolean {
@@ -110,6 +148,7 @@ export class Watch {
 
   tick(): void {
     if (!this.url) return;
+    this.noteSound();
     this.commentary.tick(this.moment());
     this.followSpeech();
   }
@@ -125,6 +164,7 @@ export class Watch {
   }
 
   close(): void {
+    this.noteSound();
     this.generation += 1;
     this.commentary.cancel();
     this.listener?.close();
@@ -138,6 +178,10 @@ export class Watch {
     this.deps.links.revokeObjectURL(this.url);
     this.url = null;
     this.kind = null;
+  }
+
+  private noteSound(): void {
+    if (this.isPlaying()) this.audibleAt = this.deps.now();
   }
 
   private moment(): { position: number; playing: boolean } {

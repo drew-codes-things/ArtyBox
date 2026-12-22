@@ -58,6 +58,7 @@ import { GestureTracker } from "./gestures";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
 import { setupTogether, type Together } from "./together/panel";
+import type { FilmHold } from "./together/watch";
 import type { VisibilityRules } from "./addons/outfit";
 
 const REDUCED_MOTION_KEY = "artybox.reduced-motion";
@@ -87,7 +88,7 @@ const MODEL_PROMPT_ASK = "This server did not list its models. Type the model na
 const PLAIN_NOTICE = "Plain chat server mode: the Arty-only extras are off.";
 const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type one if the server needs it.";
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
-const HELD_FILM_NOTICE = "Not sent while the file plays, as that may be its sound. Check the message box, then press Send.";
+const HELD_FILM_NOTICE = "Not sent: the file was audible, so this may be its sound. Check the message box, then press Send or delete it.";
 const HELD_SPEECH_NOTICE = "Not sent yet: that may include the reply's own voice or be cut short. Check the message box, then press Send.";
 const FORGOTTEN_NOTICE = "Connection forgotten. Use the Connection button to set a new one.";
 const VOICE_FALLBACK_NOTICES: Partial<Record<VoiceFallback, string>> = {
@@ -686,8 +687,9 @@ function setupVoiceSwitch(cancelHold: () => void): void {
     isReplying: () => conversation.isBusy() && document.body.dataset.state === "speaking",
     replyText: () => speech.fullText(),
     talkOver,
-    send: (text) => (together?.isPlaying() ? holdSpeech(spoken, text, HELD_FILM_NOTICE) : spoken.send(text, submit)),
-    hold: (text) => holdSpeech(spoken, text, HELD_SPEECH_NOTICE),
+    send: (text) => spoken.send(text, submit),
+    hold: (text, film) => holdSpeech(spoken, text, film ? HELD_FILM_NOTICE : HELD_SPEECH_NOTICE),
+    filmAudible: () => together?.filmAudible() ?? false,
     onTranscript: (text) => spoken.show(text),
     onMuted: (muted) => {
       if (muted) light.health.setMic("muted");
@@ -712,6 +714,15 @@ function setupPushToTalk(): () => void {
   const Recognition = recognitionConstructor();
   if (!Recognition) return () => undefined;
   dom.ptt.hidden = false;
+  let filmHold: FilmHold | null = null;
+  const releaseFilm = (): boolean => {
+    const held = filmHold;
+    filmHold = null;
+    if (!held) return false;
+    const audible = held.wasAudible();
+    held.release();
+    return audible;
+  };
   const talk = new PushToTalk(Recognition, {
     onTranscript: (text) => {
       light.health.setMic(null);
@@ -719,7 +730,10 @@ function setupPushToTalk(): () => void {
     },
     onEnd: (finalText) => {
       dom.ptt.dataset.active = "false";
-      if (finalText) submit(finalText);
+      const filmAudible = releaseFilm();
+      if (!finalText) return;
+      if (filmAudible) showNotice(HELD_FILM_NOTICE);
+      else submit(finalText);
     },
     onError: (message, code) => {
       showNotice(message);
@@ -732,6 +746,7 @@ function setupPushToTalk(): () => void {
     if (hold.press(source) !== "start") return;
     audio.unlock();
     stopReply("barge-in");
+    filmHold ??= together?.holdFilm() ?? null;
     dom.ptt.dataset.active = "true";
     talk.start();
   });
@@ -739,7 +754,9 @@ function setupPushToTalk(): () => void {
     if (hold.release(source) === "end") talk.stop();
   };
   const abandon = (): void => {
-    if (abandonHold(hold, talk)) dom.ptt.dataset.active = "false";
+    if (!abandonHold(hold, talk)) return;
+    dom.ptt.dataset.active = "false";
+    releaseFilm();
   };
   dom.ptt.addEventListener("pointerdown", (event) => {
     event.preventDefault();
@@ -759,6 +776,7 @@ function setupPushToTalk(): () => void {
   const cancelAll = (): void => {
     hold.cancel();
     talk.cancel();
+    releaseFilm();
   };
   window.addEventListener("pagehide", cancelAll);
   dom.exit.addEventListener("click", cancelAll);

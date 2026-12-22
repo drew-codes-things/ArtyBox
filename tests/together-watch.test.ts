@@ -68,7 +68,7 @@ describe("sway", () => {
 });
 
 function watchRig() {
-  const player = { src: "", volume: 0.8, currentTime: 0, paused: false, ended: false, pause: vi.fn(), load: vi.fn(), removeAttribute: vi.fn() };
+  const player = { src: "", volume: 0.8, currentTime: 0, paused: false, ended: false, pause: vi.fn(), play: vi.fn(async () => undefined), load: vi.fn(), removeAttribute: vi.fn() };
   const links = { createObjectURL: vi.fn(() => "blob:film"), revokeObjectURL: vi.fn() };
   const listener = { energy: vi.fn(() => 0.1), close: vi.fn() };
   const state = { speaking: false, signal: null as AbortSignal | null };

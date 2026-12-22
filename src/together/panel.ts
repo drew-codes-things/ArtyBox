@@ -3,7 +3,7 @@ import type { Room } from "../room";
 import { parseFrequency, type CommentaryDeps } from "./commentary";
 import { listenToPlayer } from "./listen";
 import { FACE_PLAYER_BELOW, FACE_PLAYER_BESIDE, PersonGlance } from "./motion";
-import { Watch } from "./watch";
+import { Watch, type FilmHold } from "./watch";
 
 export const FREQUENCY_KEY = "artybox.together-comments";
 const TICK_MS = 250;
@@ -51,7 +51,8 @@ export interface TogetherOptions extends Omit<CommentaryDeps, "onDropped" | "onF
 }
 
 export interface Together {
-  isPlaying(): boolean;
+  filmAudible(): boolean;
+  holdFilm(): FilmHold;
   personSaid(text: string): void;
   interrupt(): void;
   followSpeech(): void;
@@ -173,10 +174,12 @@ export function setupTogether(options: TogetherOptions): Together {
     else status.textContent = outcome === "busy" ? BUSY_NOTICE : UNREADY_NOTICE;
   });
   player.addEventListener("pause", () => {
+    watch.noteStopped();
     if (watch.isWaitingToSpeak()) status.textContent = "";
     watch.interrupt();
   });
   player.addEventListener("seeking", () => watch.interrupt());
+  player.addEventListener("play", () => watch.noteStarted());
   player.addEventListener("playing", () => watch.startListening());
   player.addEventListener("error", () => {
     if (watch.isOpen()) status.textContent = CANNOT_PLAY_NOTICE;
@@ -197,7 +200,8 @@ export function setupTogether(options: TogetherOptions): Together {
   }
 
   return {
-    isPlaying: () => watch.isPlaying(),
+    filmAudible: () => watch.filmAudible(),
+    holdFilm: () => watch.holdFilm((error) => options.showNotice(`Could not resume the file: ${error.message}`)),
     personSaid: (text) => watch.personSaid(text),
     interrupt: () => watch.interrupt(),
     followSpeech: () => watch.followSpeech(),

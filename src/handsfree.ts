@@ -25,7 +25,8 @@ export interface HandsFreeDeps {
   replyText(): string;
   talkOver(): void;
   send(text: string): void;
-  hold(text: string): void;
+  hold(text: string, film: boolean): void;
+  filmAudible(): boolean;
   onMuted(muted: boolean): void;
   onTranscript(text: string): void;
   onState(state: HandsFreeState): void;
@@ -42,6 +43,7 @@ interface Session {
   carried: string;
   echo: string;
   onset: SpeechOnset;
+  film: boolean;
   latest: string;
   waitedMs: number;
 }
@@ -73,6 +75,7 @@ export class HandsFree {
   private muted = false;
   private sinceReplyMs = Infinity;
   private onset: SpeechOnset = "clear";
+  private onsetInFilm = false;
   private readonly now: () => number;
 
   constructor(private readonly deps: HandsFreeDeps) {
@@ -94,6 +97,7 @@ export class HandsFree {
     this.muted = false;
     this.sinceReplyMs = Infinity;
     this.onset = "clear";
+    this.onsetInFilm = false;
     this.show("opening");
     try {
       await mic.open({
@@ -147,13 +151,18 @@ export class HandsFree {
     this.sinceReplyMs = replying ? 0 : this.sinceReplyMs + frameMs;
     this.tailMs = replying ? ECHO_TAIL_MS : Math.max(0, this.tailMs - frameMs);
     if (replying && this.session) this.session.echo = this.deps.replyText();
+    const filmAudible = this.deps.filmAudible();
+    if (filmAudible && this.session && !this.session.finishing) this.session.film = true;
     if (replyStarts && this.detector.isHearingClearly()) this.deps.talkOver();
     const wasQuiet = !this.detector.isHearing() && !this.detector.isCandidate();
     const event = this.detector.push(samples, frameMs, this.tailMs > 0, replying);
-    if (wasQuiet && this.detector.isCandidate()) this.onset = this.onsetNow();
+    if (wasQuiet && this.detector.isCandidate()) {
+      this.onset = this.onsetNow();
+      this.onsetInFilm = filmAudible;
+    }
     if (event === "start") this.speechStarted(replying);
     else if (event === "end") this.speechEnded();
-    else if (this.isEchoFilterStale()) this.discardSession();
+    else if (this.isEchoFilterStale() || this.isFilmSoundStale(filmAudible)) this.discardSession();
   }
 
   private onsetNow(): SpeechOnset {
@@ -167,6 +176,12 @@ export class HandsFree {
     return !this.detector.isHearing() && !this.detector.isCandidate();
   }
 
+  private isFilmSoundStale(filmAudible: boolean): boolean {
+    const session = this.session;
+    if (!session?.film || session.spoke || filmAudible) return false;
+    return !this.detector.isHearing() && !this.detector.isCandidate();
+  }
+
   private awaitEnd(frameMs: number): void {
     const session = this.session;
     if (!session?.finishing) return;
@@ -175,7 +190,7 @@ export class HandsFree {
     this.endSession();
     this.stalls += 1;
     const heard = joined(session.carried, session.latest);
-    if (heard) this.deps.hold(heard);
+    if (heard) this.deps.hold(heard, session.film);
     if (this.stalls >= MAX_STALLS) return this.fail("service");
     this.beginSession();
   }
@@ -184,6 +199,7 @@ export class HandsFree {
     if (this.session && !this.session.finishing) {
       this.session.spoke = true;
       this.session.onset = this.onset;
+      this.session.film ||= this.onsetInFilm;
     }
     this.show("hearing");
     if (replying) this.deps.talkOver();
@@ -197,7 +213,7 @@ export class HandsFree {
     session.recognizer.stop();
   }
 
-  private beginSession(carried = "", echo = ""): void {
+  private beginSession(carried = "", echo = "", film = false): void {
     const session: Session = {
       recognizer: this.deps.createRecognizer({
         onTranscript: (text) => this.transcribed(session, text),
@@ -210,6 +226,7 @@ export class HandsFree {
       carried,
       echo,
       onset: this.detector.isHearing() ? this.onset : "clear",
+      film: film || (this.detector.isHearing() && this.onsetInFilm),
       latest: "",
       waitedMs: 0,
     };
@@ -251,12 +268,12 @@ export class HandsFree {
     if (!this.isOn()) return;
     const replyAudible = this.deps.isReplying() || this.tailMs > 0;
     const echo = replyAudible ? this.deps.replyText() : "";
-    if (stillSpeaking) this.beginSession(heard, session.echo || echo);
+    if (stillSpeaking) this.beginSession(heard, session.echo || echo, session.film);
     else this.beginSession("", echo);
   }
 
   private deliver(heard: string, session: Session): void {
-    if (shouldHold(heard, session.echo, session.onset)) this.deps.hold(heard);
+    if (session.film || shouldHold(heard, session.echo, session.onset)) this.deps.hold(heard, session.film);
     else this.deps.send(heard);
   }
 
