@@ -7,6 +7,7 @@ export interface PanelView {
   outfitId: string | null;
   itemIds: ReadonlySet<string>;
   characterLoaded: boolean;
+  loadingAnimationIds: ReadonlySet<string>;
   defaultOutfitId: string | null;
 }
 
@@ -19,6 +20,7 @@ export interface PanelActions {
 }
 
 const NO_OUTFIT_VALUE = "";
+const PLAY_ID_ATTRIBUTE = "data-play";
 
 function make<K extends keyof HTMLElementTagNameMap>(documentRef: Document, tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
   const node = documentRef.createElement(tag);
@@ -70,8 +72,11 @@ function renderAnimations(container: HTMLElement, view: PanelView, actions: Pane
   const list = make(documentRef, "ul");
   for (const animation of view.library.animations) {
     const row = make(documentRef, "li");
-    const play = actionButton(documentRef, `Play ${animation.name}`, () => actions.playAnimation(animation.id));
+    const loading = view.loadingAnimationIds.has(animation.id);
+    const play = actionButton(documentRef, `${loading ? "Loading" : "Play"} ${animation.name}`, () => actions.playAnimation(animation.id));
     play.disabled = !view.characterLoaded;
+    play.setAttribute("aria-busy", String(loading));
+    play.setAttribute(PLAY_ID_ATTRIBUTE, animation.id);
     row.append(play);
     list.append(row);
   }
@@ -138,10 +143,17 @@ function renderSkipped(container: HTMLElement, library: AddonLibrary): void {
   block.append(list);
 }
 
+function refocusPlayButton(container: HTMLElement, id: string): void {
+  const buttons = [...container.querySelectorAll<HTMLButtonElement>(`button[${PLAY_ID_ATTRIBUTE}]`)];
+  buttons.find((button) => button.getAttribute(PLAY_ID_ATTRIBUTE) === id)?.focus();
+}
+
 export function renderLibrary(container: HTMLElement, view: PanelView, actions: PanelActions): void {
+  const focusedPlayId = container.ownerDocument.activeElement?.getAttribute(PLAY_ID_ATTRIBUTE);
   container.replaceChildren();
   renderAvatars(container, view, actions);
   renderAnimations(container, view, actions);
+  if (focusedPlayId) refocusPlayButton(container, focusedPlayId);
   renderOutfits(container, view, actions);
   renderItems(container, view, actions);
   renderSkipped(container, view.library);

@@ -15,6 +15,8 @@ export interface CameraPose {
   y: number;
   z: number;
   lookY: number;
+  lookX?: number;
+  lookZ?: number;
 }
 
 export const CLOSE_ZOOM = 0;

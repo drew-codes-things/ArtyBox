@@ -72,6 +72,8 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
 .tools-toggle { display: none; }
 .tools { order: 3; display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; font-size: 0.85rem; }
 .tools-more { order: 2; }
+.moves { display: flex; flex-wrap: wrap; gap: inherit; }
+#auto-camera { margin-block: 0; }
 
 .status {
   order: 4;
@@ -323,8 +325,6 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
 }
 
 .jobs-waiting {
-  position: relative;
-  z-index: 4;
   min-width: 40px;
   min-height: 40px;
   padding: 0 0.5rem;
@@ -336,7 +336,7 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
 .jobs-panel {
   position: fixed;
   left: 0.5rem;
-  bottom: 0.5rem;
+  bottom: calc(4.5rem + env(safe-area-inset-bottom));
   width: min(92vw, 24rem);
   max-height: 40%;
   overflow-y: auto;

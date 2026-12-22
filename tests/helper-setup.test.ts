@@ -214,6 +214,22 @@ describe("job helper on the page", () => {
     expect([badge.hidden, panel.hidden]).toEqual([true, true]);
   });
 
+  it("never takes the count away while it still counts, so the keyboard stays on it", async () => {
+    const { world, start, byId } = page();
+    const badge = byId["jobs-waiting"];
+    byId.bottom.box.top = 100;
+    world.state = "approval";
+    start();
+    await pass(0);
+    const seen: boolean[] = [];
+    let hidden = badge.hidden;
+    Object.defineProperty(badge, "hidden", { get: () => hidden, set: (value: boolean) => { hidden = value; seen.push(value); } });
+    world.title = "Tidy the attic";
+    await pass(ACTIVE_POLL_MS);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).not.toContain(true);
+  });
+
   it("has no count while the bubble is shown", async () => {
     const { world, start, byId, root } = page();
     world.state = "approval";

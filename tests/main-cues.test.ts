@@ -16,6 +16,7 @@ vi.mock("../src/room", () => ({
     render = vi.fn();
     resize = vi.fn();
     frame = vi.fn();
+    mode = () => "close";
     constructor(_canvas: unknown, _reduced: boolean, background: string) {
       this.appliedBackground = { id: background };
       page.room = this as never;
@@ -86,6 +87,11 @@ vi.mock("../src/audio", () => ({
   },
 }));
 
+vi.mock("../src/directorpanel", () => ({
+  wireDirection: () => ({
+    tick: vi.fn(), halt: vi.fn(), command: () => false, figureLoaded: vi.fn(), viewChanged: vi.fn(), motionChanged: vi.fn(), cameraTouched: vi.fn(),
+  }),
+}));
 vi.mock("../src/visiblearea", () => ({ followViewport: vi.fn() }));
 vi.mock("../src/scenery/control", () => ({ bindScenery: vi.fn(), storedScenery: () => "off" }));
 vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
@@ -108,6 +114,7 @@ function fakeElement() {
     addEventListener: (type: string, handler: Handler) => void handlers.set(type, [...(handlers.get(type) ?? []), handler]),
     dispatch: (type: string) => handlers.get(type)?.forEach((handler) => handler({ preventDefault: () => undefined, key: "", relatedTarget: null })),
     setAttribute: vi.fn(),
+    getAttribute: () => null,
     append: vi.fn(),
     add: vi.fn(),
     replaceChildren: vi.fn(),

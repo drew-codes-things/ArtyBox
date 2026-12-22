@@ -34,6 +34,10 @@ With nothing to list:
 - Give each job its own `id`. When two valid entries share one, the first is used and the rest are ignored.
 - Keep a `done` or `failed` job listed for at least 30 seconds, then drop it. A job that just disappears is not shown as a success.
 - Answer `{ "jobs": [] }` when nothing runs.
+- Put the jobs that wait for the person first, then the newest: only the first 50 are read.
+- Leave out queued jobs, and drop a cancelled job at once: neither has a state of its own.
+- Never give an `id` to a second job, not even after the first one has gone.
+- A browser on another address sends an `OPTIONS` question first, because of the `Authorization` header. Answer it like the one for the chat route, with `GET` allowed.
 - Released Arty apps add the key only on listed paths. The one to add is exactly `GET /v1/artybox/jobs`: that method and that path, with nothing under it, and the key goes nowhere else for this feature. Until an app has it, the helper stays hidden inside it.
 
 ## What the client does with it

@@ -142,7 +142,8 @@ describe("job helper", () => {
   it("has a count and a list the page can open", () => {
     expect(HTML).toMatch(/id="jobs-waiting"[^>]*aria-controls="jobs-panel"[^>]*hidden/);
     expect(HTML).toMatch(/id="jobs-panel"[^>]*hidden/);
-    expect(ruleBody(".jobs-waiting")).toMatch(/z-index/);
+    const messageRow = HTML.slice(HTML.indexOf('id="composer"'), HTML.indexOf("</form>"));
+    expect(messageRow).toMatch(/<button type="button" id="jobs-waiting"/);
   });
 
   it("is told by the page whenever the connection changes", () => {

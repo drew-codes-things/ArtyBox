@@ -15,7 +15,6 @@
         <strong>ArtyBox</strong>
         <span class="badge" id="ai-badge">Arty is an AI assistant, not a person</span>
         <button type="button" id="health" class="health" data-status="checking" aria-expanded="false" aria-controls="health-panel" aria-label="Status: checking"></button>
-        <button type="button" id="jobs-waiting" class="jobs-waiting" aria-expanded="false" aria-controls="jobs-panel" hidden></button>
       </div>
       <div class="tools">
         <button type="button" id="tools-toggle" class="tools-toggle" aria-expanded="false" aria-controls="tools-more">Menu</button>
@@ -36,6 +35,14 @@
         <button type="button" id="addons-toggle" aria-expanded="false" aria-controls="addons">Add-ons</button>
         <button type="button" id="connection">Connection</button>
         <label class="check"><input type="checkbox" id="face-guess" checked /> Guess feelings</label>
+        <label class="check"><input type="checkbox" id="auto-camera" aria-label="Camera director" /> Director</label>
+        <span class="moves" id="moves" role="group" aria-label="Move the character" aria-describedby="moves-note" hidden>
+          <span class="sr-only" id="moves-note"></span>
+          <button type="button" id="move-closer" aria-describedby="moves-note">Step closer</button>
+          <button type="button" id="move-back" aria-describedby="moves-note">Step back</button>
+          <button type="button" id="move-wander" aria-describedby="moves-note">Walk around</button>
+          <button type="button" id="move-return" aria-describedby="moves-note">Come back</button>
+        </span>
         <input type="file" id="vrm-file" accept=".vrm" hidden />
       </div>
       <p id="status" class="status" role="status" aria-live="polite">Listening</p>
@@ -79,12 +86,14 @@
         <button type="button" id="turn-left" aria-label="Turn view left">&#8630;</button>
         <button type="button" id="turn-right" aria-label="Turn view right">&#8631;</button>
         <button type="button" id="view-reset" aria-label="Reset view">Reset</button>
+        <button type="button" id="camera-director" aria-pressed="true" aria-label="Auto camera director" hidden>Auto</button>
       </div>
       <p id="captions" class="captions" aria-hidden="true" data-testid="captions"></p>
       <p id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="false"></p>
       <p id="handsfree-note" class="handsfree-note" hidden>Hands-free keeps the mic open. Your browser or app may send the audio to its speech service.</p>
       <button type="button" id="handsfree" class="handsfree" data-state="off" aria-pressed="false" hidden>Hands-free: off</button>
       <form id="composer" class="composer" autocomplete="off">
+        <button type="button" id="jobs-waiting" class="jobs-waiting" aria-expanded="false" aria-controls="jobs-panel" hidden></button>
         <button type="button" id="ptt" class="ptt" hidden aria-label="Hold to talk">Hold to talk</button>
         <input id="message" type="text" placeholder="Say something to Arty" aria-label="Message to Arty" maxlength="2000" />
         <button type="submit" id="send">Send</button>

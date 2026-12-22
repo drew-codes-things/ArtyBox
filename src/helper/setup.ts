@@ -61,7 +61,6 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
     if (!offered) openList(false);
   };
   const place = (): void => {
-    badge.hidden = true;
     root.style.maxHeight = "";
     const headerBottom = header.getBoundingClientRect().bottom;
     const placement = placeHelper(headerBottom, stack.getBoundingClientRect().top, (size) => {
