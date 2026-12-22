@@ -217,6 +217,16 @@ async function cleanedText(page) {
   await closeTab(tab);
 }
 
+async function leftTheRoom(page) {
+  const tab = await openFromHostile(page);
+  await tab.cdp.evaluate("document.getElementById('exit').click()");
+  await send(page, SHORT);
+  await sleep(QUIET_MS);
+  check("after Exit: nothing is asked or shown", await tab.cdp.evaluate("document.querySelector('dialog') === null && document.getElementById('transcript') === null"));
+  check("after Exit: the sender hears refused", (await received(page)).at(-1) === "artybox.continue.refused");
+  await closeTab(tab);
+}
+
 async function alwaysAndOpen(page) {
   let tab = await openFromHostile(page);
   await send(page, SHORT);
@@ -318,6 +328,7 @@ try {
   await refusals(page);
   await floodAndGetters(page);
   await cleanedText(page);
+  await leftTheRoom(page);
   await alwaysAndOpen(page);
   await layouts(page);
   await alone(page);

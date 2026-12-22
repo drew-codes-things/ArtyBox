@@ -17,6 +17,7 @@ export interface Question {
 
 export interface FlowDeps {
   store: KeyValueStore;
+  isPresent(): boolean;
   isOpen(): boolean;
   ask(question: Question): Promise<Choice>;
   take(messages: ChatMessage[], origin: string, omitted: number): void;
@@ -52,6 +53,10 @@ async function agreed(question: Omit<Question, "replaces">, deps: FlowDeps): Pro
 }
 
 export async function considerOffer({ origin, data, reply }: IncomingOffer, deps: FlowDeps): Promise<void> {
+  if (!deps.isPresent()) {
+    reply("refused");
+    return;
+  }
   const parsed = parseOffer(data);
   if (parsed.kind === "refused") {
     deps.notify(`Conversation from ${origin} not taken. ${parsed.reason}`);

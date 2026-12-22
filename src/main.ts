@@ -204,6 +204,7 @@ const backgroundChoice: { value: BackgroundId } = { value: parseBackground(local
 
 const continuing = setupContinue({
   messages: () => conversation.history,
+  isPresent: () => presence.inRoom,
   isOpen: () => conversation.history.length > 0 || conversation.isBusy(),
   replace: (messages) => {
     resetModelConversation();

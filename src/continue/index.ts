@@ -7,6 +7,7 @@ import { Transcript, type TranscriptPlace } from "./transcript";
 import { forgetOrigin, trustedOrigins } from "./trusted";
 
 export interface ContinueHost extends TranscriptPlace {
+  isPresent(): boolean;
   isOpen(): boolean;
   replace(messages: ChatMessage[]): void;
   notify(message: string): void;
@@ -49,7 +50,7 @@ export function setupContinue(host: ContinueHost): Continuing {
   return {
     announce() {
       handover?.announce((offer) => {
-        void considerOffer(offer, { store: localStorage, isOpen: host.isOpen, ask: askToContinue, take, notify: host.notify }).then(showSitesButton);
+        void considerOffer(offer, { store: localStorage, isPresent: host.isPresent, isOpen: host.isOpen, ask: askToContinue, take, notify: host.notify }).then(showSitesButton);
       });
     },
     changed: () => transcript?.refresh(),

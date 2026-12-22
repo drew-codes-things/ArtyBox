@@ -92,7 +92,7 @@ Each of these is answered with refused, and ArtyBox shows the person the reason:
 - A limit marked "refused" above is passed.
 - Nothing usable is left after cleaning.
 
-The person pressing **Not now** (or Escape) is also answered with refused. These get no answer at all: a message from another window or a `null` origin, a message of another type, a second offer and a late one.
+The person pressing **Not now** (or Escape) is also answered with refused, and so is an offer that arrives after the person pressed Exit, without a question. These get no answer at all: a message from another window or a `null` origin, a message of another type, a second offer and a late one.
 
 ## What the person sees
 

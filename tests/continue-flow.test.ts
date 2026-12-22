@@ -10,7 +10,7 @@ function memory(initial: Record<string, string> = {}) {
   return { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value), removeItem: (key: string) => void items.delete(key) };
 }
 
-function room({ answers = [] as Choice[], open = [false], store = memory(), data = DATA as Record<string, unknown> } = {}) {
+function room({ answers = [] as Choice[], open = [false], store = memory(), data = DATA as Record<string, unknown>, present = true } = {}) {
   const questions: Question[] = [];
   const replies: string[] = [];
   const taken: unknown[] = [];
@@ -21,6 +21,7 @@ function room({ answers = [] as Choice[], open = [false], store = memory(), data
       { origin: ORIGIN, data, reply: (answer) => void replies.push(answer) },
       {
         store,
+        isPresent: () => present,
         isOpen: () => open[Math.min(reads++, open.length - 1)],
         ask: async (question) => {
           questions.push(question);
@@ -73,6 +74,16 @@ describe("accepting a conversation", () => {
     const box = room({ answers: ["once", "no"], open: [false, true] });
     await box.run();
     expect(box.questions.map((question) => question.replaces)).toEqual([false, true]);
+    expect(box.replies).toEqual(["refused"]);
+    expect(box.taken).toEqual([]);
+  });
+
+  it("refuses without asking once the person has left, even from a trusted address", async () => {
+    const store = memory();
+    trustOrigin(store, ORIGIN);
+    const box = room({ present: false, store });
+    await box.run();
+    expect(box.questions).toEqual([]);
     expect(box.replies).toEqual(["refused"]);
     expect(box.taken).toEqual([]);
   });
