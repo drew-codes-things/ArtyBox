@@ -24,7 +24,7 @@ const PANEL_HTML = `
     <span class="together-title">Together</span>
     <button type="button" data-part="close">Close</button>
   </div>
-  <p class="together-note">The file stays on this device. A comment sends its title, the position, nearby subtitle lines and what you said. No picture or sound is sent.</p>
+  <p class="together-note">The file stays on this device. A comment sends only its title (no folders or extension), the position and at most the last two subtitle lines. Your messages, the picture and the sound are never sent with it.</p>
   <video data-part="player" controls playsinline preload="metadata" disableremoteplayback></video>
   <div class="together-actions">
     <button type="button" data-part="choose">Open video or music</button>

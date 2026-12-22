@@ -2,7 +2,6 @@ import type { ChatMessage } from "../brain";
 import { nearbyLines, plainText, type Cue } from "./subtitles";
 
 export const MAX_TITLE_CHARS = 120;
-export const MAX_SAID_CHARS = 300;
 export const MAX_COMMENT_CHARS = 160;
 export const UNTRUSTED_BEGIN = "<<<BEGIN UNTRUSTED FILE DATA>>>";
 export const UNTRUSTED_END = "<<<END UNTRUSTED FILE DATA>>>";
@@ -16,7 +15,6 @@ export interface MomentFacts {
   title: string;
   position: number;
   cues: readonly Cue[];
-  said: string;
 }
 
 export function fileTitle(fileName: string): string {
@@ -32,9 +30,7 @@ export function clockText(seconds: number): string {
 
 export function commentMessages(facts: MomentFacts): ChatMessage[] {
   const data = JSON.stringify({ title: plainText(facts.title, MAX_TITLE_CHARS), position: clockText(facts.position), subtitles: nearbyLines(facts.cues, facts.position) });
-  const said = plainText(facts.said, MAX_SAID_CHARS);
   const lines = [ASK, GUARD, UNTRUSTED_BEGIN, data, UNTRUSTED_END];
-  if (said) lines.push(`What I said lately: ${said}`);
   return [{ role: "user", content: lines.join("\n") }];
 }
 

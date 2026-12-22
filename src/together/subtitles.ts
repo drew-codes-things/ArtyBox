@@ -8,7 +8,7 @@ export const MAX_SUBTITLE_BYTES = 2 * 1024 * 1024;
 export const MAX_CUES = 6000;
 export const MAX_CUE_CHARS = 200;
 export const RECENT_SECONDS = 20;
-export const MAX_NEARBY_LINES = 6;
+export const MAX_NEARBY_LINES = 2;
 export const MAX_NEARBY_CHARS = 600;
 
 const SECONDS_PER_MINUTE = 60;

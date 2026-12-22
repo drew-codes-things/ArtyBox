@@ -10,7 +10,6 @@ export const INTERVAL_SECONDS: Record<Exclude<Frequency, "off">, number> = { rar
 export const INTERVAL_JITTER = 0.25;
 export const LATE_AFTER_MS = 12000;
 export const PERSON_QUIET_MS = 20000;
-export const SAID_FRESH_MS = 120000;
 export const CHOOSE_QUIET_SECONDS = 2;
 export const SPEECH_MARGIN_SECONDS = 1;
 export const CUE_LOOKAHEAD_SECONDS = 0.3;
@@ -61,8 +60,6 @@ export class Commentary {
   private playedMs = 0;
   private dueAfterMs = Infinity;
   private lastTickAt: number | null = null;
-  private said = "";
-  private saidAt = -Infinity;
   private quietUntil = -Infinity;
 
   constructor(private readonly deps: CommentaryDeps) {}
@@ -76,7 +73,6 @@ export class Commentary {
     this.cancel();
     this.title = title;
     this.cues = [];
-    this.said = "";
     this.schedule();
   }
 
@@ -91,9 +87,7 @@ export class Commentary {
   personSaid(text: string): void {
     if (!text.trim()) return;
     this.cancel();
-    this.said = text;
-    this.saidAt = this.deps.now();
-    this.quietUntil = this.saidAt + PERSON_QUIET_MS;
+    this.quietUntil = this.deps.now() + PERSON_QUIET_MS;
   }
 
   cancel(): void {
@@ -147,8 +141,7 @@ export class Commentary {
     const pending: Pending = { controller: new AbortController(), askedAt, askedByPerson, text: null };
     this.pending = pending;
     this.schedule();
-    const said = askedAt - this.saidAt <= SAID_FRESH_MS ? this.said : "";
-    const messages = commentMessages({ title: this.title, position: moment.position, cues: this.cues, said });
+    const messages = commentMessages({ title: this.title, position: moment.position, cues: this.cues });
     void this.collect(pending, messages);
   }
 
