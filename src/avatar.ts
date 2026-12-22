@@ -512,6 +512,8 @@ export class Avatar {
   private withStraightBody<Result>(measure: () => Result): Result {
     const position = this.root.position.clone();
     const rotation = this.root.rotation.clone();
+    const parent = this.root.parent;
+    this.root.removeFromParent();
     this.root.position.set(0, 0, 0);
     this.root.rotation.set(0, 0, 0);
     this.root.updateMatrixWorld(true);
@@ -520,6 +522,7 @@ export class Avatar {
     } finally {
       this.root.position.copy(position);
       this.root.rotation.copy(rotation);
+      parent?.add(this.root);
       this.root.updateMatrixWorld(true);
     }
   }

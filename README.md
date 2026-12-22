@@ -22,6 +22,7 @@
 - [What it does](#what-it-does)
 - [Setup](#setup)
 - [Run](#run)
+- [In your room](#in-your-room)
 - [Stream output for OBS](#stream-output-for-obs)
 - [Use with any chat server](#use-with-any-chat-server)
 - [Fake brain](#fake-brain)
@@ -56,6 +57,7 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
 - One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
 - Together mode: play a video or music file beside the character, with an occasional spoken remark (see [Together](#together)).
+- Mixed reality on a Quest headset or an Android phone: the character stands in your own room (see [In your room](#in-your-room)).
 
 The mouth follows sounds, not only loudness. While a voice plays, the vowel shape (aa, ih, ou, ee, oh) is worked out from the audio's formant bands, adjusted to that voice as it speaks, and blended with the words of the sentence; hiss keeps it narrow, silence shuts it, and when the sound is unclear and the words give no vowel it follows loudness alone. Text without sound uses English spelling rules (digraphs, silent letters, lips shut on m, b and p); text that does not look English keeps the one-letter-per-shape rule. Shapes move at a limited speed, a smile lowers how far the mouth opens, a model that lacks a shape uses the nearest one, and the audio is not analysed while the page is hidden (loudness still moves the mouth).
 
@@ -166,6 +168,23 @@ npm run dev:fake
 starts the fake brain and the Vite dev server together (open http://127.0.0.1:5173 and set the config baseUrl to http://127.0.0.1:8787, or rely on the `VITE_ARTY_BASE_URL` that `dev:fake` sets). Stop it with Ctrl+C.
 
 To point at a real brain instead, set the config and run `npm run dev`.
+
+---
+
+## In your room
+
+**Put me in your room** (in the menu) shows the character in your real room through the camera view. The button is only there where the browser says it supports WebXR `immersive-ar`: the Quest browser and Chrome on an Android phone with AR support. The iPhone browser has no such mode, so no button is shown there and the menu says so. The page must be secure (`https`, or `localhost` on the device itself); on an Android or Quest browser over plain `http` the menu says so instead. `npm run dev` serves plain `http` on this computer only, so a headset or phone needs a built copy behind `https`.
+
+- **Placing.** Where the device can find surfaces, a ring shows on the floor: tap the screen or pull the trigger to place the character. Otherwise it stands 1.5 m in front of you at floor height. To move it, press **Move** (or squeeze the controller), point and tap. In a headset each controller draws a ray with a dot where it lands, and the controller whose trigger you pull is the one that aims.
+- **Turning and size.** Two fingers on a phone, the thumbstick in a headset, or the buttons. It starts at real height and **Real size** returns to it. It turns its head to you within a small range; reduced motion keeps the head still.
+- **The look.** Your camera view replaces the background scene, scenery and ambience. The character has a soft shadow under it, and follows the room's lighting where the device estimates it, within fixed limits and slowly.
+- **Talking.** Replies, the mouth, gestures and animations work as on the page. On a phone the captions, the message box, hold-to-talk, hands-free, Stop and the outfit question stay on screen. A headset shows a small panel with the latest notice or caption, job news and buttons, including hands-free where the browser has speech recognition. A browser without it cannot hear you from inside the room, and the panel says so; there is no typing there.
+- **Questions.** A headset cannot show the page, so an outfit question, a sign-in or a connection question ends the room view and shows it on the page with the reason.
+- **Leaving.** **Leave room**, Exit, the system's own way out, a lost session, a hidden page, portrait mode and a change of character all return to the normal page.
+
+**Camera privacy.** ArtyBox never reads, keeps or sends camera pictures. The browser draws the camera view behind the page's drawing, and ArtyBox does not ask for the `camera-access` feature. It receives only where you are looking, where a controller points, where surfaces are and, if offered, a lighting estimate, and uses them on the device. A stream output to OBS still shows only the character.
+
+This has been tested with a stand-in for WebXR only, not on a real headset or phone.
 
 ---
 
@@ -294,6 +313,7 @@ Hold-to-talk and hands-free need a speech recognition service. Whether they work
 - `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
 - `src/cues/` feelings, gestures and outfits asked for by the reply: `protocol.ts` the names and limits, `tags.ts` removes the tags, `director.ts` times them by the spoken text, `gesturegate.ts` keeps gestures apart, `outfitask.ts` asks before an outfit change. `src/folderwardrobe.ts` the outfits of a character served by Arty.
 - `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.
+- `src/mixed/` the room view: `session.ts` the WebXR session, placing and leaving, `setup.ts` the button, touches and support check, `placement.ts` the floor and turning maths, `panel.ts` the headset panel, `surroundings.ts` the lights, shadow and ring.
 - `src/speechdetect.ts` finds speech in loudness frames. `src/micinput.ts` the open microphone. `src/handsfree.ts` and `src/handsfreeui.ts` hands-free voice. `src/echo.ts` judges whether what was heard is the reply itself. `src/spokenbox.ts` shows speech in the message box without losing a draft. `src/turnreport.ts` tells the brain about a talk-over. `src/health.ts` and `src/healthlight.ts` the status light.
 - `src/helper/` the job helper: `feed.ts` the job list shape, `board.ts` phrases and what is shown, `watcher.ts` polling, `layout.ts` room on screen, `figure.ts` and `setup.ts` the drawing.
 - `src/scenery/mood.ts` scenery choice, mood timing and fading. `src/scenery/particles.ts` particle movement and limits. `src/scenery/layer.ts` draws them and tints the lights. `src/scenery/control.ts` the picker.

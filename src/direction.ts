@@ -102,6 +102,11 @@ export class Direction {
     this.walker.halt();
   }
 
+  goHome(): void {
+    const stage = this.deps.stage();
+    if (stage) this.sendHome(stage);
+  }
+
   viewChanged(): void {
     this.deps.onChange();
   }

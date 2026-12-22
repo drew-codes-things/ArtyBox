@@ -63,6 +63,8 @@ export class BackgroundHost {
   private currentId: BackgroundId | null = null;
   private currentLedger = new Ledger();
   private stillApplied = false;
+  private hidden = false;
+  private fog: THREE.Fog | null = null;
 
   constructor(private readonly scene: THREE.Scene, private readonly entries: readonly BackgroundEntry[] = BACKGROUNDS) {}
 
@@ -111,9 +113,15 @@ export class BackgroundHost {
     this.currentClearColor = next.clearColor;
     this.stillApplied = false;
     this.scene.add(next.group);
-    this.scene.fog = next.fog ? new THREE.Fog(next.fog.color, next.fog.near, next.fog.far) : null;
+    this.fog = next.fog ? new THREE.Fog(next.fog.color, next.fog.near, next.fog.far) : null;
+    this.applyVisibility();
     this.fitFog();
     return next.clearColor;
+  }
+
+  setHidden(hidden: boolean): void {
+    this.hidden = hidden;
+    this.applyVisibility();
   }
 
   update(frame: BackgroundFrame): void {
@@ -136,8 +144,13 @@ export class BackgroundHost {
     this.pendingLedgers = [];
   }
 
+  private applyVisibility(): void {
+    if (this.current) this.current.group.visible = !this.hidden;
+    this.scene.fog = this.hidden ? null : this.fog;
+  }
+
   private fitFog(): void {
-    const fog = this.scene.fog as THREE.Fog | null;
+    const fog = this.fog;
     const spec = this.current?.fog;
     if (!fog || !spec) return;
     fog.near = Math.max(spec.near, this.fogFloor);
@@ -147,6 +160,7 @@ export class BackgroundHost {
   private clear(): void {
     if (this.current) this.scene.remove(this.current.group);
     this.scene.fog = null;
+    this.fog = null;
     this.releaseQueued();
     if (this.current && this.currentDrawn) this.pendingLedgers.push(this.currentLedger);
     else if (this.current) this.currentLedger.disposeAll();
