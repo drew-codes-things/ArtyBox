@@ -1,6 +1,6 @@
 # Moves described in words
 
-This is the contract for a move that the server sends with a reply. Version 1. The names and limits are in [gestures.json](gestures.json); ArtyBox's tests fail when that file and the code differ.
+This is the contract for a move that the server sends with a reply, or writes when a person asks for one in the Moves panel. Version 1. The names and limits are in [gestures.json](gestures.json); ArtyBox's tests fail when that file and the code differ.
 
 A move is a short list of steps. ArtyBox turns it into a smooth motion on any VRM 0 or VRM 1 character. Nobody animates it by hand.
 
@@ -53,3 +53,7 @@ A step names a side once: a hand or an arm, not both. An angle left out of `head
 ## When it plays
 
 A move from a reply counts as a gesture: it starts only when nothing else moves the body, at least 8 s after the last gesture or move a reply asked for, never the same one a reply asked for last, and it is dropped if it cannot start within 1.5 s. It does not play with reduced motion, in portrait mode or while something else holds the body. Stop, Escape, talking over her and Exit send her back to rest. An animation that takes over the body ends it.
+
+## Asking for one in the Moves panel
+
+The panel sends one chat request with the person's words and the rules above, with tools off and nothing remembered, and reads the whole reply as one move. Markdown code fences around the JSON are removed; anything else that is not a valid move is refused. Saved moves stay in this browser.
