@@ -135,6 +135,80 @@ describe("feelings in a conversation", () => {
     expect([...playToEnd(conversation).keys()]).toEqual(["neutral"]);
   });
 
+  it("drops the last reply's feeling when the next one starts", async () => {
+    let reply = "[[emotion:happy 1 15s]] Hi.";
+    const { conversation } = rig(() => events(text(reply)));
+    await conversation.send("hi");
+    playToEnd(conversation);
+    expect(conversation.tick(0).emotion).toBe("happy");
+    reply = "It is noon.";
+    await conversation.send("again");
+    expect([...playToEnd(conversation).keys()]).toEqual(["neutral"]);
+  });
+
+  it("does not carry a half-read tag into the next reply", async () => {
+    let turn = 0;
+    const { conversation } = rig(async function* () {
+      turn += 1;
+      if (turn > 1) return yield* text("tion:sad]] Hello.");
+      yield* text("Well [[emo");
+      await new Promise<never>(() => undefined);
+    });
+    void conversation.send("hi");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    conversation.stop("stop");
+    await conversation.send("again");
+    playToEnd(conversation);
+    expect(conversation.history.at(-1)).toEqual({ role: "assistant", content: "tion:sad]] Hello." });
+  });
+
+  it("counts the place of a cue from the start of its own reply", async () => {
+    let list = text("A rather long first reply that goes on and on and on.");
+    const { conversation } = rig(() => events(list));
+    await conversation.send("hi");
+    playToEnd(conversation);
+    list = [...text("One. "), { type: "cue", cue: { type: "emotion", name: "sad", strength: 1, seconds: 15 } }, ...text("Two is a longer sentence.")];
+    await conversation.send("again");
+    let spokenAtSad = "";
+    while (conversation.isBusy() && !spokenAtSad) {
+      if (conversation.tick(FRAME_MS).emotion === "sad") spokenAtSad = conversation["lastCaption"];
+    }
+    expect(spokenAtSad).toBe("One. T");
+  });
+
+  it("stays in the turn while the next stream is still open", async () => {
+    let turn = 0;
+    let release = (): void => undefined;
+    const { conversation, log } = rig(async function* () {
+      turn += 1;
+      yield* text("Hi.");
+      if (turn > 1) await new Promise<void>((resolve) => (release = resolve));
+    });
+    await conversation.send("hi");
+    playToEnd(conversation);
+    const sent = conversation.send("again");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    log.states.length = 0;
+    for (let frame = 0; frame < 50; frame += 1) conversation.tick(FRAME_MS);
+    expect(log.states).toEqual([]);
+    release();
+    await sent;
+    playToEnd(conversation);
+    expect(log.states).toEqual(["listening"]);
+  });
+
+  it("guesses a feeling from the words when there is no voice", async () => {
+    const speech = new VoicedSpeech({
+      player: { enqueue: async () => 0, isPlaying: () => false, position: () => 0, canPlay: () => true, stop: () => {} },
+      fetchVoice: async () => ({ kind: "failed" }),
+      voiceKey: () => null,
+      msPerChar: MS_PER_CHAR,
+    });
+    const { conversation } = rig(() => events(text("I am sorry.")), speech);
+    await conversation.send("hi");
+    expect([...playToEnd(conversation).keys()]).toContain("sad");
+  });
+
   it("treats a reply of nothing but tags as empty and shows no speaking state", async () => {
     const { conversation, log } = rig(() => events(text("[[emotion:happy]] [[gesture:", "nod]]")));
     await conversation.send("hi");
