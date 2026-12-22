@@ -1,6 +1,11 @@
 import { BACKGROUNDS, failureNotice, parseBackground, type AppliedBackground, type BackgroundId } from "./backgrounds";
 import { Avatar, type AvatarState } from "./avatar";
 import { AudioQueue } from "./audio";
+import { setupHandsFree, type HandsFreeSwitch } from "./handsfreeui";
+import { setupHealthLight } from "./healthlight";
+import { micTrouble } from "./health";
+import { recognitionProblem } from "./handsfree";
+import { TurnReporter } from "./turnreport";
 import { fetchModels, ModelSelection, type BrainModel } from "./models";
 import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, saveServerChoice, SERVER_CHECK_WAIT_MS, STORED_MODEL_KEY } from "./server";
 import { SettleGate, streamAfterSettle } from "./session";
@@ -20,6 +25,7 @@ import {
 } from "./config";
 import { forgetConnection, forgetKey, isKeyRefusal, keyToKeepWhenAddressChanges, needsKeyPrompt, saveKey } from "./connection";
 import { Conversation } from "./conversation";
+import type { InterruptRecord } from "./interrupt";
 import { VoicedSpeech, type VoiceFallback } from "./voiced";
 import { fetchSentenceAudio } from "./voice";
 import { Presence } from "./presence";
@@ -100,6 +106,9 @@ const dom = {
   message: element<HTMLInputElement>("message"),
   stop: element<HTMLButtonElement>("stop"),
   ptt: element<HTMLButtonElement>("ptt"),
+  handsFree: element<HTMLButtonElement>("handsfree"),
+  health: element<HTMLButtonElement>("health"),
+  healthPanel: element<HTMLElement>("health-panel"),
   mute: element<HTMLButtonElement>("mute"),
   exit: element<HTMLButtonElement>("exit"),
   reenter: element<HTMLButtonElement>("reenter"),
@@ -209,6 +218,16 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
 }
 
 const serverGate = new SettleGate();
+const turns = new TurnReporter();
+let handsFree: HandsFreeSwitch | null = null;
+const light = setupHealthLight({
+  button: dom.health,
+  panel: dom.healthPanel,
+  signIn: AUTH_MODE === "native" ? "app" : "connection",
+  config: () => config,
+  soundBlocked: () => audio.isBlocked(),
+  unlockAudio: () => audio.unlock(),
+});
 
 function voiceKey(): string | null {
   return config && !config.plain ? config.baseUrl : null;
@@ -217,7 +236,12 @@ function voiceKey(): string | null {
 const speech = new VoicedSpeech({
   player: audio,
   voiceKey,
-  fetchVoice: (text, signal) => (config && !config.plain ? fetchSentenceAudio(config, text, signal) : Promise.resolve({ kind: "absent" })),
+  fetchVoice: async (text, signal) => {
+    if (!config || config.plain) return { kind: "absent" };
+    const answer = await fetchSentenceAudio(config, text, signal);
+    if (!signal.aborted) light.health.heardVoiceAnswer(answer.kind);
+    return answer;
+  },
   onFallback: (reason) => {
     const notice = VOICE_FALLBACK_NOTICES[reason];
     if (notice) showNotice(notice);
@@ -227,7 +251,7 @@ const speech = new VoicedSpeech({
 const conversation = new Conversation({
   audio,
   speech,
-  stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config, messages, signal, SERVER_CHECK_WAIT_MS)),
+  stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => turns.tag(config, handsFree?.isOn() ?? false), messages, signal, SERVER_CHECK_WAIT_MS)),
   events: {
     onState: setState,
     onCaption: (spoken) => {
@@ -251,7 +275,10 @@ const conversation = new Conversation({
       dom.stop.hidden = false;
       stage?.avatar.triggerGesture("tilt");
     },
-    onError: (message) => showNotice(config?.plain ? plainWording(message) : message),
+    onError: (message) => {
+      showNotice(config?.plain ? plainWording(message) : message);
+      void light.check();
+    },
   },
 });
 
@@ -580,25 +607,59 @@ const submit = presence.whenPresent((text: string): void => {
   void conversation.send(text);
 });
 
-function stopReply(reason: "stop" | "exit" | "barge-in"): void {
+function stopReply(reason: "stop" | "exit" | "barge-in"): InterruptRecord | null {
   const record = conversation.stop(reason);
   dom.stop.hidden = true;
   if (record && record.failures.length > 0) showNotice(`Stopped, but part of it did not stop cleanly: ${record.failures.join("; ")}`);
+  return record;
 }
 
-function setupPushToTalk(): void {
+function talkOver(): void {
+  const record = stopReply("barge-in");
+  if (record) void turns.reportTalkOver(record.spokenText);
+}
+
+function setupVoiceSwitch(cancelHold: () => void): void {
+  handsFree = setupHandsFree({
+    button: dom.handsFree,
+    unlockAudio: () => audio.unlock(),
+    isReplying: () => conversation.isBusy() && document.body.dataset.state === "speaking",
+    replyText: () => speech.fullText(),
+    talkOver,
+    send: submit,
+    onTranscript: (text) => {
+      dom.message.value = text;
+    },
+    onSwitch: (on) => {
+      if (on) cancelHold();
+      dom.ptt.disabled = on;
+    },
+    onWorking: () => light.health.setMic(null),
+    onProblem: (problem) => {
+      light.health.setMic(problem);
+      showNotice(`Hands-free is off. ${micTrouble(problem).what} The status light says what to do.`);
+    },
+  });
+}
+
+function setupPushToTalk(): () => void {
   const Recognition = recognitionConstructor();
-  if (!Recognition) return;
+  if (!Recognition) return () => undefined;
   dom.ptt.hidden = false;
   const talk = new PushToTalk(Recognition, {
     onTranscript: (text) => {
+      light.health.setMic(null);
       dom.message.value = text;
     },
     onEnd: (finalText) => {
       dom.ptt.dataset.active = "false";
       if (finalText) submit(finalText);
     },
-    onError: showNotice,
+    onError: (message, code) => {
+      showNotice(message);
+      const problem = recognitionProblem(code);
+      if (problem) light.health.setMic(problem);
+    },
   });
   const hold = new HoldTracker();
   const begin = presence.whenPresent((source: string | number): void => {
@@ -635,9 +696,14 @@ function setupPushToTalk(): void {
   };
   window.addEventListener("pagehide", cancelAll);
   dom.exit.addEventListener("click", cancelAll);
+  return () => {
+    cancelAll();
+    dom.ptt.dataset.active = "false";
+  };
 }
 
 function leaveRoom(): void {
+  handsFree?.off();
   stopReply("exit");
   presence.leave();
   audio.stop();
@@ -727,8 +793,10 @@ function wireControls(): void {
   dom.mute.addEventListener("click", () => {
     const muted = !audio.isMuted();
     audio.setMuted(muted);
-    if (muted) conversation.silence();
-    else audio.unlock();
+    if (muted) {
+      handsFree?.off();
+      conversation.silence();
+    } else audio.unlock();
     dom.mute.setAttribute("aria-pressed", String(muted));
   });
   dom.camera.addEventListener("click", () => {
@@ -815,6 +883,7 @@ function promptForKey(): boolean {
   const apiKey = entered.trim();
   saveKey(sessionStorage, apiKey);
   if (config) config = { ...config, apiKey };
+  void light.check();
   return true;
 }
 
@@ -897,15 +966,17 @@ async function connect(): Promise<void> {
     dom.aiModel.disabled = true;
     const base = await readConfigOrAsk();
     config = base;
+    light.health.setVoice("ok");
     const keyMissing = needsKeyPrompt(base, localStorage, sessionStorage) || (HOSTED && base.apiKey === "");
     if (keyMissing && mayPromptForKey(AUTH_MODE)) promptForKey();
     dom.aiModel.replaceChildren(new Option(config.model, config.model));
     showAssistantName("Arty");
     const warning = insecureKeyWarning(config);
     if (warning) showNotice(warning);
-    serverGate.hold(settleServerKind(config, version));
+    serverGate.hold(settleServerKind(config, version).then(() => void light.check()));
   } catch (error) {
     showNotice(error instanceof ConfigError ? error.message : `Config failed: ${(error as Error).message}`);
+    void light.check();
   }
 }
 
@@ -918,6 +989,7 @@ async function changeConnection(): Promise<void> {
     modelSelection = null;
     dom.aiModel.disabled = true;
     showNotice(FORGOTTEN_NOTICE);
+    void light.check();
     return;
   }
   saveServerChoice(localStorage, askServerChoice());
@@ -931,7 +1003,7 @@ async function boot(): Promise<void> {
   }
   fillBackgroundChoices();
   wireControls();
-  setupPushToTalk();
+  setupVoiceSwitch(setupPushToTalk());
   dom.reduced.checked = reducedMotion.value;
   showCaption(dom.captions, GREETING);
   announce([GREETING]);

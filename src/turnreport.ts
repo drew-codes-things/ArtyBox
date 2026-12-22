@@ -1,0 +1,47 @@
+import { HELD_BODY_HEADER } from "./brain";
+import type { RoomConfig } from "./config";
+import { keyedInit } from "./hosted";
+
+export const MAX_HEARD_CHARS = 8000;
+
+export function turnStopPath(turnId: string): string {
+  return `/v1/chat/turns/${encodeURIComponent(turnId)}/stop`;
+}
+
+interface Turn {
+  id: string;
+  config: RoomConfig;
+}
+
+export class TurnReporter {
+  private turn: Turn | null = null;
+
+  constructor(
+    private readonly newId: () => string = () => crypto.randomUUID(),
+    private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
+  ) {}
+
+  tag(config: RoomConfig | null, wanted: boolean): RoomConfig | null {
+    this.turn = null;
+    if (!config || config.plain || !wanted) return config;
+    this.turn = { id: this.newId(), config };
+    return { ...config, turnId: this.turn.id };
+  }
+
+  async reportTalkOver(heard: string): Promise<void> {
+    const turn = this.turn;
+    if (!turn) return;
+    this.turn = null;
+    const body = JSON.stringify({ heard: Array.from(heard).slice(0, MAX_HEARD_CHARS).join("") });
+    const keyed = keyedInit(turn.config);
+    const headers: Record<string, string> = { ...keyed.headers, "Content-Type": "application/json" };
+    const heldId = turn.config.holdBody?.(body);
+    if (heldId) headers[HELD_BODY_HEADER] = heldId;
+    try {
+      const response = await this.fetchImpl(turn.config.baseUrl + turnStopPath(turn.id), { ...keyed, method: "POST", headers, body });
+      await response.body?.cancel();
+    } catch {
+      return;
+    }
+  }
+}

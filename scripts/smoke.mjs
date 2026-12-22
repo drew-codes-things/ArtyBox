@@ -305,6 +305,110 @@ async function exitAfterFullReply(cdp, brain, mode) {
   await cdp.evaluate("document.getElementById('stop').click()");
 }
 
+const FAKE_MIC_SOURCE = `(() => {
+  window.__mic = { asked: 0, tracks: [], refuse: false, gain: null, constraints: null };
+  navigator.mediaDevices.getUserMedia = async (constraints) => {
+    window.__mic.asked += 1;
+    window.__mic.constraints = constraints;
+    if (window.__mic.refuse) throw new DOMException("refused", "NotAllowedError");
+    const context = new AudioContext();
+    await context.resume();
+    const tone = context.createOscillator();
+    const gain = context.createGain();
+    gain.gain.value = 0;
+    const out = context.createMediaStreamDestination();
+    tone.connect(gain).connect(out);
+    tone.start();
+    window.__mic.gain = gain;
+    window.__mic.tracks.push(...out.stream.getTracks());
+    return out.stream;
+  };
+  window.SpeechRecognition = class {
+    start() { window.__recognition = this; this.text = ""; }
+    say(text) { this.text = text; this.onresult?.({ results: [{ 0: { transcript: text }, isFinal: true }] }); }
+    stop() { setTimeout(() => this.onend?.(), 20); }
+    abort() {}
+  };
+})()`;
+const VOICE_LEVEL = 0.3;
+const SPEAK_FOR_MS = 1200;
+const HUSH_FOR_MS = 1400;
+
+const handsFreeState = "document.getElementById('handsfree').dataset.state";
+const clickHandsFree = "document.getElementById('handsfree').click()";
+const micReleased = "window.__mic.tracks.length > 0 && window.__mic.tracks.every((track) => track.readyState === 'ended')";
+const setVoice = (level) => `window.__mic.gain.gain.value = ${level}`;
+
+async function waitForRequest(brain, before) {
+  for (let waited = 0; brain.requests.length <= before; waited += 50) {
+    if (waited > BRAIN_REQUEST_WAIT_MS) throw new Error("the fake brain never received the request");
+    await sleep(50);
+  }
+}
+
+async function handsFreePhase(cdp, brain) {
+  const fake = await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: FAKE_MIC_SOURCE });
+  await openPage(cdp, PHONE, true);
+  await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: fake.identifier });
+  const viewport = await cdp.evaluate("({ width: innerWidth, height: innerHeight })");
+  await cdp.waitFor("document.getElementById('health').dataset.status === 'ok'", "green health light");
+  check("health: the light is green when everything works", true);
+  check("health: the light is visible and tappable", (await cdp.evaluate(visible("health"))) && (await cdp.evaluate(topmostIs("health"))));
+  check("hands-free: off by default and no microphone asked for", (await cdp.evaluate(handsFreeState)) === "off" && (await cdp.evaluate("window.__mic.asked")) === 0);
+  check("hands-free: the switch is inside the viewport", insideViewport(await cdp.evaluate(rectOf("handsfree")), viewport));
+  await cdp.evaluate(clickHandsFree);
+  await cdp.waitFor(`${handsFreeState} === 'listening'`, "listening");
+  check("hands-free: says the mic is on", (await cdp.evaluate("document.getElementById('handsfree').textContent")) === "Mic on: listening");
+  check("hands-free: asks for echo cancellation", (await cdp.evaluate("window.__mic.constraints.audio.echoCancellation")) === true);
+  await cdp.screenshot("handsfree-listening.png");
+  await sleep(600);
+  const before = brain.requests.length;
+  await cdp.evaluate(setVoice(VOICE_LEVEL));
+  await cdp.waitFor(`${handsFreeState} === 'hearing'`, "hearing");
+  await cdp.evaluate("window.__recognition.say('hello there arty')");
+  await cdp.evaluate(setVoice(0));
+  await waitForRequest(brain, before);
+  await cdp.waitFor("document.body.dataset.state === 'speaking'", "reply to the spoken words", 30000);
+  check("hands-free: the finished utterance is sent once", brain.requests.length === before + 1 && brain.requests.at(-1).messages.at(-1).content === "hello there arty", JSON.stringify(brain.requests.at(-1)?.messages.at(-1)));
+  const turnId = brain.requests.at(-1).turn_id;
+  check("hands-free: the turn is named for the brain", typeof turnId === "string" && turnId.length > 0, String(turnId));
+  await sleep(900);
+  await cdp.evaluate(setVoice(VOICE_LEVEL));
+  await cdp.waitFor("document.getElementById('stop').hidden", "talk-over", 5000);
+  const frozen = await cdp.evaluate(caption);
+  check("talk-over: speaking over the reply cuts it short", !frozen.includes(FULL_REPLY_END), frozen);
+  await sleep(SPEAK_FOR_MS);
+  check("talk-over: the caption stays cut and the mouth is not on audio", (await cdp.evaluate(caption)) === frozen && (await cdp.evaluate("document.body.dataset.mouth")) !== "audio", String(await cdp.evaluate(caption)));
+  check("talk-over: the brain is told what was heard", brain.stops.length === 1 && brain.stops[0].turnId === turnId && frozen.startsWith(brain.stops[0].heard), JSON.stringify(brain.stops));
+  await cdp.evaluate("window.__recognition.say('please stop')");
+  await cdp.evaluate(setVoice(0));
+  await sleep(HUSH_FOR_MS);
+  check("talk-over: what the person said is sent", brain.requests.at(-1).messages.at(-1).content === "please stop", brain.requests.at(-1).messages.at(-1).content);
+  await cdp.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange'))");
+  check("hands-free: a hidden page switches it off and releases the mic", (await cdp.evaluate(handsFreeState)) === "off" && (await cdp.evaluate(micReleased)));
+  await cdp.evaluate("delete document.hidden");
+  await cdp.evaluate(`${clickHandsFree}; ${clickHandsFree}; ${clickHandsFree}; ${clickHandsFree}`);
+  await sleep(500);
+  check("hands-free: rapid on and off leaves it off with the mic released", (await cdp.evaluate(handsFreeState)) === "off" && (await cdp.evaluate(micReleased)));
+  await cdp.evaluate(clickHandsFree);
+  await cdp.waitFor(`${handsFreeState} === 'listening'`, "listening again");
+  await cdp.evaluate("document.getElementById('mute').click()");
+  check("hands-free: mute switches it off and releases the mic", (await cdp.evaluate(handsFreeState)) === "off" && (await cdp.evaluate(micReleased)));
+  await cdp.evaluate("document.getElementById('mute').click()");
+  await cdp.evaluate(clickHandsFree);
+  await cdp.waitFor(`${handsFreeState} === 'listening'`, "listening once more");
+  await cdp.evaluate("document.getElementById('exit').click()");
+  check("hands-free: exit switches it off and releases the mic", (await cdp.evaluate(handsFreeState)) === "off" && (await cdp.evaluate(micReleased)));
+  await cdp.evaluate("document.getElementById('reenter').click(); window.__mic.refuse = true");
+  await cdp.evaluate(clickHandsFree);
+  await cdp.waitFor("document.getElementById('health').dataset.status === 'trouble'", "trouble light");
+  await cdp.evaluate("document.getElementById('health').click()");
+  const told = await cdp.evaluate("document.getElementById('health-panel').textContent");
+  check("health: a blocked mic is explained with what to do", /microphone is blocked/.test(told) && /Allow the microphone/.test(told), told);
+  check("health: the explanation leaves Exit uncovered", await cdp.evaluate(topmostIs("exit")));
+  await cdp.screenshot("health-trouble.png");
+}
+
 async function connectionPhase(cdp, keyed) {
   const url = `http://127.0.0.1:${CONNECTION_SITE_PORT}/`;
   const brainUrl = `http://127.0.0.1:${KEYED_BRAIN_PORT}`;
@@ -383,8 +487,8 @@ async function connectionPhase(cdp, keyed) {
 }
 
 async function main() {
-  const { server: brainServer, requests, stats, speeches } = createFakeBrain({ delayMs: 40, speakMsPerChar: SPOKEN_MS_PER_CHAR });
-  const brain = { requests, stats, speeches };
+  const { server: brainServer, requests, stats, speeches, stops } = createFakeBrain({ delayMs: 40, speakMsPerChar: SPOKEN_MS_PER_CHAR });
+  const brain = { requests, stats, speeches, stops };
   const { server: keyedServer, requests: keyedRequests } = createFakeBrain({ delayMs: 20, apiKey: BRAIN_KEY });
   const keyed = { requests: keyedRequests };
   await new Promise((resolve) => keyedServer.listen(KEYED_BRAIN_PORT, "127.0.0.1", resolve));
@@ -404,6 +508,7 @@ async function main() {
     await run(session.cdp, brain, "scene");
     await run(session.cdp, brain, "portrait");
     await phone(session.cdp);
+    await handsFreePhase(session.cdp, brain);
     await checkBackgrounds(session.cdp);
     await connectionPhase(session.cdp, keyed);
   } catch (error) {

@@ -23,7 +23,7 @@ export const HELD_BODY_HEADER = "X-ArtyBox-Body";
 export function chatRequest(config: RoomConfig, messages: ChatMessage[], signal: AbortSignal): [string, RequestInit] {
   const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "text/event-stream", ...config.accessHeaders };
   if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
-  const body = JSON.stringify({ model: config.model, messages, stream: true });
+  const body = JSON.stringify({ model: config.model, messages, stream: true, turn_id: config.turnId });
   const heldId = config.holdBody?.(body);
   if (heldId) headers[HELD_BODY_HEADER] = heldId;
   return [config.baseUrl + CHAT_PATH, { method: "POST", headers, body, signal, cache: "no-store", redirect: "error" }];

@@ -203,7 +203,7 @@ export function recognitionConstructor(scope: Record<string, unknown> = window a
 export interface PushToTalkHandlers {
   onTranscript(text: string, final: boolean): void;
   onEnd(finalText: string): void;
-  onError(message: string): void;
+  onError(message: string, code?: string): void;
 }
 
 export class PushToTalk {
@@ -234,7 +234,7 @@ export class PushToTalk {
       this.handlers.onTranscript(this.heard, final);
     };
     instance.onerror = (event) => {
-      if (event.error !== "no-speech" && event.error !== "aborted") this.handlers.onError(`Speech input failed: ${event.error}`);
+      if (event.error !== "no-speech" && event.error !== "aborted") this.handlers.onError(`Speech input failed: ${event.error}`, event.error);
     };
     instance.onend = () => {
       this.instance = null;

@@ -77,7 +77,7 @@ export async function connect(profile) {
   const chrome = spawn(CHROME, [
     "--headless=new", `--remote-debugging-port=${DEBUG_PORT}`, `--user-data-dir=${profile}`, "--no-first-run",
     "--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
-    "--window-size=1000,800", "--autoplay-policy=no-user-gesture-required", "--mute-audio", "about:blank",
+    "--window-size=1000,800", "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--use-fake-device-for-media-stream", "about:blank",
   ], { stdio: "ignore" });
   for (let attempt = 0; attempt < 100; attempt += 1) {
     try {
