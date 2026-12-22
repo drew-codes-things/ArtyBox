@@ -1,0 +1,96 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "vite";
+import { connect, sleep } from "./cdp.mjs";
+
+const SITE_PORT = Number(process.env.FLASH_SITE_PORT ?? 5217);
+const LIMIT = 3;
+const CELL_PIXELS = Number(process.env.FLASH_CELL_PIXELS ?? 10);
+const VIEWPORTS = { desktop: { width: 320, height: 180 }, phone: { width: 180, height: 390 } };
+const CAPTION_FRAMES_PER_SECOND = 10;
+const CAPTION_FRAMES = 60;
+const CAPTION = "A caption sentence that is long enough to cover a good part of the picture for a while. ";
+const SPOKEN_CHARS_PER_SECOND = 14;
+const REPLY_SECONDS = 3;
+const REPLY = CAPTION.repeat(3);
+
+const captionAt = (frame) => {
+  const seconds = (frame / CAPTION_FRAMES_PER_SECOND) % REPLY_SECONDS;
+  return REPLY.slice(0, 1 + Math.floor(seconds * SPOKEN_CHARS_PER_SECOND));
+};
+const HELD_FRAME_BRIGHTNESS = 80;
+const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
+const failures = [];
+
+function judge(name, report) {
+  const passed = report.luminance <= LIMIT && report.red <= LIMIT;
+  console.log(`${passed ? "PASS" : "FAIL"} ${name}: flashes/s light ${report.luminance}, red ${report.red}, cells over ${report.cellsOver} of ${report.cells}${report.cellsOver > 0 ? `, first at ${report.where.join(" ")}` : ""}`);
+  if (!passed) failures.push(name);
+}
+
+async function openHarness(cdp, { width, height }) {
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  await cdp.send("Page.navigate", { url: `http://127.0.0.1:${SITE_PORT}/tests/flash/harness.html?cell=${CELL_PIXELS}` });
+  await cdp.waitFor("window.flash !== undefined && window.previousScenario === undefined && window.innerWidth === " + width, "flash harness", 90000);
+  await cdp.evaluate("window.previousScenario = true");
+}
+
+async function captionScenario(cdp, viewport, background, label) {
+  await openHarness(cdp, viewport);
+  await cdp.evaluate(`window.flash.captionsBegin(${JSON.stringify(background)}, ${CAPTION_FRAMES_PER_SECOND})`);
+  for (let frame = 0; frame < CAPTION_FRAMES; frame += 1) {
+    await cdp.evaluate(`window.flash.caption(${JSON.stringify(captionAt(frame))})`);
+    const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
+    await cdp.evaluate(`window.flash.captionsFrame(${JSON.stringify(data)})`);
+  }
+  judge(label, await cdp.evaluate("window.flash.captionsReport()"));
+}
+
+async function heldFrameScenario(cdp, viewport, label) {
+  await openHarness(cdp, viewport);
+  const drawn = await cdp.evaluate("window.flash.holdBrightFrame()");
+  await sleep(300);
+  const { data } = await cdp.send("Page.captureScreenshot", { format: "png" });
+  const brightness = await cdp.evaluate(`window.flash.brightness(${JSON.stringify(data)})`);
+  const passed = drawn.join() === "true,true,true,false" && brightness > HELD_FRAME_BRIGHTNESS;
+  console.log(`${passed ? "PASS" : "FAIL"} ${label}: drawn ${drawn.join()}, brightness on screen ${brightness.toFixed(0)} of 255`);
+  if (!passed) failures.push(label);
+}
+
+async function main() {
+  const site = await createServer({ server: { port: SITE_PORT, host: "127.0.0.1", strictPort: true }, logLevel: "error" });
+  await site.listen();
+  const profile = mkdtempSync(join(tmpdir(), "artybox-flash-"));
+  let session = null;
+  try {
+    session = await connect(profile);
+    const { cdp } = session;
+    await cdp.send("Page.enable");
+    for (const [shape, viewport] of Object.entries(VIEWPORTS)) {
+      await openHarness(cdp, viewport);
+      const names = await cdp.evaluate("window.flash.names()");
+      for (const name of names) {
+        const label = `${shape} ${name}`;
+        if (only && !only.test(label)) continue;
+        await openHarness(cdp, viewport);
+        judge(label, await cdp.evaluate(`window.flash.run(${JSON.stringify(name)})`));
+      }
+      const held = `${shape} held frame stays on screen`;
+      if (!only || only.test(held)) await heldFrameScenario(cdp, viewport, held);
+      for (const background of ["beach", "starry"]) {
+        const label = `${shape} captions at speaking pace over ${background}`;
+        if (!only || only.test(label)) await captionScenario(cdp, viewport, background, label);
+      }
+    }
+  } finally {
+    session?.chrome.kill();
+    await site.close();
+    await sleep(300);
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+  console.log(failures.length === 0 ? "flash check passed" : `flash check failed: ${failures.length}`);
+  process.exit(failures.length === 0 ? 0 : 1);
+}
+
+await main();
