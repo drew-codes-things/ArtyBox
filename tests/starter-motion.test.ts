@@ -102,6 +102,16 @@ function largest(name: string, bone: VRMHumanBoneName, measure: (rotation: THREE
   return Math.max(...frames(name, bone).map(measure));
 }
 
+describe("the shaking of the laugh", () => {
+  it("turns the chest back at most three times in any second, so that it does not flash", () => {
+    const nods = frames("laugh", "chest").map((turn) => new THREE.Euler().setFromQuaternion(turn).x);
+    const ways = nods.slice(1).map((angle, index) => Math.sign(angle - nods[index]!));
+    const turnedAt = ways.flatMap((way, index) => (index > 0 && way !== ways[index - 1] ? [index] : []));
+    expect(turnedAt.length).toBeGreaterThan(3);
+    for (let index = 3; index < turnedAt.length; index += 1) expect(turnedAt[index]! - turnedAt[index - 3]!).toBeGreaterThanOrEqual(FRAME_RATE);
+  });
+});
+
 describe("the starter pack files", () => {
   it("are exactly the pinned clips, by name and checksum", () => {
     expect(readdirSync(PACK_DIR).sort()).toEqual(BUNDLED_ANIMATIONS.map((pin) => pin.path.slice("animations/".length)).sort());

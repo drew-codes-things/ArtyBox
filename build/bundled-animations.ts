@@ -8,7 +8,7 @@ export const BUNDLED_ANIMATIONS: readonly BundledFile[] = [
   { path: "animations/bow.vrma", sha256: "e472e686ae1a384156b33d45ed2eb61df292919f2df15c01c472eafbff222954" },
   { path: "animations/thumbs-up.vrma", sha256: "d4ed446041de9107e615976363e48a7197aeac217181ad69132bbab128d632a2" },
   { path: "animations/clap.vrma", sha256: "dec41110624e8d1eae373c6de53120c502efc0b7394d2267a5362782acf8aed2" },
-  { path: "animations/laugh.vrma", sha256: "bd2169b323cbdc48a40faa2f1324802ba7bd7094bf4b559afed9ab1e9f3a7291" },
+  { path: "animations/laugh.vrma", sha256: "0a0ae31b7f1a65fe91181d05ea6c44c79a1edd38658547488708927d53774dbb" },
   { path: "animations/think.vrma", sha256: "6703e322610076e22efc247c0101284208725a17c400e5c96e2b5882789f4523" },
   { path: "animations/shrug.vrma", sha256: "7297777121087ff149131832d783af6947fd17d9fce885140607e002ff44d6d9" },
   { path: "animations/stretch.vrma", sha256: "51e50b61d45394ce14b0f961d9969613d202e0428959d621b31bab0acae0eab0" },

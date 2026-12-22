@@ -111,18 +111,19 @@ AMUSED = {
     **left(arm=(20.0, 68.0), bend=(-0.27, 0.16, 0.14), elbow=48.0, twist=-26.0, curl=0.3),
     "head": (-4.0, 0.0, 6.0), "chest": (-4.0, 0.0, 0.0), "spine": (-2.0, 0.0, 0.0),
 }
+LAUGH_SHAKE = 0.72
 LAUGH = keyframes([(0.0, {}), (0.7, AMUSED), (2.6, AMUSED), (3.6, {})])
 
 
 def laugh(t):
     pose = LAUGH(t)
     shaking = envelope(t, 0.4, 2.9, 0.4)
-    jolt = wave(t, 0.36) * shaking
+    jolt = wave(t, LAUGH_SHAKE) * shaking
     lean = wave(t - 0.4, 1.6) * shaking
     nudge(pose, "spine", (5.0 * lean, 0, 0))
     nudge(pose, "chest", (4.5 * jolt + 5.0 * lean, 0, 0))
     nudge(pose, "upperChest", (2.0 * jolt, 0, 0))
-    nudge(pose, "head", (2.6 * wave(t, 0.36, -0.12) * shaking + 1.5 * lean, 0, 4.0 * wave(t, 1.6) * shaking))
+    nudge(pose, "head", (2.6 * wave(t, LAUGH_SHAKE, -0.12) * shaking + 1.5 * lean, 0, 4.0 * wave(t, 1.6) * shaking))
     for side in ("left", "right"):
         nudge(pose, f"{side}_shoulder", 7.0 * (0.5 + 0.5 * jolt) * shaking)
     nudge(pose, "hips_pos", (0, -0.01 * (0.5 + 0.5 * jolt) * shaking, -0.012 * max(0.0, lean)))
