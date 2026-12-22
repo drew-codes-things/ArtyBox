@@ -8,6 +8,27 @@ export function turnStopPath(turnId: string): string {
   return `/v1/chat/turns/${encodeURIComponent(turnId)}/stop`;
 }
 
+const UUID_BYTES = 16;
+const VERSION_BYTE = 6;
+const VARIANT_BYTE = 8;
+const UUID_GROUPS = /^(.{8})(.{4})(.{4})(.{4})(.{12})$/;
+
+export interface IdSource {
+  randomUUID?: () => string;
+  getRandomValues?: (bytes: Uint8Array) => unknown;
+}
+
+export function newTurnId(source: IdSource | undefined = globalThis.crypto as IdSource | undefined): string | null {
+  if (source?.randomUUID) return source.randomUUID();
+  if (!source?.getRandomValues) return null;
+  const bytes = new Uint8Array(UUID_BYTES);
+  source.getRandomValues(bytes);
+  bytes[VERSION_BYTE] = (bytes[VERSION_BYTE] & 0x0f) | 0x40;
+  bytes[VARIANT_BYTE] = (bytes[VARIANT_BYTE] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return hex.replace(UUID_GROUPS, "$1-$2-$3-$4-$5");
+}
+
 interface Turn {
   id: string;
   config: RoomConfig;
@@ -17,15 +38,17 @@ export class TurnReporter {
   private turn: Turn | null = null;
 
   constructor(
-    private readonly newId: () => string = () => crypto.randomUUID(),
+    private readonly newId: () => string | null = () => newTurnId(),
     private readonly fetchImpl: typeof fetch = (...args) => fetch(...args),
   ) {}
 
   tag(config: RoomConfig | null, wanted: boolean): RoomConfig | null {
     this.turn = null;
     if (!config || config.plain || !wanted) return config;
-    this.turn = { id: this.newId(), config };
-    return { ...config, turnId: this.turn.id };
+    const id = this.newId();
+    if (!id) return config;
+    this.turn = { id, config };
+    return { ...config, turnId: id };
   }
 
   async reportTalkOver(heard: string): Promise<void> {
