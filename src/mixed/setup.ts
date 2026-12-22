@@ -78,6 +78,30 @@ export function wireTwoFingers(body: EventTarget, mixed: Pick<MixedReality, "act
   }
 }
 
+export interface FocusPage {
+  readonly activeElement: unknown;
+  readonly body: unknown;
+}
+
+export interface FocusElements {
+  enter: Pick<HTMLElement, "focus">;
+  first: Pick<HTMLElement, "focus">;
+  controls: { contains(node: Node | null): boolean };
+  fallback: Pick<HTMLElement, "focus">;
+}
+
+export function keepFocus(page: FocusPage, elements: FocusElements, { active, overlay }: { active: boolean; overlay: boolean }): void {
+  if (active) {
+    if (overlay) elements.first.focus();
+    return;
+  }
+  const at = page.activeElement;
+  const lost = !at || at === page.body || at === elements.enter || elements.controls.contains(at as Node);
+  if (!lost) return;
+  elements.enter.focus();
+  if (page.activeElement !== elements.enter) elements.fallback.focus();
+}
+
 export function wireRoomView(elements: MixedElements, mixed: MixedReality, page: EventTarget & { readonly hidden?: boolean }, view: EventTarget): void {
   elements.enter.addEventListener("click", () => void mixed.start());
   elements.controls.addEventListener("click", (event) => {

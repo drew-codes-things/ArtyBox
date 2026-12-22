@@ -4,7 +4,7 @@ import { PANEL_BUTTONS, PANEL_METRES, PANEL_PIXELS, buttonAt, wrapLines, type Ro
 import { HEAD_TURN_LIMIT, MAX_SCALE, MIN_SCALE } from "../src/mixed/placement";
 import { BEAM_METRES } from "../src/mixed/beam";
 import { MixedReality, NEEDS_PAGE_NOTICE, NO_EARS_NOTICE, SESSION_FEATURES, SWAPPED_NOTICE, type MixedDeps } from "../src/mixed/session";
-import { INSECURE_NOTICE, IOS_NOTICE, offerRoomView, wireRoomView, wireTwoFingers } from "../src/mixed/setup";
+import { INSECURE_NOTICE, IOS_NOTICE, keepFocus, offerRoomView, wireRoomView, wireTwoFingers } from "../src/mixed/setup";
 import { MAX_LIGHT_GAIN, MIN_LIGHT_GAIN, Surroundings } from "../src/mixed/surroundings";
 import { Room } from "../src/room";
 import { AVATAR_FILL } from "../src/scenes/kit";
@@ -775,4 +775,27 @@ describe("the page around the room view", () => {
     expect(test.mixed.active).toBe(false);
   });
 
+
+  it("moves focus into the room controls and back out", () => {
+    const page = { activeElement: null as unknown, body: {} };
+    const button = () => {
+      const made = { focus: vi.fn(() => void (page.activeElement = made)) };
+      return made;
+    };
+    const parts = { enter: button(), first: button(), fallback: button(), controls: { contains: (node: unknown) => node === parts.first } };
+    keepFocus(page, parts, { active: true, overlay: true });
+    expect(page.activeElement).toBe(parts.first);
+    keepFocus(page, parts, { active: false, overlay: false });
+    expect(page.activeElement).toBe(parts.enter);
+    page.activeElement = page.body;
+    parts.enter.focus.mockImplementationOnce(() => undefined);
+    keepFocus(page, parts, { active: false, overlay: false });
+    expect(page.activeElement).toBe(parts.fallback);
+    const elsewhere = {};
+    page.activeElement = elsewhere;
+    keepFocus(page, parts, { active: false, overlay: false });
+    expect(page.activeElement).toBe(elsewhere);
+    keepFocus(page, parts, { active: true, overlay: false });
+    expect(page.activeElement).toBe(elsewhere);
+  });
 });

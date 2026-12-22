@@ -9,6 +9,7 @@ const seen = vi.hoisted(() => ({
   halted: 0,
   helper: null as null | { announced?(news: string): void },
   lights: null as null | (() => unknown),
+  focused: [] as string[],
 }));
 
 vi.mock("../src/mirror/controls", () => ({
@@ -121,6 +122,7 @@ beforeEach(() => {
   seen.draws = 0;
   seen.goneHome = 0;
   seen.halted = 0;
+  seen.focused = [];
   written = [];
   session = new FakeSession({ overlay: true, hitTest: false });
   const xr = { isSessionSupported: async () => true, requestSession: async () => session };
@@ -135,6 +137,10 @@ beforeEach(() => {
     }
     return made;
   };
+  for (const id of ["room-view", "room-move", "reenter"]) {
+    const node = dom.element(id);
+    node.focus = () => void (seen.focused.push(id), Object.assign(dom.document, { activeElement: node }));
+  }
   localStorage.setItem("artybox.base-url", "http://127.0.0.1:9");
   vi.stubGlobal("AudioContext", class {
     state = "running";
@@ -249,6 +255,16 @@ describe("the room view on the page", () => {
     await session.end();
     await expectPageBack();
     expect(seen.lights!()).toBeDefined();
+  });
+
+  it("keeps focus on a control going in and out", async () => {
+    await boot();
+    await enter();
+    expect(seen.focused.at(-1)).toBe("room-move");
+    Object.assign(dom.document, { activeElement: dom.document.body });
+    await session.end();
+    await expectPageBack();
+    expect(seen.focused.at(-1)).toBe("room-view");
   });
 
   it("shows job news on the headset panel", async () => {

@@ -69,7 +69,7 @@ import type { VisibilityRules } from "./addons/outfit";
 import { setupStream } from "./mirror/controls";
 import { sampleLights } from "./mirror/lights";
 import { MixedReality } from "./mixed/session";
-import { offerRoomView, wireRoomView } from "./mixed/setup";
+import { keepFocus, offerRoomView, wireRoomView } from "./mixed/setup";
 
 const REDUCED_MOTION_KEY = "artybox.reduced-motion";
 const PORTRAIT_KEY = "artybox.portrait";
@@ -401,6 +401,7 @@ const mixed = new MixedReality({
   changed: ({ active, overlay }) => {
     document.body.dataset.room = active ? "ar" : "page";
     element("room-controls").hidden = !active || !overlay;
+    keepFocus(document, { enter: element("room-view"), first: element("room-move"), controls: element("room-controls"), fallback: dom.toolsToggle }, { active, overlay });
   },
 });
 
