@@ -77,6 +77,7 @@ export class Avatar {
   vrm: VRM | null = null;
   modelGeneration = 0;
   reducedMotion: boolean;
+  lookYaw = 0;
 
   private mixer: THREE.AnimationMixer | null = null;
   private clips = new Map<string, THREE.AnimationClip>();
@@ -498,7 +499,7 @@ export class Avatar {
 
   private addStateMotion(target: Pose): void {
     const head = target.rotations.get("head")!;
-    head.y += this.glance.x;
+    head.y += this.glance.x + this.lookYaw;
     head.x += this.glance.y;
     if (this.state === "thinking") {
       head.x += -0.05;

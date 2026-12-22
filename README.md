@@ -47,6 +47,7 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Procedural idle and gestures (tilt, check, wave, bounce) with no clip files needed. VRMA clips override them when present.
 - Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
 - One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
+- Together mode: play a video or music file beside the character, with an occasional spoken remark (see [Together](#together)).
 
 ---
 
@@ -99,6 +100,14 @@ Speech recognition is the browser's, so your browser may send the audio to its o
 ### Status light
 
 The light next to the title is green when everything needed works. Otherwise it shows "!", and pressing it says what is wrong and what to do: no brain address, the brain cannot be reached, signed out (key refused), the microphone blocked, missing, muted or disconnected, speech recognition not working, the voice service not answering or not set up, or the browser blocking sound. The brain is checked with `GET /v1/models` (`GET /v1/artybox/characters` inside the Arty apps, which add the key only on some paths) when the page connects, every 30 s while it is visible, after a failed reply and when you press the light. Microphone and voice problems are noticed when you use them.
+
+### Together
+
+The **Together** button in the menu opens a player beside the character, who turns towards it and looks back at you now and then. Choose a video or music file, or drop one on the page. It is played from your computer: nothing is uploaded and no outside site is embedded. **Add subtitles** takes a `.vtt` or `.srt` file. Music gets a gentle sway, timed from the beat where the browser lets the page listen to its own player and from the clock otherwise; reduced motion turns it off.
+
+**Comments** is off by default and can be set to rarely (about every 5 minutes of play), sometimes (2.5) or often (1). **Say something now** asks for one at once. A comment is one chat request holding the file name without its path, the position, the subtitle lines of the last 20 seconds and the last thing you said, if that was within 2 minutes. No picture or sound is sent. The title and subtitle lines are marked as untrusted data and capped, the request asks an Arty brain for no tools (`tool_choice: "none"`), a reply that calls a tool is dropped, and comments are not kept in the conversation history.
+
+With subtitles loaded, a remark waits for a gap long enough to hold it and stops if a line starts. It is dropped when it cannot be said within 12 seconds. Pausing, seeking or speaking stops it. The player is turned down while the character talks and put back afterwards (iOS does not let a page change this volume). While the file plays, hands-free speech is left in the message box for you to send, so that the film's own dialogue is never sent as yours. **Close** or **Exit** releases the file.
 
 ### Characters
 
@@ -180,6 +189,7 @@ ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefo
 - `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.
 - `src/speechdetect.ts` finds speech in loudness frames. `src/micinput.ts` the open microphone. `src/handsfree.ts` and `src/handsfreeui.ts` hands-free voice. `src/echo.ts` judges whether what was heard is the reply itself. `src/spokenbox.ts` shows speech in the message box without losing a draft. `src/turnreport.ts` tells the brain about a talk-over. `src/health.ts` and `src/healthlight.ts` the status light.
 - `src/main.ts` page wiring. `src/recognition.ts` push-to-talk. `src/presence.ts` Exit gate. `src/announcer.ts` sentence-wise screen reader text. `src/captions.ts`, `src/framing.ts` (close-up camera from the head bone), `src/latest.ts` (newest VRM load wins).
+- `src/together/` together mode: `subtitles.ts`, `prompt.ts`, `commentary.ts` (when to speak), `duck.ts`, `motion.ts`, `watch.ts` (the open file), `listen.ts`, `panel.ts` (page wiring).
 - `build/dist-guard.ts` the Vite plugin that checks `dist/` and refuses unsafe output folders. `build/dev-local.ts` serves `local-assets/` and `config.local.json` in dev only. `src/connection.ts` key and address prompts logic.
 
 Add-ons (your own characters, animations, items and outfits) are described in [docs/addons.md](docs/addons.md).

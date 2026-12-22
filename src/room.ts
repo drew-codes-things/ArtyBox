@@ -26,6 +26,7 @@ export class Room {
   private clock = 0;
   private waving = false;
   private waveEase = 0;
+  private inset = { left: 0, top: 0 };
   private lookTarget = new THREE.Vector3();
   private readonly backgroundFrame: BackgroundFrame = { clock: 0, delta: 0, ambience: 0, reduced: false };
   appliedBackground!: AppliedBackground;
@@ -82,6 +83,12 @@ export class Room {
     this.ambience = Math.min(1, Math.max(0, level));
   }
 
+  setViewInset(left: number, top: number): void {
+    if (left === this.inset.left && top === this.inset.top) return;
+    this.inset = { left, top };
+    this.resize();
+  }
+
   resize(): void {
     const { width, height, top, keyboardOpen } = visibleArea(window.innerWidth, window.innerHeight, window.visualViewport);
     const canvas = this.renderer.domElement;
@@ -89,6 +96,8 @@ export class Room {
     canvas.style.height = keyboardOpen ? `${height}px` : "";
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
+    if (this.inset.left || this.inset.top) this.camera.setViewOffset(width, height, (-this.inset.left * width) / 2, (-this.inset.top * height) / 2, width, height);
+    else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.keepFogBehindAvatar();
   }

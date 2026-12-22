@@ -44,6 +44,7 @@ export class Conversation {
   private turn = 0;
   private lastCaption = "";
   private settled = true;
+  private aside = false;
 
   constructor(private readonly deps: ConversationDeps) {
     this.speech = deps.speech ?? new TextTimedSpeech();
@@ -52,6 +53,20 @@ export class Conversation {
 
   isBusy(): boolean {
     return this.controller !== null || !this.speech.isFinished();
+  }
+
+  isSayingAside(): boolean {
+    return this.aside && this.isBusy();
+  }
+
+  say(text: string): boolean {
+    if (this.isBusy() || !text.trim()) return false;
+    this.startReply(true);
+    this.streamDone = true;
+    this.speech.append(text);
+    this.speech.end();
+    this.deps.events.onState("speaking");
+    return true;
   }
 
   mouthSource(): "audio" | "text" {
@@ -63,18 +78,23 @@ export class Conversation {
     if (!trimmed) return;
     if (this.isBusy()) this.stop("barge-in");
     this.record({ role: "user", content: trimmed });
+    const controller = new AbortController();
+    this.controller = controller;
+    const turn = this.startReply(false);
+    this.deps.events.onState("thinking");
+    await this.consume(turn, controller);
+  }
+
+  private startReply(aside: boolean): number {
+    this.aside = aside;
     this.speech.reset();
     this.mouth.resume();
     this.lastCaption = "";
-    const controller = new AbortController();
-    this.controller = controller;
     this.streamDone = false;
     this.settled = false;
     this.turn += 1;
-    const turn = this.turn;
     this.deps.events.onTurnStart();
-    this.deps.events.onState("thinking");
-    await this.consume(turn, controller);
+    return this.turn;
   }
 
   private async consume(turn: number, controller: AbortController): Promise<void> {
@@ -132,7 +152,7 @@ export class Conversation {
     if (this.settled || !this.streamDone || !this.speech.isFinished()) return;
     this.settled = true;
     const full = this.speech.fullText();
-    if (full) this.record({ role: "assistant", content: full });
+    if (full && !this.aside) this.record({ role: "assistant", content: full });
     this.deps.events.onState("listening");
   }
 
@@ -162,7 +182,7 @@ export class Conversation {
     this.streamDone = true;
     this.speech.stop();
     this.settled = true;
-    if (record.spokenText) this.record({ role: "assistant", content: record.spokenText });
+    if (record.spokenText && !this.aside) this.record({ role: "assistant", content: record.spokenText });
     this.lastCaption = record.spokenText;
     this.deps.events.onCaption(record.spokenText, record.spokenText);
     this.deps.events.onState("listening");

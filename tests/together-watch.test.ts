@@ -1,0 +1,204 @@
+import { describe, expect, it, vi } from "vitest";
+import { chatRequest } from "../src/brain";
+import type { RoomConfig } from "../src/config";
+import { Conversation } from "../src/conversation";
+import type { StreamEvent } from "../src/stream";
+import { TurnReporter } from "../src/turnreport";
+import { DUCKED_SHARE, Ducker } from "../src/together/duck";
+import { BeatTracker, CLOCK_CYCLE_SECONDS, LOOK_EVERY_MAX_SECONDS, PersonGlance, SWAY_ANGLE, Sway } from "../src/together/motion";
+import { Watch, mediaKind, type WatchDeps } from "../src/together/watch";
+import { TextTimedSpeech } from "../src/visemes";
+
+describe("ducking", () => {
+  it("lowers the volume while speaking and puts it back exactly", () => {
+    const player = { volume: 0.7 };
+    const ducker = new Ducker(player);
+    ducker.follow(true);
+    ducker.follow(true);
+    expect(player.volume).toBeCloseTo(0.7 * DUCKED_SHARE);
+    ducker.follow(false);
+    expect(player.volume).toBe(0.7);
+  });
+
+  it("keeps a volume the person chose while ducked", () => {
+    const player = { volume: 1 };
+    const ducker = new Ducker(player);
+    ducker.follow(true);
+    player.volume = 0.6;
+    ducker.follow(true);
+    ducker.release();
+    expect(player.volume).toBe(0.6);
+  });
+});
+
+function run(sway: Sway, seconds: number, input: Partial<Parameters<Sway["step"]>[0]> = {}): number[] {
+  return Array.from({ length: seconds * 50 }, () => sway.step({ deltaSeconds: 0.02, swaying: true, energy: null, reducedMotion: false, ...input }));
+}
+
+describe("sway", () => {
+  it("sways gently from the clock and settles when the music stops", () => {
+    const sway = new Sway();
+    const angles = run(sway, Math.ceil(CLOCK_CYCLE_SECONDS) * 3);
+    expect(Math.max(...angles)).toBeGreaterThan(SWAY_ANGLE * 0.9);
+    expect(Math.max(...angles.map(Math.abs))).toBeLessThanOrEqual(SWAY_ANGLE);
+    expect(Math.abs(run(sway, 4, { swaying: false }).at(-1)!)).toBeLessThan(0.001);
+  });
+
+  it("holds still with reduced motion", () => {
+    expect(new Set(run(new Sway(), 3, { reducedMotion: true }))).toEqual(new Set([0]));
+  });
+
+  it("finds a steady beat and ignores silence", () => {
+    const beats = new BeatTracker();
+    for (let step = 0; step < 500; step += 1) beats.push(step % 25 === 0 ? 0.5 : 0.05, 0.02);
+    expect(beats.beatSeconds()).toBeCloseTo(0.5, 1);
+    const silent = new BeatTracker();
+    for (let step = 0; step < 500; step += 1) silent.push(0, 0.02);
+    expect(silent.beatSeconds()).toBeNull();
+  });
+
+  it("glances back toward the person now and then, not with reduced motion", () => {
+    const glance = new PersonGlance(() => 0.5);
+    const looks = Array.from({ length: LOOK_EVERY_MAX_SECONDS * 20 }, () => glance.step(0.05, -0.5, false));
+    expect(looks[0]).toBe(0);
+    expect(Math.max(...looks)).toBeGreaterThan(0.3);
+    const still = new PersonGlance(() => 0);
+    expect(Array.from({ length: 1000 }, () => still.step(0.05, -0.5, true)).every((yaw) => yaw === 0)).toBe(true);
+  });
+});
+
+function watchRig() {
+  const player = { src: "", volume: 0.8, currentTime: 0, paused: false, ended: false, pause: vi.fn(), load: vi.fn(), removeAttribute: vi.fn() };
+  const links = { createObjectURL: vi.fn(() => "blob:film"), revokeObjectURL: vi.fn() };
+  const listener = { energy: vi.fn(() => 0.1), close: vi.fn() };
+  const state = { speaking: false, signal: null as AbortSignal | null };
+  const deps: WatchDeps = {
+    player,
+    links,
+    listen: vi.fn(() => listener),
+    characterSpeaking: () => state.speaking,
+    request: (_messages, signal) => {
+      state.signal = signal;
+      return (async function* (): AsyncGenerator<StreamEvent> {
+        await new Promise((resolve) => signal.addEventListener("abort", resolve));
+      })();
+    },
+    ready: () => true,
+    busy: () => false,
+    personSpeaking: () => false,
+    say: () => true,
+    isSaying: () => false,
+    hush: vi.fn(),
+    onDropped: vi.fn(),
+    onFailed: vi.fn(),
+    now: () => 0,
+    random: () => 0.5,
+  };
+  return { watch: new Watch(deps), player, links, listener, state, deps };
+}
+
+const film = () => new File(["x"], "film.mp4", { type: "video/mp4" });
+
+describe("together session", () => {
+  it("knows video from music and refuses other files", () => {
+    expect(mediaKind({ name: "a.mp4", type: "video/mp4" })).toBe("video");
+    expect(mediaKind({ name: "a.flac", type: "" })).toBe("music");
+    expect(mediaKind({ name: "a.html", type: "text/html" })).toBeNull();
+    expect(watchRig().watch.load(new File(["x"], "page.html", { type: "text/html" }))).toBe(false);
+  });
+
+  it("frees the file, restores the volume and stops work on leaving", () => {
+    const { watch, player, links, listener, state } = watchRig();
+    watch.load(new File(["x"], "song.mp3", { type: "audio/mpeg" }));
+    watch.startListening();
+    watch.askNow();
+    state.speaking = true;
+    watch.tick();
+    expect(player.volume).toBeLessThan(0.8);
+    watch.close();
+    expect(player.volume).toBe(0.8);
+    expect(player.removeAttribute).toHaveBeenCalledWith("src");
+    expect(links.revokeObjectURL).toHaveBeenCalledWith("blob:film");
+    expect(listener.close).toHaveBeenCalled();
+    expect(state.signal?.aborted).toBe(true);
+    expect(watch.isOpen()).toBe(false);
+    expect(watch.askNow()).toBe("unready");
+  });
+
+  it("listens for a beat only for music", () => {
+    const { watch, deps } = watchRig();
+    watch.load(film());
+    watch.startListening();
+    expect(deps.listen).not.toHaveBeenCalled();
+  });
+
+  it("ignores subtitles that finish reading after leaving", async () => {
+    const { watch } = watchRig();
+    watch.load(film());
+    const reading = watch.addSubtitles(new Blob(["00:00:01.000 --> 00:00:02.000\nhi"]));
+    watch.close();
+    expect(await reading).toBe(0);
+  });
+});
+
+function talk() {
+  const states: string[] = [];
+  const requests: unknown[] = [];
+  const conversation = new Conversation({
+    audio: { stop: vi.fn(), isPlaying: () => false, volume: () => 0 },
+    speech: new TextTimedSpeech(10),
+    stream: async function* (messages) {
+      requests.push(structuredClone(messages));
+      yield { type: "text", text: "Answer." } satisfies StreamEvent;
+    },
+    events: { onState: (next) => states.push(next), onCaption: () => undefined, onTool: () => undefined, onTurnStart: () => undefined, onError: () => undefined },
+  });
+  return { conversation, states, requests };
+}
+
+describe("saying a comment", () => {
+  it("speaks it without putting it in the history", async () => {
+    const { conversation, states, requests } = talk();
+    expect(conversation.say("Nice view.")).toBe(true);
+    expect(conversation.isSayingAside()).toBe(true);
+    conversation.tick(5000);
+    expect(states).toEqual(["speaking", "listening"]);
+    expect(conversation.history).toEqual([]);
+    await conversation.send("hello");
+    conversation.tick(5000);
+    expect(requests).toEqual([[{ role: "user", content: "hello" }]]);
+    expect(conversation.history.map((message) => message.content)).toEqual(["hello", "Answer."]);
+  });
+
+  it("keeps a stopped comment out of the history and refuses while busy", async () => {
+    const { conversation } = talk();
+    await conversation.send("hello");
+    expect(conversation.say("Over you.")).toBe(false);
+    expect(conversation.isSayingAside()).toBe(false);
+    conversation.tick(5000);
+    conversation.say("A long remark about the view.");
+    conversation.tick(100);
+    conversation.stop("stop");
+    expect(conversation.history.map((message) => message.content)).toEqual(["hello", "Answer."]);
+  });
+});
+
+describe("comment requests", () => {
+  const config: RoomConfig = { baseUrl: "http://brain:1", apiKey: "", model: "arty", vrmUrl: "/x.vrm" };
+  const bodyOf = (active: RoomConfig) => JSON.parse(chatRequest(active, [], new AbortController().signal)[1].body as string) as Record<string, unknown>;
+
+  it("turns tools off for a comment only, and not for a plain server", () => {
+    expect(bodyOf({ ...config, toolsOff: true }).tool_choice).toBe("none");
+    expect(bodyOf(config)).not.toHaveProperty("tool_choice");
+    expect(bodyOf({ ...config, toolsOff: true, plain: true })).not.toHaveProperty("tool_choice");
+  });
+
+  it("does not report a talk-over of a comment against an earlier turn", async () => {
+    const fetchImpl = vi.fn(async () => new Response(""));
+    const turns = new TurnReporter(() => "id-1", fetchImpl as unknown as typeof fetch);
+    turns.tag(config, true);
+    turns.forget();
+    await turns.reportTalkOver("Nice view.");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});

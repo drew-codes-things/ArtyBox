@@ -55,6 +55,7 @@ import { HoldTracker, abandonHold } from "./hold";
 import { GestureTracker } from "./gestures";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
+import { setupTogether, type Together } from "./together/panel";
 import type { VisibilityRules } from "./addons/outfit";
 
 const REDUCED_MOTION_KEY = "artybox.reduced-motion";
@@ -83,6 +84,7 @@ const MODEL_PROMPT_ASK = "This server did not list its models. Type the model na
 const PLAIN_NOTICE = "Plain chat server mode: the Arty-only extras are off.";
 const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type one if the server needs it.";
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
+const HELD_FILM_NOTICE = "Not sent while the file plays, as that may be its sound. Check the message box, then press Send.";
 const HELD_SPEECH_NOTICE = "Not sent yet: that may include the reply's own voice or be cut short. Check the message box, then press Send.";
 const FORGOTTEN_NOTICE = "Connection forgotten. Use the Connection button to set a new one.";
 const VOICE_FALLBACK_NOTICES: Partial<Record<VoiceFallback, string>> = {
@@ -145,6 +147,7 @@ const dom = {
   setupFile: element<HTMLInputElement>("setup-file"),
   setupNote: element<HTMLElement>("setup-note"),
   connection: element<HTMLButtonElement>("connection"),
+  together: element<HTMLButtonElement>("together-toggle"),
   header: element<HTMLElement>("bar"),
   main: element<HTMLElement>("bottom"),
 };
@@ -201,6 +204,7 @@ function setState(state: AvatarState): void {
   dom.status.textContent = STATE_LABELS[state];
   stage?.avatar.setState(state);
   dom.stop.hidden = !conversation.isBusy();
+  together?.followSpeech();
 }
 
 async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): AsyncGenerator<Event> {
@@ -224,6 +228,7 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
 const serverGate = new SettleGate();
 const turns = new TurnReporter();
 let handsFree: HandsFreeSwitch | null = null;
+let together: Together | null = null;
 const light = setupHealthLight({
   button: dom.health,
   panel: dom.healthPanel,
@@ -295,6 +300,7 @@ function frame(now: number): void {
   if (stage && presence.inRoom && !portraitOnly.value) {
     stage.avatar.setMouth(result.mouth);
     stage.avatar.setEmotion(result.emotion);
+    together?.animate(stage.avatar, stage.room, deltaSeconds, reducedMotion.value);
     stage.avatar.update(deltaSeconds);
     stage.room.setAmbience(result.level);
     stage.room.setWaving(stage.avatar.isWaving());
@@ -608,10 +614,12 @@ const submit = presence.whenPresent((text: string): void => {
     return;
   }
   dom.message.value = "";
+  together?.personSaid(text);
   void conversation.send(text);
 });
 
 function stopReply(reason: "stop" | "exit" | "barge-in"): InterruptRecord | null {
+  together?.interrupt();
   const record = conversation.stop(reason);
   dom.stop.hidden = true;
   if (record && record.failures.length > 0) showNotice(`Stopped, but part of it did not stop cleanly: ${record.failures.join("; ")}`);
@@ -623,6 +631,37 @@ function talkOver(): void {
   if (record) void turns.reportTalkOver(record.spokenText);
 }
 
+function holdSpeech(spoken: SpokenBox, text: string, notice: string): void {
+  spoken.keep(text);
+  showNotice(notice);
+}
+
+function setupComments(): Together {
+  return setupTogether({
+    toggle: dom.together,
+    request: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true }, messages, signal, SERVER_CHECK_WAIT_MS)),
+    ready: () => config !== null && presence.inRoom,
+    busy: () => conversation.isBusy(),
+    personSpeaking: () => dom.ptt.dataset.active === "true" || dom.handsFree.dataset.state === "hearing",
+    say: (text) => {
+      turns.forget();
+      return conversation.say(text);
+    },
+    isSaying: () => conversation.isSayingAside(),
+    hush: () => {
+      conversation.stop("stop");
+      dom.stop.hidden = true;
+    },
+    characterSpeaking: () => document.body.dataset.state === "speaking" && !audio.isMuted(),
+    unlockAudio: () => audio.unlock(),
+    showNotice,
+    onFailed: (message) => {
+      showNotice(`No comment: ${config?.plain ? plainWording(message) : message}`);
+      void light.check();
+    },
+  });
+}
+
 function setupVoiceSwitch(cancelHold: () => void): void {
   const spoken = new SpokenBox(dom.message);
   handsFree = setupHandsFree({
@@ -632,11 +671,8 @@ function setupVoiceSwitch(cancelHold: () => void): void {
     isReplying: () => conversation.isBusy() && document.body.dataset.state === "speaking",
     replyText: () => speech.fullText(),
     talkOver,
-    send: (text) => spoken.send(text, submit),
-    hold: (text) => {
-      spoken.keep(text);
-      showNotice(HELD_SPEECH_NOTICE);
-    },
+    send: (text) => (together?.isPlaying() ? holdSpeech(spoken, text, HELD_FILM_NOTICE) : spoken.send(text, submit)),
+    hold: (text) => holdSpeech(spoken, text, HELD_SPEECH_NOTICE),
     onTranscript: (text) => spoken.show(text),
     onMuted: (muted) => {
       if (muted) light.health.setMic("muted");
@@ -718,6 +754,7 @@ function setupPushToTalk(): () => void {
 }
 
 function leaveRoom(): void {
+  together?.close();
   handsFree?.off();
   stopReply("exit");
   presence.leave();
@@ -1023,6 +1060,7 @@ async function boot(): Promise<void> {
   fillBackgroundChoices();
   wireControls();
   setupVoiceSwitch(setupPushToTalk());
+  together = setupComments();
   dom.reduced.checked = reducedMotion.value;
   showCaption(dom.captions, GREETING);
   announce([GREETING]);

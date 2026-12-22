@@ -7,6 +7,7 @@ export interface RoomConfig {
   accessHeaders?: Record<string, string>;
   holdBody?: (body: string) => string;
   turnId?: string;
+  toolsOff?: boolean;
 }
 
 export const DEFAULT_VRM_URL = `${import.meta.env.BASE_URL}avatars/default.vrm`;
