@@ -8,6 +8,7 @@ import { DUCKED_SHARE, MAX_DUCK_MS, Ducker } from "../src/together/duck";
 import { BeatTracker, CLOCK_CYCLE_SECONDS, LOOK_EVERY_MAX_SECONDS, PersonGlance, SWAY_ANGLE, Sway } from "../src/together/motion";
 import { Watch, mediaKind, type WatchDeps } from "../src/together/watch";
 import { TextTimedSpeech } from "../src/visemes";
+import { MAX_SUBTITLE_BYTES } from "../src/together/subtitles";
 
 describe("ducking", () => {
   it("lowers the volume while speaking and puts it back exactly", () => {
@@ -149,6 +150,31 @@ describe("together session", () => {
     watch.load(film());
     watch.startListening();
     expect(deps.listen).not.toHaveBeenCalled();
+  });
+
+  it("reads UTF-16 subtitles by their byte order mark", async () => {
+    const text = "\uFEFF1\r\n00:00:01,000 --> 00:00:02,000\r\nhéllo\r\n";
+    const little = Buffer.from(text, "utf16le");
+    for (const bytes of [little, Buffer.from(little).swap16()]) {
+      const { watch } = watchRig();
+      watch.load(film());
+      expect(await watch.addSubtitles(new Blob([new Uint8Array(bytes)]))).toBe(1);
+    }
+  });
+
+  it("reads no further into a subtitle file than the size cap", async () => {
+    const { watch } = watchRig();
+    watch.load(film());
+    const late = "\n\n00:00:01.000 --> 00:00:02.000\ntoo far in";
+    expect(await watch.addSubtitles(new Blob(["x".repeat(MAX_SUBTITLE_BYTES), late]))).toBe(0);
+  });
+
+  it("ignores subtitles that finish reading after another file was opened", async () => {
+    const { watch } = watchRig();
+    watch.load(film());
+    const reading = watch.addSubtitles(new Blob(["00:00:01.000 --> 00:00:02.000\nhi"]));
+    watch.load(film());
+    expect(await reading).toBe(0);
   });
 
   it("ignores subtitles that finish reading after leaving", async () => {

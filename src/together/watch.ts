@@ -2,7 +2,7 @@ import { Commentary, type AskOutcome, type CommentaryDeps, type Frequency } from
 import { Ducker, type VolumeControl } from "./duck";
 import { Sway } from "./motion";
 import { fileTitle } from "./prompt";
-import { MAX_SUBTITLE_BYTES, parseSubtitles } from "./subtitles";
+import { MAX_SUBTITLE_BYTES, decodeSubtitles, parseSubtitles } from "./subtitles";
 
 export interface Player extends VolumeControl {
   src: string;
@@ -115,7 +115,7 @@ export class Watch {
 
   async addSubtitles(file: Blob): Promise<number> {
     const generation = this.generation;
-    const cues = parseSubtitles(await file.slice(0, MAX_SUBTITLE_BYTES).text());
+    const cues = parseSubtitles(decodeSubtitles(await file.slice(0, MAX_SUBTITLE_BYTES).arrayBuffer()));
     if (generation !== this.generation || !this.url) return 0;
     if (cues.length > 0) this.commentary.setCues(cues);
     return cues.length;

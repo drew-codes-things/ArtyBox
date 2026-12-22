@@ -15,6 +15,7 @@ const SECONDS_PER_MINUTE = 60;
 const SECONDS_PER_HOUR = 3600;
 const TIMING = /^\s*((?:\d{1,3}:)?\d{1,2}:\d{2}(?:[.,]\d{1,3})?)\s*-->\s*((?:\d{1,3}:)?\d{1,2}:\d{2}(?:[.,]\d{1,3})?)/;
 const MARKUP = /<[^<>]*>|\{[^{}]*\}/g;
+const CUE_NUMBER = /^\s*\d+\s*$/;
 const UNSEEN_CHARACTERS = /[\p{Cc}\p{Cf}<>]+/gu;
 
 export function plainText(text: string, limit: number): string {
@@ -28,22 +29,36 @@ function secondsOf(stamp: string): number {
   return hours * SECONDS_PER_HOUR + minutes * SECONDS_PER_MINUTE + seconds;
 }
 
-function cueFrom(block: string): Cue | null {
-  const lines = block.split("\n");
-  const at = lines.findIndex((line) => TIMING.test(line));
-  if (at < 0) return null;
-  const [, from, to] = TIMING.exec(lines[at])!;
+function cueFrom(timing: string, body: readonly string[]): Cue | null {
+  const [, from, to] = TIMING.exec(timing)!;
   const start = secondsOf(from);
   const end = secondsOf(to);
-  const text = plainText(lines.slice(at + 1).join("\n").replace(MARKUP, ""), MAX_CUE_CHARS);
+  const text = plainText(body.join("\n").replace(MARKUP, ""), MAX_CUE_CHARS);
   return text && end > start ? { start, end, text } : null;
+}
+
+function cuesIn(block: string): Cue[] {
+  const lines = block.split("\n");
+  const timings = lines.flatMap((line, index) => (TIMING.test(line) ? [index] : []));
+  return timings.flatMap((at, order) => {
+    const next = timings[order + 1];
+    const body = lines.slice(at + 1, next);
+    if (next !== undefined && CUE_NUMBER.test(body.at(-1) ?? "")) body.pop();
+    return cueFrom(lines[at], body) ?? [];
+  });
+}
+
+export function decodeSubtitles(bytes: ArrayBuffer): string {
+  const [first, second] = new Uint8Array(bytes.slice(0, 2));
+  if (first === 0xff && second === 0xfe) return new TextDecoder("utf-16le").decode(bytes);
+  if (first === 0xfe && second === 0xff) return new TextDecoder("utf-16be").decode(bytes);
+  return new TextDecoder().decode(bytes);
 }
 
 export function parseSubtitles(source: string): Cue[] {
   const cues: Cue[] = [];
   for (const block of source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split(/\n[ \t]*\n/)) {
-    const cue = cueFrom(block);
-    if (cue) cues.push(cue);
+    cues.push(...cuesIn(block).slice(0, MAX_CUES - cues.length));
     if (cues.length >= MAX_CUES) break;
   }
   return cues.sort((first, second) => first.start - second.start);

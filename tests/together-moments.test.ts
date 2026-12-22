@@ -45,6 +45,20 @@ describe("subtitle parsing", () => {
     expect(lines.join(" ")).not.toContain("line 21 ");
   });
 
+  it("splits cues that have no blank line between them", () => {
+    const packed = "1\n00:00:01,000 --> 00:00:02,000\nfirst\n2\n00:00:03,000 --> 00:00:04,000\nsecond\n00:00:05,000 --> 00:00:06,000\n1984";
+    expect(parseSubtitles(packed).map((cue) => cue.text)).toEqual(["first", "second", "1984"]);
+  });
+
+  it("caps the cues of a file with no blank lines", () => {
+    expect(parseSubtitles("00:00:01.000 --> 00:00:02.000\nx\n".repeat(MAX_CUES + 5))).toHaveLength(MAX_CUES);
+  });
+
+  it("sends at most the last two lines", () => {
+    const cues = [1, 2, 3, 4].map((at) => ({ start: at, end: at + 0.5, text: `line ${at}` }));
+    expect(nearbyLines(cues, 5)).toEqual(["line 3", "line 4"]);
+  });
+
   it("measures the quiet ahead", () => {
     const cues = [{ start: 10, end: 12, text: "a" }];
     expect(quietAhead(cues, 4)).toBe(6);
