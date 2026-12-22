@@ -36,6 +36,7 @@ test("the end of a host is what tells who owns it", () => {
     "http://192.0.2.7:8787": "192.0.2.7",
     "http://[2001:db8::1]:8787": "[2001:db8::1]",
     "https://brain.ex\u0430mple.test": "xn--exmple-4nf.test",
+    "https://brain.bank.com.xn--p1ai": "bank.com.xn--p1ai",
   };
   for (const [address, end] of Object.entries(ends)) assert.equal(hostEnd(address), end, address);
   assert.equal(serverOrigin("https://ex\u0430mple.test"), "https://xn--exmple-4nf.test");
