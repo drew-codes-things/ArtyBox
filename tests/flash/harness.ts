@@ -42,7 +42,7 @@ const SPOKEN = "Oh my, what a lovely day for a walk, is it not? Yes! Absolutely,
 function draw(): boolean {
   avatar.update(1 / FRAMES_PER_SECOND);
   room.setWaving(avatar.isWaving());
-  return room.render(1 / FRAMES_PER_SECOND, avatar.look);
+  return room.render(1 / FRAMES_PER_SECOND, true, avatar.look);
 }
 
 async function show(url: string): Promise<void> {

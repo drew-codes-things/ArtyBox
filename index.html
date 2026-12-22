@@ -20,11 +20,13 @@
         <button type="button" id="tools-toggle" class="tools-toggle" aria-expanded="false" aria-controls="tools-more">Menu</button>
         <button type="button" id="camera-toggle" aria-pressed="false">Full length</button>
         <button type="button" id="mute" aria-pressed="false">Mute</button>
+        <button type="button" id="stream-pause" aria-pressed="false" hidden>Hide stream</button>
         <button type="button" id="exit" class="danger">Exit</button>
       </div>
       <div class="tools tools-more" id="tools-more">
         <label class="check"><input type="checkbox" id="reduced-motion" /> Reduce motion</label>
         <label class="check"><input type="checkbox" id="portrait-mode" /> Portrait mode</label>
+        <label class="check"><input type="checkbox" id="job-helper" /> Job helper</label>
         <label class="check">Body movement <select id="body-motion"><option value="off">Off</option><option value="gentle">Gentle</option><option value="normal" selected>Normal</option><option value="lively">Lively</option></select></label>
         <label class="check">AI model <select id="ai-model" disabled><option value="arty">Arty</option></select></label>
         <label class="check">Background <select id="background"></select></label>
@@ -32,8 +34,18 @@
         <label class="check" id="character-choice" hidden>Character <select id="character"></select></label>
         <button type="button" id="load-vrm">Load VRM</button>
         <button type="button" id="addons-toggle" aria-expanded="false" aria-controls="addons">Add-ons</button>
+        <button type="button" id="stream-toggle" aria-expanded="false" aria-controls="stream-panel">Stream</button>
+        <button type="button" id="together-toggle" aria-expanded="false" aria-controls="together">Together</button>
         <button type="button" id="connection">Connection</button>
         <label class="check"><input type="checkbox" id="face-guess" checked /> Guess feelings</label>
+        <label class="check"><input type="checkbox" id="auto-camera" aria-label="Camera director" /> Director</label>
+        <span class="moves" id="moves" role="group" aria-label="Move the character" aria-describedby="moves-note" hidden>
+          <span class="sr-only" id="moves-note"></span>
+          <button type="button" id="move-closer" aria-describedby="moves-note">Step closer</button>
+          <button type="button" id="move-back" aria-describedby="moves-note">Step back</button>
+          <button type="button" id="move-wander" aria-describedby="moves-note">Walk around</button>
+          <button type="button" id="move-return" aria-describedby="moves-note">Come back</button>
+        </span>
         <input type="file" id="vrm-file" accept=".vrm" hidden />
       </div>
       <p id="status" class="status" role="status" aria-live="polite">Listening</p>
@@ -62,6 +74,8 @@
       <div id="addons-list"></div>
     </section>
 
+    <section id="stream-panel" class="addons" role="region" aria-label="Stream output" hidden></section>
+
     <main class="bottom" id="bottom">
       <p id="notice" class="notice" role="alert" hidden></p>
       <div id="outfit-ask" class="outfit-ask" role="group" aria-label="Outfit change" hidden>
@@ -75,12 +89,20 @@
         <button type="button" id="turn-left" aria-label="Turn view left">&#8630;</button>
         <button type="button" id="turn-right" aria-label="Turn view right">&#8631;</button>
         <button type="button" id="view-reset" aria-label="Reset view">Reset</button>
+        <button type="button" id="camera-director" aria-pressed="true" aria-label="Auto camera director" hidden>Auto</button>
       </div>
       <p id="captions" class="captions" aria-hidden="true" data-testid="captions"></p>
       <p id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="false"></p>
       <p id="handsfree-note" class="handsfree-note" hidden>Hands-free keeps the mic open. Your browser or app may send the audio to its speech service.</p>
       <button type="button" id="handsfree" class="handsfree" data-state="off" aria-pressed="false" hidden>Hands-free: off</button>
+      <div id="heard-line" class="heard-line" role="group" aria-label="Heard during the film" hidden>
+        <p><strong>Heard during the film, not sent:</strong> <span id="heard-words"></span></p>
+        <button type="button" id="heard-send" aria-label="Send the line heard during the film">Send</button>
+        <button type="button" id="heard-drop" aria-label="Drop the line heard during the film">Drop</button>
+      </div>
       <form id="composer" class="composer" autocomplete="off">
+        <section id="jobs-panel" class="jobs-panel" aria-label="Jobs" hidden></section>
+        <button type="button" id="jobs-waiting" class="jobs-waiting" aria-expanded="false" aria-controls="jobs-panel" hidden></button>
         <button type="button" id="ptt" class="ptt" hidden aria-label="Hold to talk">Hold to talk</button>
         <input id="message" type="text" placeholder="Say something to Arty" aria-label="Message to Arty" maxlength="2000" />
         <button type="submit" id="send">Send</button>

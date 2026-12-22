@@ -2,15 +2,18 @@ import * as THREE from "three";
 import { BackgroundHost, applyBackground, type AppliedBackground, type BackgroundFrame, type BackgroundId } from "./backgrounds";
 import { avatarClearDistance, closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "./framing";
 import { visibleArea } from "./visiblearea";
-import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type OrbitState } from "./orbit";
+import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type CameraPose, type OrbitState } from "./orbit";
 import { SceneryLayer } from "./scenery/layer";
 import { SwapGate } from "./swapgate";
 import type { SceneryChoice } from "./scenery/mood";
 import type { Emotion } from "./cues/protocol";
+import { CAMERA_FOLLOW_RATE, keepHeadInFrame, shotFraming, type Figure, type Lens } from "./shotframing";
+import type { ShotName } from "./shots";
+import type { Spot } from "./walk";
 
 export type CameraMode = "close" | "full";
 
-const CAMERA_SMOOTHING = 3.5;
+const DIRECTED_SMOOTHING = 1.4;
 const FOV = 28;
 const FOG_MARGIN = 1.5;
 
@@ -34,7 +37,12 @@ export class Room {
   private clock = 0;
   private waving = false;
   private waveEase = 0;
+  private inset = { left: 0, top: 0 };
   private lookTarget = new THREE.Vector3();
+  private shot: ShotName | null = null;
+  private figure: Figure | null = null;
+  private spot: Spot = { x: 0, z: 0 };
+  private topInset = 0;
   private readonly backgroundFrame: BackgroundFrame = { clock: 0, delta: 0, ambience: 0, reduced: false };
   appliedBackground!: AppliedBackground;
 
@@ -85,6 +93,7 @@ export class Room {
   }
 
   mode(): CameraMode {
+    if (this.shot && this.figure) return this.shot === "full" ? "full" : "close";
     return this.orbit.zoom > (CLOSE_ZOOM + FULL_ZOOM) / 2 ? "full" : "close";
   }
 
@@ -96,8 +105,34 @@ export class Room {
     this.orbit = next;
   }
 
+  setShot(shot: ShotName | null): void {
+    this.shot = shot;
+  }
+
+  directedShot(): ShotName | null {
+    return this.shot;
+  }
+
+  setSubject(figure: Figure): void {
+    this.figure = figure;
+  }
+
+  setSpot(spot: Spot): void {
+    this.spot = spot;
+  }
+
+  setTopInset(inset: number): void {
+    this.topInset = inset;
+  }
+
   setAmbience(level: number): void {
     this.ambience = Math.min(1, Math.max(0, level));
+  }
+
+  setViewInset(left: number, top: number): void {
+    if (left === this.inset.left && top === this.inset.top) return;
+    this.inset = { left, top };
+    this.resize();
   }
 
   resize(): void {
@@ -108,19 +143,36 @@ export class Room {
     this.renderer.setSize(width, height, false);
     this.canvasCleared = true;
     this.camera.aspect = width / height;
+    if (this.inset.left || this.inset.top) this.camera.setViewOffset(width, height, (-this.inset.left * width) / 2, (-this.inset.top * height) / 2, width, height);
+    else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.keepFogBehindAvatar();
   }
 
-  private cameraGoal(): { position: THREE.Vector3; look: THREE.Vector3 } {
+  private lens(): Lens {
+    return { fov: FOV, aspect: this.camera.aspect, topInset: this.topInset };
+  }
+
+  private orbitPose(): CameraPose {
     const closeUp = closeUpFraming(this.focusHeight, this.bodyHeight, FOV, this.camera.aspect);
     const full = fullLengthFraming(this.footY, this.topY, FOV, this.camera.aspect);
-    const pose = cameraPose(
+    return cameraPose(
       { lookY: closeUp.lookY, distance: easeBetween(closeUp.distance, closeUp.waveDistance, this.waveEase), rise: closeUp.cameraY - closeUp.lookY },
       { lookY: full.lookY, distance: full.distance, rise: 0 },
       this.orbit,
     );
-    return { position: new THREE.Vector3(pose.x, pose.y, pose.z), look: new THREE.Vector3(0, pose.lookY, 0) };
+  }
+
+  private shotPose(shot: ShotName, figure: Figure): CameraPose {
+    const view = shotFraming(shot, figure, this.lens());
+    return cameraPose(view, view, { zoom: CLOSE_ZOOM, yaw: this.orbit.yaw, pitch: 0 });
+  }
+
+  private cameraGoal(): { position: THREE.Vector3; look: THREE.Vector3 } {
+    const figure = this.figure;
+    let pose = this.shot && figure ? this.shotPose(this.shot, figure) : this.orbitPose();
+    if (figure && (this.spot.x !== 0 || this.spot.z !== 0)) pose = keepHeadInFrame(pose, figure, this.spot, this.lens());
+    return { position: new THREE.Vector3(pose.x, pose.y, pose.z), look: new THREE.Vector3(pose.lookX ?? 0, pose.lookY, pose.lookZ ?? 0) };
   }
 
   private snapCamera(): void {
@@ -134,11 +186,12 @@ export class Room {
     this.waving = waving;
   }
 
-  render(deltaSeconds: number, characterLook = 0): boolean {
+  render(deltaSeconds: number, draw = true, characterLook = 0): boolean {
     this.clock += deltaSeconds;
     this.waveEase = this.reducedMotion ? 0 : stepWaveEase(this.waveEase, this.waving, deltaSeconds);
     const goal = this.cameraGoal();
-    const blend = this.reducedMotion ? 1 : 1 - Math.exp(-CAMERA_SMOOTHING * deltaSeconds);
+    const rate = this.shot ? DIRECTED_SMOOTHING : CAMERA_FOLLOW_RATE;
+    const blend = this.reducedMotion ? 1 : 1 - Math.exp(-rate * deltaSeconds);
     this.camera.position.lerp(goal.position, blend);
     this.lookTarget.lerp(goal.look, blend);
     this.camera.lookAt(this.lookTarget);
@@ -148,8 +201,8 @@ export class Room {
     frame.ambience = this.ambience;
     frame.reduced = this.reducedMotion;
     this.background.update(frame);
-    this.scenery.update(deltaSeconds, this.clock, this.reducedMotion, this.camera);
-    if (!this.mayDraw(this.backgroundLook + characterLook)) return false;
+    this.scenery.update(deltaSeconds, this.clock, this.reducedMotion, this.camera, draw);
+    if (!draw || !this.mayDraw(this.backgroundLook + characterLook)) return false;
     this.renderer.render(this.scene, this.camera);
     this.background.afterRender();
     return true;

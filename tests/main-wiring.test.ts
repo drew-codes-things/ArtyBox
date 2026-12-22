@@ -1,0 +1,464 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const seen = vi.hoisted(() => ({
+  film: null as null | { onPanel(open: boolean): void },
+  avatars: [] as { root: { position: { x: number; z: number }; rotation: { y: number } }; reducedMotion: boolean }[],
+  sent: [] as string[],
+  voice: null as null | { talkOver(): void; send(text: string): void },
+}));
+
+vi.mock("three", async (original) => ({
+  ...(await original<typeof import("three")>()),
+  WebGLRenderer: class {
+    readonly domElement: HTMLCanvasElement;
+    constructor({ canvas }: { canvas: HTMLCanvasElement }) {
+      this.domElement = canvas;
+    }
+    setPixelRatio(): void {}
+    setClearColor(): void {}
+    setSize(): void {}
+    render(): void {}
+    dispose(): void {}
+  },
+}));
+
+vi.mock("../src/avatar", async () => {
+  const THREE = await import("three");
+  return {
+    Avatar: class {
+      readonly root = new THREE.Group();
+      reducedMotion = false;
+      bodyHeld = false;
+      bodyMotionStrength = 1;
+      hasModel = false;
+      vrm: unknown = null;
+      private readonly bones = new Map<string, InstanceType<typeof THREE.Object3D>>();
+      constructor() {
+        seen.avatars.push(this);
+      }
+      reserveLoad(): number {
+        return 1;
+      }
+      isCurrentLoad(): boolean {
+        return true;
+      }
+      async loadFromUrl(): Promise<boolean> {
+        const bone = (name: string) => {
+          if (!this.bones.has(name)) this.bones.set(name, new THREE.Object3D());
+          return this.bones.get(name);
+        };
+        this.vrm = { scene: new THREE.Group(), humanoid: { getNormalizedBoneNode: bone } };
+        this.hasModel = true;
+        return true;
+      }
+      headHeight(): number {
+        return 1.35;
+      }
+      bodyHeight(): number {
+        return 1.6;
+      }
+      verticalExtent(): { bottom: number; top: number } {
+        return { bottom: 0, top: 1.63 };
+      }
+      currentState(): string {
+        return "listening";
+      }
+      needsWholeBody(): boolean {
+        return false;
+      }
+      isWaving(): boolean {
+        return false;
+      }
+      hasClip(): boolean {
+        return false;
+      }
+      triggerGesture(): boolean {
+        return false;
+      }
+      settleLoad(): void {}
+      setState(): void {}
+      setMouth(): void {}
+      setFeeling(): void {}
+      playCuedGesture(): boolean {
+        return false;
+      }
+      setSpeech(): void {}
+      stopSpeechMotion(): void {}
+      update(): void {}
+    },
+  };
+});
+
+vi.mock("../src/audio", () => ({
+  AudioQueue: class {
+    unlock(): void {}
+    stop(): void {}
+    isBlocked(): boolean {
+      return false;
+    }
+  },
+}));
+vi.mock("../src/figure", () => ({ measureFigure: () => ({ footY: 0, hipsY: 0.85, headY: 1.35, topY: 1.63, headHalfWidth: 0.13, bodyHeight: 1.6 }) }));
+vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} leaveRoom(): void {} } }));
+vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
+vi.mock("../src/together/panel", () => ({
+  setupTogether: (options: { onPanel(open: boolean): void }) => {
+    seen.film = options;
+    return { filmAudible: () => false, holdFilm: () => ({ release: () => {} }), personSaid: () => {}, interrupt: () => {}, followSpeech: () => {}, animate: () => {}, close: () => {} };
+  },
+}));
+vi.mock("../src/healthlight", () => ({
+  setupHealthLight: () => ({ check: async () => {}, health: { heardVoiceAnswer: () => {}, setMic: () => {}, micProblem: () => null, setVoice: () => {} } }),
+}));
+vi.mock("../src/handsfreeui", () => ({
+  setupHandsFree: (deps: { talkOver(): void; send(text: string): void }) => {
+    seen.voice = deps;
+    return { isOn: () => false, off: () => {}, skipFilmLine: () => {} };
+  },
+}));
+vi.mock("../src/conversation", () => ({
+  Conversation: class {
+    readonly history: unknown[] = [];
+    readonly cues = { guessesFromWords: true };
+    tick() {
+      return { mouth: { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 }, emotion: "neutral", level: 0 };
+    }
+    stop(): null {
+      return null;
+    }
+    isBusy(): boolean {
+      return false;
+    }
+    async send(text: string): Promise<void> {
+      seen.sent.push(text);
+    }
+    silence(): void {}
+    mouthSource(): string {
+      return "text";
+    }
+  },
+}));
+
+class FakeElement extends EventTarget {
+  readonly ownerDocument = { activeElement: null };
+  hidden = false;
+  disabled = false;
+  checked = false;
+  inert = false;
+  value = "";
+  textContent = "";
+  placeholder = "";
+  scrollTop = 0;
+  scrollHeight = 0;
+  dataset: Record<string, string> = {};
+  style: Record<string, string> = {};
+  selectedOptions: unknown[] = [];
+  private readonly attributes = new Map<string, string>();
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+  contains(): boolean {
+    return false;
+  }
+  append(): void {}
+  add(): void {}
+  replaceChildren(): void {}
+  focus(): void {}
+  setPointerCapture(): void {}
+  getBoundingClientRect() {
+    return { top: 0, bottom: 96, height: 800 };
+  }
+}
+
+function memory(initial: Record<string, string>) {
+  const items = new Map(Object.entries(initial));
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+  };
+}
+
+const FRAME_MS = 100;
+
+async function page(stored: Record<string, string> = {}, scope: object = {}) {
+  const elements = new Map<string, FakeElement>();
+  const element = (id: string): FakeElement => {
+    if (!elements.has(id)) elements.set(id, new FakeElement());
+    return elements.get(id)!;
+  };
+  element("stage").getBoundingClientRect = () => ({ top: 0, bottom: 800, height: 800 });
+  const body = new FakeElement();
+  let pending: ((now: number) => void) | null = null;
+  let now = performance.now();
+  const window = Object.assign(new EventTarget(), {
+    innerWidth: 1000,
+    innerHeight: 800,
+    devicePixelRatio: 1,
+    visualViewport: null,
+    location: { search: "", origin: "http://room.test" },
+    matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
+    prompt: () => null,
+    setTimeout,
+    setInterval,
+    clearInterval,
+    ...scope,
+  });
+  vi.stubGlobal("window", window);
+  vi.stubGlobal("document", { getElementById: element, body, createTextNode: (text: string) => text, createElement: () => new FakeElement(), addEventListener: () => {} });
+  vi.stubGlobal("localStorage", memory({ "artybox.base-url": "http://127.0.0.1:1", ...stored }));
+  const sessionStore = memory({});
+  vi.stubGlobal("sessionStorage", sessionStore);
+  vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
+  vi.stubGlobal("Option", class { disabled = false; });
+  vi.stubGlobal("ResizeObserver", class { observe(): void {} });
+  vi.stubGlobal("requestAnimationFrame", (callback: (now: number) => void) => {
+    pending = callback;
+    return 1;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => {
+    pending = null;
+  });
+  await import("../src/main");
+  await vi.waitFor(() => expect(body.dataset.ready).toBe("true"));
+  const run = (seconds: number): void => {
+    for (let frame = 0; frame < (seconds * 1000) / FRAME_MS; frame += 1) {
+      const callback = pending;
+      pending = null;
+      now += FRAME_MS;
+      callback?.(now);
+    }
+  };
+  const fire = (id: string, type: string, extra: object = {}): void => {
+    element(id).dispatchEvent(Object.assign(new Event(type, { cancelable: true }), extra));
+  };
+  const press = (id: string): void => fire(id, "click");
+  const type = (text: string): void => {
+    element("message").value = text;
+    fire("composer", "submit");
+  };
+  const toggle = (id: string, checked: boolean): void => {
+    element(id).checked = checked;
+    fire(id, "change");
+  };
+  const pressed = (id: string): string | null => element(id).getAttribute("aria-pressed");
+  const spot = () => ({ x: seen.avatars[0].root.position.x, z: seen.avatars[0].root.position.z });
+  return { element, run, fire, press, type, toggle, pressed, spot };
+}
+
+const DIRECTED = { "artybox.camera-director": "1" };
+const UNTIL_FULL_SHOT = 30;
+const WHEEL_TICK = { deltaY: -10, deltaMode: 0 };
+
+beforeEach(() => {
+  vi.resetModules();
+  seen.avatars.length = 0;
+  seen.sent.length = 0;
+  seen.voice = null;
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("the camera on the page", () => {
+  it("shows the full length button as pressed while the director holds a full shot", async () => {
+    const room = await page(DIRECTED);
+    room.run(3);
+    expect(room.pressed("camera-toggle")).toBe("false");
+    room.run(UNTIL_FULL_SHOT);
+    expect(room.pressed("camera-toggle")).toBe("true");
+  });
+
+  it("zooms from the full shot on screen when the wheel takes over", async () => {
+    const room = await page(DIRECTED);
+    room.run(UNTIL_FULL_SHOT);
+    room.fire("stage", "wheel", WHEEL_TICK);
+    expect(room.pressed("camera-director")).toBe("false");
+    expect(room.pressed("camera-toggle")).toBe("true");
+    room.run(1);
+    expect(room.pressed("camera-toggle")).toBe("true");
+  });
+
+  it("leaves a full shot with one press of the full length button, pressed or not yet repainted", async () => {
+    const room = await page(DIRECTED);
+    room.run(UNTIL_FULL_SHOT);
+    room.press("camera-toggle");
+    expect(room.pressed("camera-toggle")).toBe("false");
+    room.run(1);
+    expect(room.pressed("camera-toggle")).toBe("false");
+    room.press("camera-toggle");
+    expect(room.pressed("camera-toggle")).toBe("true");
+  });
+
+  it("keeps the button pressed when a tap on the view hands over a full shot", async () => {
+    const room = await page(DIRECTED);
+    room.run(UNTIL_FULL_SHOT);
+    room.fire("stage", "pointerdown", { pointerId: 1, clientX: 5, clientY: 5 });
+    room.fire("stage", "pointerup", { pointerId: 1 });
+    room.run(1);
+    expect(room.pressed("camera-director")).toBe("false");
+    expect(room.pressed("camera-toggle")).toBe("true");
+  });
+
+  it("pauses the director when the view is moved with the buttons", async () => {
+    const room = await page(DIRECTED);
+    room.run(1);
+    room.press("zoom-in");
+    expect(room.pressed("camera-director")).toBe("false");
+  });
+
+  it("does not count a quiet spell as idle while hands-free is hearing the person", async () => {
+    const room = await page(DIRECTED);
+    room.element("handsfree").dataset.state = "hearing";
+    room.run(UNTIL_FULL_SHOT);
+    expect(room.pressed("camera-toggle")).toBe("false");
+  });
+});
+
+describe("typed and spoken movement", () => {
+  it.each(["step back", "come back", "walk around", "Step closer."])("sends %j to the brain with the director off", async (text) => {
+    const room = await page();
+    room.type(text);
+    room.run(3);
+    expect(seen.sent).toEqual([text]);
+    expect(room.spot()).toEqual({ x: 0, z: 0 });
+  });
+
+  it("takes only the exact command with the director on", async () => {
+    const room = await page(DIRECTED);
+    room.type("step back");
+    room.type("step back from the plan");
+    room.run(3);
+    expect(seen.sent).toEqual(["step back from the plan"]);
+    expect(room.spot().z).toBeLessThan(0);
+    expect(room.element("message").value).toBe("");
+  });
+
+  it("stays home while the film panel is open", async () => {
+    const room = await page(DIRECTED);
+    room.type("step back");
+    room.run(3);
+    expect(room.spot().z).toBeLessThan(0);
+    seen.film!.onPanel(true);
+    expect(room.spot()).toEqual({ x: 0, z: 0 });
+    room.type("step back");
+    room.run(3);
+    expect(room.spot()).toEqual({ x: 0, z: 0 });
+    expect(room.element("move-back").disabled).toBe(true);
+    seen.film!.onPanel(false);
+    expect(room.element("move-back").disabled).toBe(false);
+    expect(seen.sent).toEqual([]);
+  });
+});
+
+describe("stopping a walk", () => {
+  async function walking() {
+    const room = await page(DIRECTED);
+    room.press("move-closer");
+    room.run(0.4);
+    expect(room.spot().z).toBeGreaterThan(0);
+    return room;
+  }
+
+  it.each([
+    ["Stop", (room: Awaited<ReturnType<typeof page>>) => room.press("stop")],
+    ["Escape", () => window.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }))],
+    ["talking over the reply", () => seen.voice!.talkOver()],
+    [
+      "Exit and coming back",
+      (room: Awaited<ReturnType<typeof page>>) => {
+        room.press("exit");
+        room.press("reenter");
+      },
+    ],
+  ])("stays where it was after %s", async (_name, stop) => {
+    const room = await walking();
+    stop(room);
+    const stopped = room.spot();
+    room.run(3);
+    expect(room.spot()).toEqual(stopped);
+  });
+});
+
+describe("moving from the menu", () => {
+  it("offers the movement buttons only while the director is on", async () => {
+    const room = await page();
+    expect(room.element("moves").hidden).toBe(true);
+    room.toggle("auto-camera", true);
+    expect(room.element("moves").hidden).toBe(false);
+    room.press("move-closer");
+    room.run(3);
+    expect(room.spot().z).toBeGreaterThan(0);
+    room.toggle("auto-camera", false);
+    expect(room.element("moves").hidden).toBe(true);
+    expect(room.spot()).toEqual({ x: 0, z: 0 });
+  });
+
+  it("disables them in portrait mode and says why", async () => {
+    const room = await page(DIRECTED);
+    const buttons = ["move-closer", "move-back", "move-wander", "move-return"];
+    expect(buttons.map((id) => room.element(id).disabled)).toEqual([false, false, false, false]);
+    expect(room.element("moves-note").textContent).toBe("");
+    room.toggle("portrait-mode", true);
+    expect(buttons.map((id) => room.element(id).disabled)).toEqual([true, true, true, true]);
+    expect(room.element("moves-note").textContent).toBe("Moving is unavailable in portrait mode.");
+    room.toggle("portrait-mode", false);
+    expect(room.element("move-back").disabled).toBe(false);
+  });
+
+  it("sends the character home as soon as reduced motion is switched on", async () => {
+    const room = await page(DIRECTED);
+    room.press("move-closer");
+    room.run(3);
+    room.toggle("reduced-motion", true);
+    expect(room.spot()).toEqual({ x: 0, z: 0 });
+  });
+});
+
+describe("the page inside the desktop app", () => {
+  const TYPED_KEY = "made-up-key";
+  const ADDRESS = "https://brain.example";
+  const STORED = { "artybox.base-url": ADDRESS, "artybox.server": "plain", "artybox.model": "plain-7b" };
+
+  function desktop(changes: object = {}) {
+    return { ask: vi.fn(() => TYPED_KEY), openServer: vi.fn(async (): Promise<string | null> => null), saveKey: vi.fn(async () => true), ...changes };
+  }
+
+  it("hands a typed key to the app and never to the page's own storage", async () => {
+    const bridge = desktop();
+    const room = await page(STORED, { ArtyBoxShell: bridge });
+    expect(bridge.openServer).toHaveBeenCalledWith(ADDRESS);
+    expect(bridge.saveKey).toHaveBeenCalledWith(ADDRESS, TYPED_KEY);
+    expect(sessionStorage.getItem("artybox.api-key")).toBeNull();
+    expect(localStorage.getItem("artybox.api-key")).toBeNull();
+    expect(room.element("notice").textContent).not.toContain("no safe place");
+  });
+
+  it("keeps saying that the key was not kept next to the other connection notices", async () => {
+    const room = await page(STORED, { ArtyBoxShell: desktop({ saveKey: async () => false }) });
+    await vi.waitFor(() => expect(room.element("notice").textContent).toContain("Plain chat server mode"));
+    expect(room.element("notice").textContent).toContain("no safe place for the key");
+    expect(room.element("notice").textContent.split("no safe place")).toHaveLength(2);
+  });
+
+  it("says so once when the app does not allow the server, and does not ask for it at the next start", async () => {
+    const bridge = desktop({ openServer: vi.fn(async () => Promise.reject(new Error("not allowed"))) });
+    const room = await page(STORED, { ArtyBoxShell: bridge });
+    expect(room.element("notice").textContent).toContain("until you allow it");
+    expect(bridge.openServer).toHaveBeenCalledOnce();
+    expect(bridge.ask).not.toHaveBeenCalled();
+    expect(localStorage.getItem("artybox.base-url")).toBeNull();
+  });
+
+  it("leaves the app's functions alone in a hosted build", async () => {
+    vi.stubEnv("VITE_ARTYBOX_HOSTED", "1");
+    const bridge = desktop();
+    await page(STORED, { ArtyBoxShell: bridge, history: { replaceState: () => {} }, location: { search: "", hash: "", pathname: "/", origin: "http://room.test" } });
+    for (const call of Object.values(bridge)) expect(call).not.toHaveBeenCalled();
+  });
+});

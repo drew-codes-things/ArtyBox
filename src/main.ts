@@ -4,6 +4,7 @@ import { Avatar, type AvatarState } from "./avatar";
 import { AudioQueue } from "./audio";
 import { setupHandsFree, type HandsFreeSwitch } from "./handsfreeui";
 import { setupHealthLight } from "./healthlight";
+import { setupJobHelper, type JobHelper } from "./helper/setup";
 import { micTrouble } from "./health";
 import { recognitionProblem } from "./handsfree";
 import { SpokenBox } from "./spokenbox";
@@ -11,6 +12,7 @@ import { TurnReporter } from "./turnreport";
 import { fetchModels, ModelSelection, type BrainModel } from "./models";
 import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, saveServerChoice, SERVER_CHECK_WAIT_MS, STORED_MODEL_KEY } from "./server";
 import { SettleGate, streamAfterSettle } from "./session";
+import { SHELL_KEY_PROMPT, ServerNotAllowedError, ShellSession, shellBridge } from "./shell";
 import { SentenceAnnouncer } from "./announcer";
 import { showCaption } from "./captions";
 import {
@@ -59,7 +61,13 @@ import { HoldTracker, abandonHold } from "./hold";
 import { GestureTracker } from "./gestures";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
+import { HeardLine, heardInFilm } from "./together/heardline";
+import { setupTogether, type Together } from "./together/panel";
+import type { FilmHold } from "./together/watch";
+import { wireDirection } from "./directorpanel";
 import type { VisibilityRules } from "./addons/outfit";
+import { setupStream } from "./mirror/controls";
+import { sampleLights } from "./mirror/lights";
 
 const REDUCED_MOTION_KEY = "artybox.reduced-motion";
 const PORTRAIT_KEY = "artybox.portrait";
@@ -68,6 +76,7 @@ const BODY_MOTION_KEY = "artybox.body-motion";
 const FACE_GUESS_KEY = "artybox.face-guess";
 const HOSTED = import.meta.env.VITE_ARTYBOX_HOSTED === "1";
 const AUTH_MODE = authMode(HOSTED, window.location.search);
+const SHELL = HOSTED ? null : shellBridge(window as unknown as Record<string, unknown>);
 const OWN_AVATARS = ownAvatarAllowance(AUTH_MODE, window as unknown as Record<string, unknown>);
 const BYTES_PER_MB = 1024 * 1024;
 const HOSTED_REFUSED_NOTICE = "Arty refused the key, so the character was not loaded.";
@@ -82,13 +91,14 @@ const PLAIN_GREETING = "Hello, how can I help you today?";
 const PLAIN_ASSISTANT_NAME = "The assistant";
 const BASE_URL_PROMPT = "Where is Arty's brain? Enter its address, for example https://arty.example";
 const BASE_URL_PROMPT_EDIT = "Brain address. Leave empty to forget the saved address and key.";
-const API_KEY_PROMPT = "API key for that brain (kept for this browser session only). Leave empty if it needs none.";
+const API_KEY_PROMPT = SHELL ? SHELL_KEY_PROMPT : "API key for that brain (kept for this browser session only). Leave empty if it needs none.";
 const SERVER_PROMPT = "Server type: auto, arty or plain. Auto detects it. Plain turns off the Arty-only extras for any OpenAI-compatible chat server.";
 const MODEL_PROMPT = "Model name for this server (leave empty to choose from its list when it has one).";
 const MODEL_PROMPT_ASK = "This server did not list its models. Type the model name to chat with.";
 const PLAIN_NOTICE = "Plain chat server mode: the Arty-only extras are off.";
 const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type one if the server needs it.";
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
+const HELD_FILM_NOTICE = "Not sent: the file was audible, so this may be its sound. Press Send or Drop beside that line.";
 const HELD_SPEECH_NOTICE = "Not sent yet: that may include the reply's own voice or be cut short. Check the message box, then press Send.";
 const FORGOTTEN_NOTICE = "Connection forgotten. Use the Connection button to set a new one.";
 const VOICE_FALLBACK_NOTICES: Partial<Record<VoiceFallback, string>> = {
@@ -113,6 +123,10 @@ const dom = {
   composer: element<HTMLFormElement>("composer"),
   message: element<HTMLInputElement>("message"),
   stop: element<HTMLButtonElement>("stop"),
+  heardLine: element<HTMLElement>("heard-line"),
+  heardWords: element<HTMLElement>("heard-words"),
+  heardSend: element<HTMLButtonElement>("heard-send"),
+  heardDrop: element<HTMLButtonElement>("heard-drop"),
   ptt: element<HTMLButtonElement>("ptt"),
   handsFree: element<HTMLButtonElement>("handsfree"),
   handsFreeNote: element<HTMLElement>("handsfree-note"),
@@ -153,6 +167,7 @@ const dom = {
   setupFile: element<HTMLInputElement>("setup-file"),
   setupNote: element<HTMLElement>("setup-note"),
   connection: element<HTMLButtonElement>("connection"),
+  together: element<HTMLButtonElement>("together-toggle"),
   header: element<HTMLElement>("bar"),
   main: element<HTMLElement>("bottom"),
 };
@@ -190,7 +205,21 @@ let liteTimer = 0;
 let greeted = false;
 let modelSelection: ModelSelection | null = null;
 let modelListVersion = 0;
+let characterChanged = (): void => undefined;
 let addons: AddonBrowser | null = null;
+
+const shellSession = SHELL ? new ShellSession(SHELL, () => localStorage.getItem(STORED_BASE_URL_KEY) ?? config?.baseUrl ?? "", () => showConnectionNotice(dom.notice.textContent)) : null;
+const sessionKeys = shellSession ?? sessionStorage;
+
+function showConnectionNotice(...parts: (string | null)[]): void {
+  const text = parts.filter(Boolean).join(" ");
+  const keyNotice = shellSession?.keyNotice() ?? "";
+  showNotice(text.includes(keyNotice) ? text : `${text} ${keyNotice}`.trim());
+}
+
+function ask(message: string, initial = ""): string | null {
+  return SHELL ? SHELL.ask(message, initial) : window.prompt(message, initial);
+}
 
 const presence = new Presence([dom.header, dom.main]);
 const announcer = new SentenceAnnouncer();
@@ -210,6 +239,7 @@ function setState(state: AvatarState): void {
   dom.status.textContent = STATE_LABELS[state];
   stage?.avatar.setState(state);
   dom.stop.hidden = !conversation.isBusy();
+  together?.followSpeech();
 }
 
 async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): AsyncGenerator<Event> {
@@ -220,8 +250,9 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
       handsFree?.off();
       window.setTimeout(() => showNotice(NATIVE_REFUSED_NOTICE), 0);
     } else if (isKeyRefusal(error)) {
-      forgetKey(sessionStorage);
+      forgetKey(sessionKeys);
       if (config) config = { ...config, apiKey: "" };
+      jobHelper?.connectionChanged();
       window.setTimeout(() => {
         if (promptForKey()) showNotice(KEY_SAVED_NOTICE);
       }, 0);
@@ -233,6 +264,8 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
 const serverGate = new SettleGate();
 const turns = new TurnReporter();
 let handsFree: HandsFreeSwitch | null = null;
+let jobHelper: JobHelper | null = null;
+let together: Together | null = null;
 const light = setupHealthLight({
   button: dom.health,
   panel: dom.healthPanel,
@@ -251,9 +284,9 @@ function askableOutfitIds(): string[] {
   return folderWardrobe.ids(stage.avatar.modelGeneration);
 }
 
-function turnConfig(): RoomConfig | null {
+function turnConfig(toolsOff: boolean): RoomConfig | null {
   const turn = turns.tag(config, handsFree?.isOn() ?? false);
-  return turn && { ...turn, outfitIds: askableOutfitIds() };
+  return turn && { ...turn, toolsOff, outfitIds: askableOutfitIds() };
 }
 
 const speech = new VoicedSpeech({
@@ -271,15 +304,33 @@ const speech = new VoicedSpeech({
   },
 });
 
+const direction = wireDirection({
+  stage: () => stage,
+  inView: () => !portraitOnly.value,
+  reducedMotion: () => reducedMotion.value,
+  notify: showNotice,
+});
+
+const streamOutput = setupStream(
+  { toggle: element<HTMLButtonElement>("stream-toggle"), pause: element<HTMLButtonElement>("stream-pause"), panel: element("stream-panel") },
+  {
+    avatar: () => (portraitOnly.value ? null : (stage?.avatar ?? null)),
+    lights: () => (stage ? sampleLights(stage.room.scene) : undefined),
+    advanceUnseen: () => advance(performance.now(), false),
+    notify: showNotice,
+  },
+);
+
 const conversation = new Conversation({
   audio,
   speech,
-  stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, turnConfig, messages, signal, SERVER_CHECK_WAIT_MS)),
+  stream: (messages, signal, toolsOff) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => turnConfig(toolsOff), messages, signal, SERVER_CHECK_WAIT_MS)),
   events: {
     onState: setState,
     onCaption: (spoken) => {
       lastSpoken = spoken;
       showCaption(dom.captions, spoken);
+      streamOutput.spoke(spoken);
       announce(announcer.push(spoken));
       dom.stop.hidden = !conversation.isBusy();
     },
@@ -291,8 +342,9 @@ const conversation = new Conversation({
     },
     onGesture: (name) => portraitOnly.value || (stage?.avatar.playCuedGesture(name) ?? false),
     onOutfit: (id) => outfitAsk.ask(id),
-    onTurnStart: () => {
-      outfitAsk.dismiss();
+    onTurnStart: (aside) => {
+      streamOutput.replyStarted();
+      if (!aside) outfitAsk.dismiss();
       announcer.reset();
       lastSpoken = "";
       dom.announcer.textContent = "";
@@ -324,7 +376,12 @@ const outfitAsk = new OutfitAsk(
 );
 
 function frame(now: number): void {
-  const elapsedMs = now - lastFrame;
+  advance(now, true);
+  frameHandle = requestAnimationFrame(frame);
+}
+
+function advance(now: number, draw: boolean): void {
+  const elapsedMs = Math.max(0, now - lastFrame);
   const deltaSeconds = Math.min(MAX_FRAME_SECONDS, elapsedMs / 1000);
   lastFrame = now;
   const result = conversation.tick(elapsedMs);
@@ -332,14 +389,22 @@ function frame(now: number): void {
   if (stage && presence.inRoom && !portraitOnly.value) {
     stage.avatar.setMouth(result.mouth);
     stage.avatar.setFeeling(result);
+    direction.tick(deltaSeconds);
+    together?.animate(stage.avatar, stage.room, deltaSeconds, reducedMotion.value);
     stage.avatar.setSpeech(result.level, lastSpoken);
     stage.avatar.update(deltaSeconds);
     stage.room.setAmbience(result.level);
     stage.room.setMood(result.emotion);
     stage.room.setWaving(stage.avatar.isWaving());
-    stage.room.render(deltaSeconds, stage.avatar.look);
+    stage.room.render(deltaSeconds, draw, stage.avatar.look);
+    showCameraMode(stage.room);
   }
-  frameHandle = requestAnimationFrame(frame);
+  streamOutput.tick();
+}
+
+function showCameraMode(room: Room): void {
+  const pressed = String(room.mode() === "full");
+  if (dom.camera.getAttribute("aria-pressed") !== pressed) dom.camera.setAttribute("aria-pressed", pressed);
 }
 
 function showMouthSource(): void {
@@ -355,6 +420,7 @@ function startLoops(): void {
       const now = performance.now();
       conversation.tick(now - lastFrame);
       lastFrame = now;
+      streamOutput.tick();
     }, LITE_TICK_MS);
     return;
   }
@@ -396,6 +462,7 @@ function ensureStage(): Stage | null {
     if (room.appliedBackground.id !== requested) commitBackground(room.appliedBackground, requested);
     room.setScenery(storedScenery(localStorage));
     const avatar = new Avatar({ reducedMotion: reducedMotion.value });
+    avatar.onReadyChange = () => characterChanged();
     room.scene.add(avatar.root);
     avatar.bodyMotionStrength = BODY_MOTION_STRENGTH[parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY))];
     stage = { room, avatar };
@@ -408,6 +475,7 @@ function ensureStage(): Stage | null {
 }
 
 function frameModel(active: Stage): void {
+  direction.figureLoaded();
   active.room.frame(active.avatar.headHeight(), active.avatar.bodyHeight(), active.avatar.verticalExtent());
 }
 
@@ -494,10 +562,12 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
     resolved = await resolveModelSource(requested, rules, isCurrent, pick);
   } catch (error) {
     showNotice(`Could not load the character: ${(error as Error).message}. Portrait mode is still available.`);
+    active.avatar.settleLoad(ticket);
     characterStage.failed(ticket);
     return false;
   }
   if (resolved === null || !isCurrent()) {
+    active.avatar.settleLoad(ticket);
     characterStage.failed(ticket);
     return false;
   }
@@ -526,6 +596,7 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
 
 function setPortraitMode(on: boolean): void {
   portraitOnly.value = on;
+  if (on) streamOutput.characterHidden();
   localStorage.setItem(PORTRAIT_KEY, on ? "1" : "0");
   dom.portraitMode.checked = on;
   dom.portrait.hidden = !on;
@@ -536,6 +607,7 @@ function setPortraitMode(on: boolean): void {
     if (active && !active.avatar.hasModel && config) void loadModel(config.vrmUrl, null, OWN_AVATARS.model);
     if (active) active.room.resize();
   }
+  direction.viewChanged();
   startLoops();
 }
 
@@ -574,6 +646,7 @@ function resetModelConversation(): void {
   lastSpoken = "";
   dom.announcer.textContent = "";
   showCaption(dom.captions, "");
+  streamOutput.clearCaption();
 }
 
 async function fillModelChoices(known: BrainModel[] | null = null): Promise<void> {
@@ -615,7 +688,7 @@ function assistantName(active: RoomConfig): string {
 }
 
 function askForModel(): string {
-  const typed = window.prompt(MODEL_PROMPT_ASK)?.trim() ?? "";
+  const typed = ask(MODEL_PROMPT_ASK)?.trim() ?? "";
   if (typed) localStorage.setItem(STORED_MODEL_KEY, typed);
   return typed;
 }
@@ -656,20 +729,55 @@ function applyReducedMotion(on: boolean): void {
     stage.avatar.reducedMotion = on;
     stage.room.reducedMotion = on;
   }
+  direction.motionChanged();
+}
+
+const spoken = new SpokenBox(dom.message);
+const heardLine = new HeardLine({ box: dom.heardLine, words: dom.heardWords, fallback: dom.message }, () => {
+  if (dom.notice.textContent === HELD_FILM_NOTICE) showNotice("");
+});
+
+function canSend(): boolean {
+  if (config) return true;
+  showNotice("ArtyBox has no usable config. See the README.");
+  return false;
 }
 
 const submit = presence.whenPresent((text: string): void => {
-  if (!config) {
-    showNotice("ArtyBox has no usable config. See the README.");
+  if (direction.command(text)) {
+    dom.message.value = "";
     return;
   }
+  if (!canSend()) return;
   dom.message.value = "";
+  together?.personSaid(text);
   void conversation.send(text);
 });
 
+const sendHeardLine = presence.whenPresent((): void => {
+  const words = heardLine.text;
+  if (!words || !canSend()) return;
+  dropHeardLine();
+  audio.unlock();
+  together?.personSaid(words);
+  void conversation.send(heardInFilm(words), true);
+});
+
+function dropHeardLine(): void {
+  handsFree?.skipFilmLine();
+  heardLine.clear();
+}
+
+function noteHeardLine(): void {
+  if (heardLine.text) showNotice(HELD_FILM_NOTICE);
+}
+
 function stopReply(reason: "stop" | "exit" | "barge-in"): InterruptRecord | null {
+  together?.interrupt();
+  if (reason !== "barge-in") dropHeardLine();
   const record = conversation.stop(reason);
   outfitAsk.dismiss();
+  direction.halt();
   stage?.avatar.stopSpeechMotion();
   dom.stop.hidden = true;
   if (record && record.failures.length > 0) showNotice(`Stopped, but part of it did not stop cleanly: ${record.failures.join("; ")}`);
@@ -681,8 +789,58 @@ function talkOver(): void {
   if (record) void turns.reportTalkOver(record.spokenText);
 }
 
+function showFilmWords(text: string): void {
+  spoken.clear();
+  heardLine.show(text);
+}
+
+function showPushedFilmWords(text: string): void {
+  spoken.clear();
+  heardLine.showPushed(text);
+}
+
+function holdSpeech(text: string, film: boolean): void {
+  if (film) {
+    showFilmWords(text);
+    noteHeardLine();
+    return;
+  }
+  spoken.keep(text);
+  showNotice(HELD_SPEECH_NOTICE);
+}
+
+function setupComments(): Together {
+  return setupTogether({
+    toggle: dom.together,
+    request: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true, unremembered: true, outfitIds: [] }, messages, signal, SERVER_CHECK_WAIT_MS)),
+    ready: () => config !== null && presence.inRoom,
+    busy: () => conversation.isBusy(),
+    personSpeaking: () => dom.ptt.dataset.active === "true" || dom.handsFree.dataset.state === "hearing",
+    say: (text, cues) => {
+      turns.forget();
+      return conversation.say(text, cues);
+    },
+    isSaying: () => conversation.isSayingAside(),
+    hush: () => {
+      conversation.stop("stop");
+      dom.stop.hidden = true;
+    },
+    characterSpeaking: () => document.body.dataset.state === "speaking" && !audio.isMuted(),
+    unlockAudio: () => audio.unlock(),
+    showNotice,
+    onFailed: (message) => {
+      showNotice(`No comment: ${config?.plain ? plainWording(message) : message}`);
+      void light.check();
+    },
+    onFilmPaused: () => {
+      if (dom.ptt.dataset.active !== "true") dropHeardLine();
+    },
+    onFilmClosed: dropHeardLine,
+    onPanel: (open) => direction.stayBesideFilm(open),
+  });
+}
+
 function setupVoiceSwitch(cancelHold: () => void): void {
-  const spoken = new SpokenBox(dom.message);
   handsFree = setupHandsFree({
     button: dom.handsFree,
     note: dom.handsFreeNote,
@@ -691,11 +849,9 @@ function setupVoiceSwitch(cancelHold: () => void): void {
     replyText: () => speech.fullText(),
     talkOver,
     send: (text) => spoken.send(text, submit),
-    hold: (text) => {
-      spoken.keep(text);
-      showNotice(HELD_SPEECH_NOTICE);
-    },
-    onTranscript: (text) => spoken.show(text),
+    hold: holdSpeech,
+    filmAudible: () => together?.filmAudible() ?? false,
+    onTranscript: (text, film) => (film ? showFilmWords(text) : spoken.show(text)),
     onMuted: (muted) => {
       if (muted) light.health.setMic("muted");
       else if (light.health.micProblem() === "muted") light.health.setMic(null);
@@ -705,6 +861,7 @@ function setupVoiceSwitch(cancelHold: () => void): void {
       dom.ptt.disabled = on;
       if (on) return;
       spoken.settle();
+      noteHeardLine();
       if (light.health.micProblem() === "muted") light.health.setMic(null);
     },
     onWorking: () => light.health.setMic(null),
@@ -719,14 +876,28 @@ function setupPushToTalk(): () => void {
   const Recognition = recognitionConstructor();
   if (!Recognition) return () => undefined;
   dom.ptt.hidden = false;
+  let filmHold: FilmHold | null = null;
+  const releaseFilm = (): boolean => {
+    const held = filmHold;
+    filmHold = null;
+    if (!held) return false;
+    const audible = held.wasAudible();
+    held.release();
+    return audible;
+  };
   const talk = new PushToTalk(Recognition, {
     onTranscript: (text) => {
       light.health.setMic(null);
-      dom.message.value = text;
+      if (filmHold?.wasAudible()) showPushedFilmWords(text);
+      else spoken.show(text);
     },
     onEnd: (finalText) => {
       dom.ptt.dataset.active = "false";
-      if (finalText) submit(finalText);
+      const filmAudible = releaseFilm();
+      if (!finalText) return spoken.clear();
+      if (!filmAudible) return spoken.send(finalText, submit);
+      showPushedFilmWords(finalText);
+      noteHeardLine();
     },
     onError: (message, code) => {
       showNotice(message);
@@ -740,13 +911,20 @@ function setupPushToTalk(): () => void {
     audio.unlock();
     stopReply("barge-in");
     dom.ptt.dataset.active = "true";
+    if (!filmHold) {
+      heardLine.startPush();
+      filmHold = together?.holdFilm() ?? null;
+    }
     talk.start();
   });
   const end = (source: string | number): void => {
     if (hold.release(source) === "end") talk.stop();
   };
   const abandon = (): void => {
-    if (abandonHold(hold, talk)) dom.ptt.dataset.active = "false";
+    if (!abandonHold(hold, talk)) return;
+    dom.ptt.dataset.active = "false";
+    spoken.settle();
+    if (releaseFilm()) noteHeardLine();
   };
   dom.ptt.addEventListener("pointerdown", (event) => {
     event.preventDefault();
@@ -766,6 +944,8 @@ function setupPushToTalk(): () => void {
   const cancelAll = (): void => {
     hold.cancel();
     talk.cancel();
+    spoken.settle();
+    releaseFilm();
   };
   window.addEventListener("pagehide", cancelAll);
   dom.exit.addEventListener("click", cancelAll);
@@ -776,6 +956,9 @@ function setupPushToTalk(): () => void {
 }
 
 function leaveRoom(): void {
+  streamOutput.switchOff();
+  streamOutput.closePanel();
+  together?.close();
   handsFree?.off();
   stopReply("exit");
   presence.leave();
@@ -798,8 +981,9 @@ function enterRoom(): void {
 function changeOrbit(change: (state: OrbitState) => OrbitState): void {
   const active = ensureStage();
   if (!active) return;
+  direction.cameraTouched();
   active.room.setOrbit(change(active.room.orbitState()));
-  dom.camera.setAttribute("aria-pressed", String(active.room.mode() === "full"));
+  showCameraMode(active.room);
 }
 
 const KEYBOARD_HOLD = "keyboard";
@@ -833,6 +1017,7 @@ function wireCameraGestures(): void {
     "wheel",
     (event) => {
       event.preventDefault();
+      direction.cameraTouched();
       apply(gestures.wheel(event.deltaY, event.deltaMode));
     },
     { passive: false },
@@ -862,6 +1047,8 @@ function wireControls(): void {
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && presence.inRoom) stopReply("stop");
   });
+  dom.heardSend.addEventListener("click", sendHeardLine);
+  dom.heardDrop.addEventListener("click", dropHeardLine);
   dom.exit.addEventListener("click", leaveRoom);
   dom.reenter.addEventListener("click", enterRoom);
   dom.mute.addEventListener("click", () => {
@@ -876,9 +1063,10 @@ function wireControls(): void {
   dom.camera.addEventListener("click", () => {
     const active = ensureStage();
     if (!active) return;
-    const full = active.room.mode() === "close";
-    active.room.setCameraMode(full ? "full" : "close");
-    dom.camera.setAttribute("aria-pressed", String(full));
+    const next = active.room.mode() === "close" ? "full" : "close";
+    direction.cameraTouched();
+    active.room.setCameraMode(next);
+    showCameraMode(active.room);
   });
   dom.toolsToggle.addEventListener("click", () => {
     const open = dom.header.dataset.menu !== "open";
@@ -934,14 +1122,21 @@ function wireControls(): void {
       setBackground,
       orbit: () => stage?.room.orbitState() ?? initialOrbit(),
       setOrbit: (orbit) => changeOrbit(() => orbit),
+      watchCharacter: (changed) => {
+        characterChanged = changed;
+      },
     },
     window,
     { nativeApp: AUTH_MODE === "native" },
   );
   addons = browser;
   dom.toolsToggle.addEventListener("click", () => {
-    if (dom.header.dataset.menu !== "open") browser.close();
+    if (dom.header.dataset.menu !== "open") {
+      browser.close();
+      streamOutput.closePanel();
+    }
   });
+  dom.exit.addEventListener("click", () => browser.leaveRoom());
   dom.connection.addEventListener("click", () => void changeConnection());
   window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", (event) => {
     if (localStorage.getItem(REDUCED_MOTION_KEY) === null) applyReducedMotion(event.matches);
@@ -955,37 +1150,38 @@ function wireControls(): void {
 type ConnectionEdit = "saved" | "forgotten" | "cancelled";
 
 function promptForKey(): boolean {
-  const entered = window.prompt(API_KEY_PROMPT);
+  const entered = ask(API_KEY_PROMPT);
   if (entered === null) {
     handsFree?.off();
     return false;
   }
   const apiKey = entered.trim();
-  saveKey(sessionStorage, apiKey);
+  saveKey(sessionKeys, apiKey);
   if (config) config = { ...config, apiKey };
+  jobHelper?.connectionChanged();
   void light.check();
   return true;
 }
 
 function askServerChoice(): { server: ReturnType<typeof parseServerSetting>; model: string } {
   const current = readServerChoice(localStorage);
-  const server = window.prompt(SERVER_PROMPT, current.server);
-  const model = window.prompt(MODEL_PROMPT, current.model);
+  const server = ask(SERVER_PROMPT, current.server);
+  const model = ask(MODEL_PROMPT, current.model);
   return { server: server === null ? current.server : parseServerSetting(server.trim().toLowerCase()), model: model === null ? current.model : model.trim() };
 }
 
 function editConnection(): ConnectionEdit {
   const current = localStorage.getItem(STORED_BASE_URL_KEY) ?? config?.baseUrl ?? "";
-  const entered = window.prompt(current ? BASE_URL_PROMPT_EDIT : BASE_URL_PROMPT, current);
+  const entered = ask(current ? BASE_URL_PROMPT_EDIT : BASE_URL_PROMPT, current);
   if (entered === null) return "cancelled";
   const baseUrl = entered.trim();
   if (!baseUrl) {
-    forgetConnection(localStorage, sessionStorage);
+    forgetConnection(localStorage, sessionKeys);
     return "forgotten";
   }
-  const typedKey = window.prompt(API_KEY_PROMPT);
-  const apiKey = typedKey === null ? keyToKeepWhenAddressChanges(current, baseUrl, sessionStorage.getItem(STORED_API_KEY_KEY)) : typedKey.trim();
-  saveConnection(localStorage, sessionStorage, { baseUrl, apiKey });
+  const typedKey = ask(API_KEY_PROMPT);
+  const apiKey = typedKey === null ? keyToKeepWhenAddressChanges(current, baseUrl, sessionKeys.getItem(STORED_API_KEY_KEY)) : typedKey.trim();
+  saveConnection(localStorage, sessionKeys, { baseUrl, apiKey });
   return "saved";
 }
 
@@ -993,12 +1189,14 @@ async function readConfig(): Promise<RoomConfig> {
   if (AUTH_MODE === "native") {
     return nativeConfig(window.location.origin, nativeBridge(window as unknown as Record<string, unknown>), import.meta.env.VITE_ARTY_MODEL);
   }
-  if (HOSTED) return hostedConfig(window.location.origin, sessionStorage, import.meta.env.VITE_ARTY_MODEL);
-  return loadConfig(publicEnv, (url) => fetch(url), readStoredConnection(localStorage, sessionStorage));
+  if (HOSTED) return hostedConfig(window.location.origin, sessionKeys, import.meta.env.VITE_ARTY_MODEL);
+  const found = await loadConfig(publicEnv, (url) => fetch(url), readStoredConnection(localStorage, sessionKeys));
+  return shellSession ? shellSession.open(found) : found;
 }
 
 function canFixByAsking(error: unknown): boolean {
   if (error instanceof MissingBaseUrlError) return true;
+  if (error instanceof ServerNotAllowedError) return false;
   return error instanceof ConfigError && localStorage.getItem(STORED_BASE_URL_KEY) !== null;
 }
 
@@ -1016,8 +1214,8 @@ let connectVersion = 0;
 function showConnected(active: RoomConfig, models: BrainModel[] | null): void {
   dom.aiModel.replaceChildren(new Option(active.model || assistantName(active), active.model));
   showAssistantName(assistantName(active));
-  const notices = [active.plain ? PLAIN_NOTICE : null, active.plain && !active.model ? NO_MODEL_NOTICE : null, insecureKeyWarning(active)].filter((notice) => notice !== null);
-  if (notices.length > 0) showNotice(notices.join(" "));
+  const notices = [active.plain ? PLAIN_NOTICE : null, active.plain && !active.model ? NO_MODEL_NOTICE : null, insecureKeyWarning(active)];
+  if (notices.some((notice) => notice !== null)) showConnectionNotice(...notices);
   if (active.plain && dom.captions.textContent === GREETING) showCaption(dom.captions, PLAIN_GREETING);
   void fillModelChoices(models);
 }
@@ -1030,7 +1228,7 @@ async function settleServerKind(base: RoomConfig, version: number): Promise<void
     showConnected(config, adapted.models);
   } catch (error) {
     if (version !== connectVersion) return;
-    showNotice(`Server check failed: ${(error as Error).message}`);
+    showConnectionNotice(`Server check failed: ${(error as Error).message}`);
     void fillModelChoices();
   }
 }
@@ -1047,17 +1245,19 @@ async function connect(): Promise<void> {
     const base = await readConfigOrAsk();
     config = base;
     light.health.setVoice("ok");
-    const keyMissing = needsKeyPrompt(base, localStorage, sessionStorage) || (HOSTED && base.apiKey === "");
+    const keyMissing = needsKeyPrompt(base, localStorage, sessionKeys) || (HOSTED && base.apiKey === "");
     if (keyMissing && mayPromptForKey(AUTH_MODE)) promptForKey();
     dom.aiModel.replaceChildren(new Option(config.model, config.model));
     showAssistantName("Arty");
     const warning = insecureKeyWarning(config);
-    if (warning) showNotice(warning);
+    if (warning) showConnectionNotice(warning);
     serverGate.hold(settleServerKind(config, version).then(() => void light.check()));
   } catch (error) {
+    if (error instanceof ServerNotAllowedError) localStorage.removeItem(STORED_BASE_URL_KEY);
     showNotice(error instanceof ConfigError ? error.message : `Config failed: ${(error as Error).message}`);
     void light.check();
   }
+  jobHelper?.connectionChanged();
 }
 
 async function changeConnection(): Promise<void> {
@@ -1070,6 +1270,7 @@ async function changeConnection(): Promise<void> {
     modelSelection = null;
     dom.aiModel.disabled = true;
     showNotice(FORGOTTEN_NOTICE);
+    jobHelper?.connectionChanged();
     void light.check();
     return;
   }
@@ -1079,12 +1280,14 @@ async function changeConnection(): Promise<void> {
 
 async function boot(): Promise<void> {
   if (HOSTED) {
-    seedSession(window.location, localStorage, sessionStorage, (cleanUrl) => window.history.replaceState(null, "", cleanUrl));
+    seedSession(window.location, localStorage, sessionKeys, (cleanUrl) => window.history.replaceState(null, "", cleanUrl));
     dom.connection.hidden = true;
   }
   fillBackgroundChoices();
   wireControls();
   setupVoiceSwitch(setupPushToTalk());
+  jobHelper = setupJobHelper({ config: () => config, settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS), inRoom: () => presence.inRoom });
+  together = setupComments();
   dom.reduced.checked = reducedMotion.value;
   dom.bodyMotion.value = parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY));
   dom.faceGuess.checked = storedFlag(FACE_GUESS_KEY, true);

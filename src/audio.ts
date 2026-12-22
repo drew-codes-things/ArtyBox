@@ -1,7 +1,9 @@
 import { keepAwake } from "./keepawake";
 import { rootMeanSquare } from "./volume";
+import type { Spectrum } from "./vowels";
 
 const ANALYSER_SIZE = 1024;
+const SPECTRUM_SMOOTHING = 0.5;
 
 export type ContextFactory = () => AudioContext;
 
@@ -10,6 +12,7 @@ export class AudioQueue {
   private analyser: AnalyserNode | null = null;
   private gain: GainNode | null = null;
   private samples = new Float32Array(ANALYSER_SIZE);
+  private frequencies = new Float32Array(ANALYSER_SIZE / 2);
   private queue: AudioBuffer[] = [];
   private current: AudioBufferSourceNode | null = null;
   private startedAt = 0;
@@ -35,6 +38,7 @@ export class AudioQueue {
     const context = this.createContext();
     const analyser = context.createAnalyser();
     analyser.fftSize = ANALYSER_SIZE;
+    analyser.smoothingTimeConstant = SPECTRUM_SMOOTHING;
     const gain = context.createGain();
     gain.gain.value = this.muted ? 0 : 1;
     analyser.connect(gain);
@@ -106,6 +110,12 @@ export class AudioQueue {
     if (!this.analyser || !this.current) return 0;
     this.analyser.getFloatTimeDomainData(this.samples);
     return rootMeanSquare(this.samples);
+  }
+
+  spectrum(): Spectrum | null {
+    if (!this.analyser || !this.current || this.context?.state !== "running") return null;
+    this.analyser.getFloatFrequencyData(this.frequencies);
+    return { decibels: this.frequencies, binHz: this.context.sampleRate / ANALYSER_SIZE };
   }
 
   setMuted(muted: boolean): void {

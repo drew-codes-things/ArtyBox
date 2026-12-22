@@ -104,7 +104,7 @@ export class SceneryLayer {
     this.mood = sceneryMoodFor(mood);
   }
 
-  update(deltaSeconds: number, clock: number, reduced: boolean, camera: THREE.Camera): void {
+  update(deltaSeconds: number, clock: number, reduced: boolean, camera: THREE.Camera, drawn = true): void {
     if (this.choice === "off" && this.fader.shown === null) return;
     this.fader.step(this.wanted(deltaSeconds), deltaSeconds);
     const { shown, amount } = this.fader;
@@ -115,7 +115,7 @@ export class SceneryLayer {
     }
     this.tintLights(LOOKS[shown], amount);
     if (reduced) this.removeParticles();
-    else this.drawParticles(shown, amount, deltaSeconds, clock, camera);
+    else if (drawn) this.drawParticles(shown, amount, deltaSeconds, clock, camera);
   }
 
   relight(): void {
