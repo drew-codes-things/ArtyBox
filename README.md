@@ -62,7 +62,7 @@ The badge can only show tools the stream names. A brain that runs its tools on t
 
 ## Touch reactions
 
-Tap or click the character: the head, an arm or hand, and the body (including legs) each get their own face and movement. Touch, mouse and pen all work. A drag still turns the camera and is not a tap, and neither is a press longer than 0.6 seconds or a two-finger pinch. A second tap while a reaction is running does nothing. While the character is speaking, the face and mouth are left to the speech and only the body moves. Reduced motion makes the movement much smaller. A VRMA clip that is playing keeps control of the body, so only the face reacts.
+Tap or click the character: the head, an arm or hand, and the body (including legs) each get their own face and movement. Touch, mouse and pen all work. A drag still turns the camera and is not a tap, and neither is a press longer than 0.6 seconds or a two-finger pinch. A tap while the character is already reacting or gesturing starts nothing, and a screen reader hears that the character is busy. While the character is speaking, the face and mouth are left to the speech and only the body moves. Reduced motion makes the movement much smaller. A VRMA clip that is playing keeps control of the body, so only the face reacts, and the announcement says only what moved. The buttons are not shown in portrait mode.
 
 Keyboard and screen reader users get the same three reactions from the Pat head, Tap arm and Poke body buttons, which show when focused, and each reaction is announced.
 

@@ -22,6 +22,7 @@ const HAND_BAND_TOP_SHARE = 0.6;
 
 export type AvatarState = "listening" | "thinking" | "speaking";
 export type GestureName = "wave" | "tilt" | "bounce" | "check";
+export type ReactionShown = "all" | "body" | "face";
 
 const BREATH_HZ = 0.27;
 const BREATH_CHEST = 0.018;
@@ -273,9 +274,13 @@ export class Avatar {
     return bone ? bone.getWorldPosition(new THREE.Vector3()) : null;
   }
 
-  react(area: TouchArea, side: TouchSide): boolean {
-    if (!this.vrm || this.photo || this.gesture) return false;
-    return this.reactions.start(area, side);
+  react(area: TouchArea, side: TouchSide): ReactionShown | null {
+    if (!this.vrm || this.photo || this.gesture) return null;
+    const body = !this.clipIsDriving();
+    const face = this.state !== "speaking";
+    if ((!body && !face) || !this.reactions.start(area, side)) return null;
+    if (body && face) return "all";
+    return body ? "body" : "face";
   }
 
   holdForPhoto(look: PhotoLook): void {
