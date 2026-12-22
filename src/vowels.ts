@@ -22,6 +22,13 @@ const MAX_VOICE_OFFSET_DB = 8;
 const MIN_HEARD_SHAPES = 2;
 const LEARN_RATE = 0.05;
 const TEMPLATE_STEP_HZ = 25;
+const FIRST_FORMANT_LOW_HZ = [150, 450] as const;
+const FIRST_FORMANT_HIGH_HZ = [450, 750] as const;
+const BACK_SECOND_FORMANT_HZ = [800, 1750] as const;
+const FRONT_SECOND_FORMANT_HZ = [1850, 3200] as const;
+const CLOSE_VOWEL_LEAD_DB = 5;
+const OO_FROM_DB = 8;
+const IH_UP_TO_DB = 3;
 
 const FORMANTS: Record<VowelShape, readonly [number, number, number]> = {
   aa: [750, 1150, 2600],
@@ -79,6 +86,21 @@ function distance(a: number[], b: number[]): number {
   return Math.sqrt(sum / BAND_COUNT);
 }
 
+function leadDb(spectrum: Spectrum, over: readonly [number, number], under: readonly [number, number]): number {
+  return peakBetween(spectrum, over[0], over[1]) - peakBetween(spectrum, under[0], under[1]);
+}
+
+function isOoOrIh(spectrum: Spectrum, nearest: VowelShape | null): boolean {
+  if (nearest === "ou" || nearest === "ih") return true;
+  return nearest !== "ee" && leadDb(spectrum, FIRST_FORMANT_LOW_HZ, FIRST_FORMANT_HIGH_HZ) > CLOSE_VOWEL_LEAD_DB;
+}
+
+function ooOrIh(spectrum: Spectrum): VowelShape | null {
+  const backLead = leadDb(spectrum, BACK_SECOND_FORMANT_HZ, FRONT_SECOND_FORMANT_HZ);
+  if (backLead >= OO_FROM_DB) return "ou";
+  return backLead <= IH_UP_TO_DB ? "ih" : null;
+}
+
 export class VowelListener {
   private readonly voice = new Map<VowelShape, number[]>();
 
@@ -87,16 +109,18 @@ export class VowelListener {
     const loudest = Math.max(...levels, peakBetween(spectrum, HISS_FROM_HZ, HISS_TO_HZ));
     if (!(loudest >= SILENT_DB)) return { kind: "silent" };
     if (peakBetween(spectrum, HISS_FROM_HZ, HISS_TO_HZ) > Math.max(...levels.slice(0, LOW_BANDS))) return { kind: "noise" };
-    return this.classify(toProfile(levels));
+    return this.classify(spectrum, toProfile(levels));
   }
 
-  private classify(measured: number[]): Heard {
+  private classify(spectrum: Spectrum, measured: number[]): Heard {
     const offset = this.voiceOffset();
     const corrected = measured.map((level, band) => level - offset[band]);
     const [best, second] = SHAPES.map((shape) => ({ shape, apart: distance(corrected, TEMPLATES[shape]) })).sort((a, b) => a.apart - b.apart);
-    if (best.apart > MAX_DISTANCE_DB || second.apart - best.apart < MIN_LEAD_DB) return { kind: "unsure" };
-    this.learn(best.shape, measured);
-    return { kind: "vowel", shape: best.shape };
+    const nearest = best.apart > MAX_DISTANCE_DB || second.apart - best.apart < MIN_LEAD_DB ? null : best.shape;
+    const shape = isOoOrIh(spectrum, nearest) ? ooOrIh(spectrum) : nearest;
+    if (shape === null) return { kind: "unsure" };
+    this.learn(shape, measured);
+    return { kind: "vowel", shape };
   }
 
   private voiceOffset(): number[] {

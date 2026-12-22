@@ -45,13 +45,37 @@ function spectrumOf(samples: Float64Array): Spectrum {
   return { decibels, binHz: BIN_HZ };
 }
 
+const synthesised = new Map<string, Spectrum>();
+
 function voiced(formants: number[], pitch: number): Spectrum {
+  const key = `${formants.join("/")}@${pitch}`;
+  const known = synthesised.get(key) ?? synthesise(formants, pitch);
+  synthesised.set(key, known);
+  return known;
+}
+
+function synthesise(formants: number[], pitch: number): Spectrum {
   const samples = new Float64Array(SIZE);
   for (let harmonic = pitch; harmonic < 5000; harmonic += pitch) {
     const amplitude = (0.02 * formantGain(harmonic, formants)) / Math.max(1, harmonic / 400);
     for (let index = 0; index < SIZE; index += 1) samples[index] += amplitude * Math.sin((2 * Math.PI * harmonic * index) / SAMPLE_RATE + harmonic);
   }
   return spectrumOf(samples);
+}
+
+const PITCHES = [100, 140, 180, 220, 260];
+const OO_VOICES = [[300, 870, 2240], [320, 1100, 2300], [320, 1300, 2300], [350, 1500, 2400], [320, 1500, 2300], [300, 1650, 2400]];
+const IH_VOICES = [[270, 2290, 3010], [310, 2790, 3310], [390, 1990, 2550], [300, 2100, 2900]];
+
+function heardShares(voices: number[][], shape: VowelShape): number {
+  let right = 0;
+  for (const formants of voices) {
+    for (const pitch of PITCHES) {
+      const heard = new VowelListener().hear(voiced(formants, pitch));
+      if (heard.kind === "vowel" && heard.shape === shape) right += 1;
+    }
+  }
+  return right / (voices.length * PITCHES.length);
 }
 
 function hiss(): Spectrum {
@@ -220,6 +244,11 @@ describe("VowelListener", () => {
     const listener = new VowelListener();
     for (let turn = 0; turn < 20; turn += 1) for (const shape of VOWELS) listener.hear(dull(voiced(SPOKEN_VOWELS[shape], 120)));
     for (const shape of VOWELS) expect(listener.hear(dull(voiced(SPOKEN_VOWELS[shape], 120)))).toEqual({ kind: "vowel", shape });
+  });
+
+  it("hears a fronted oo as oo and an ih as ih from 100 to 260 Hz", () => {
+    expect(heardShares(OO_VOICES, "ou")).toBeGreaterThan(0.95);
+    expect(heardShares(IH_VOICES, "ih")).toBeGreaterThan(0.85);
   });
 
   it("tells silence and hiss apart and does not guess at a sound with no formants", () => {
