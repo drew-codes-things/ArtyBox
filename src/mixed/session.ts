@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Avatar } from "../avatar";
 import type { Room } from "../room";
+import { PointerBeam } from "./beam";
 import { HeadsetPanel, type RoomAction } from "./panel";
 import { REAL_SCALE, clampScale, floorPoint, headTurn, pointAhead, readRay, yawTowards } from "./placement";
 import { Surroundings, type LightReading } from "./surroundings";
@@ -20,6 +21,7 @@ const STICK_DEAD_ZONE = 0.25;
 const STICK_TURN_PER_SECOND = 1.8;
 const STICK_GROWTH_PER_SECOND = 0.8;
 const LEVEL_SURFACE = 0.9;
+const POINTERS_DRAWN = 2;
 export const NEWS_SHOWN_MS = 10_000;
 
 export interface MixedStage {
@@ -75,6 +77,7 @@ interface Live {
   stage: MixedStage;
   surroundings: Surroundings;
   panel: HeadsetPanel | null;
+  beams: PointerBeam[];
   footY: number;
   floorY: number;
   standingY: number;
@@ -84,7 +87,8 @@ interface Live {
   hitTest: boolean;
   viewerHits: XRHitTestSource | null;
   pointer: XRInputSource | null;
-  pointerHits: XRHitTestSource | null;
+  pointerHits: Map<XRInputSource, XRHitTestSource | null>;
+  aimedWith: XRInputSource | null;
   probe: object | null;
   torn: boolean;
   reason: string;
@@ -256,13 +260,23 @@ export class MixedReality {
     undo.scene.push(() => sendHome(avatar, home));
     surroundings.anchor.add(avatar.root);
     const overlay = Boolean(session.domOverlayState?.type);
-    const panel = overlay ? null : new HeadsetPanel(room.scene, this.deps.createCanvas());
-    if (panel) undo.scene.push(() => panel.dispose());
+    let panel: HeadsetPanel | null = null;
+    const beams: PointerBeam[] = [];
+    if (!overlay) {
+      panel = new HeadsetPanel(room.scene, this.deps.createCanvas());
+      undo.scene.push(() => panel?.dispose());
+      while (beams.length < POINTERS_DRAWN) {
+        const beam = new PointerBeam(room.scene);
+        undo.scene.push(() => beam.dispose());
+        beams.push(beam);
+      }
+    }
     const live: Live = {
       session,
       stage,
       surroundings,
       panel,
+      beams,
       footY,
       floorY: floor ? 0 : -ASSUMED_EYE_HEIGHT,
       standingY: 0,
@@ -272,7 +286,8 @@ export class MixedReality {
       hitTest: false,
       viewerHits: null,
       pointer: null,
-      pointerHits: null,
+      pointerHits: new Map(),
+      aimedWith: null,
       probe: null,
       torn: false,
       reason: "",
@@ -286,7 +301,7 @@ export class MixedReality {
     this.listen(live);
     undo.scene.push(() => {
       live.viewerHits?.cancel();
-      live.pointerHits?.cancel();
+      for (const hits of live.pointerHits.values()) hits?.cancel();
     });
     undo.scene.push(() => manager.setAnimationLoop(null));
     manager.setAnimationLoop((_time: number, frame?: XRFrame) => {
@@ -309,11 +324,12 @@ export class MixedReality {
       session.addEventListener(type, listener as EventListener);
       undo.scene.push(() => session.removeEventListener(type, listener as EventListener));
     };
+    on("selectstart", (event) => this.aimWith(live, event.inputSource));
     on("select", (event) => this.select(live, event));
     on("squeeze", () => {
       live.placing = true;
     });
-    on("inputsourceschange", () => this.followPointer(live));
+    on("inputsourceschange", () => this.followPointers(live));
   }
 
   private async askForHitTest(live: Live): Promise<void> {
@@ -329,25 +345,38 @@ export class MixedReality {
     } catch {
       live.hitTest = false;
     }
-    this.followPointer(live);
+    this.followPointers(live);
   }
 
-  private followPointer(live: Live): void {
+  private followPointers(live: Live): void {
     if (live.torn) return;
-    let found: XRInputSource | null = null;
-    for (const source of live.session.inputSources ?? []) if (source.targetRayMode === "tracked-pointer") found = source;
-    if (found === live.pointer && (live.pointerHits || !live.hitTest)) return;
-    live.pointer = found;
-    live.pointerHits?.cancel();
-    live.pointerHits = null;
-    if (!found || !live.hitTest) return;
-    live.session.requestHitTestSource?.({ space: found.targetRaySpace })?.then(
-      (source) => {
-        if (live.torn || live.pointer !== found || live.pointerHits) source.cancel();
-        else live.pointerHits = source;
+    const tracked: XRInputSource[] = [];
+    for (const source of live.session.inputSources ?? []) if (source.targetRayMode === "tracked-pointer") tracked.push(source);
+    for (const [source, hits] of live.pointerHits) {
+      if (tracked.includes(source)) continue;
+      hits?.cancel();
+      live.pointerHits.delete(source);
+    }
+    if (!live.pointer || !tracked.includes(live.pointer)) live.pointer = tracked.at(-1) ?? null;
+    if (!live.hitTest) return;
+    for (const source of tracked) if (!live.pointerHits.has(source)) this.askForPointerHits(live, source);
+  }
+
+  private askForPointerHits(live: Live, source: XRInputSource): void {
+    const wanted = live.session.requestHitTestSource?.({ space: source.targetRaySpace });
+    if (!wanted) return;
+    live.pointerHits.set(source, null);
+    wanted.then(
+      (hits) => {
+        if (live.torn || live.pointerHits.get(source) !== null) hits.cancel();
+        else live.pointerHits.set(source, hits);
       },
       ignore,
     );
+  }
+
+  private aimWith(live: Live, source: XRInputSource): void {
+    if (source.targetRayMode === "tracked-pointer") live.pointer = source;
   }
 
   private async askForLight(live: Live): Promise<void> {
@@ -368,6 +397,7 @@ export class MixedReality {
     const reference = live.stage.room.renderer.xr.getReferenceSpace();
     const pose = reference && frame.getViewerPose(reference);
     live.surroundings.ring.visible = false;
+    for (const beam of live.beams) beam.hide();
     if (!reference || !pose) return;
     readRay(pose.transform.matrix, this.viewer, this.forward);
     this.readSticks(live, delta);
@@ -382,11 +412,30 @@ export class MixedReality {
     const news = now < live.newsUntil ? live.news : "";
     live.panel.show(live.placing ? PLACE_HINT : "", news || this.deps.message(), this.deps.mic.label() ?? "No mic here");
     live.panel.update(now, delta, this.viewer, this.forward);
+    this.drawBeams(live, frame, reference);
+  }
+
+  private drawBeams(live: Live, frame: XRFrame, reference: XRReferenceSpace): void {
+    const sources = live.session.inputSources;
+    let drawn = 0;
+    for (let index = 0; sources && index < sources.length && drawn < live.beams.length; index += 1) {
+      const source = sources[index]!;
+      if (source.targetRayMode !== "tracked-pointer") continue;
+      const pose = frame.getPose(source.targetRaySpace, reference);
+      if (!pose) continue;
+      readRay(pose.transform.matrix, this.origin, this.direction);
+      const { ring } = live.surroundings;
+      let reach = live.panel?.reach(this.origin, this.direction) ?? null;
+      if (reach === null && source === live.pointer && ring.visible) reach = this.origin.distanceTo(ring.position);
+      live.beams[drawn]!.show(this.origin, this.direction, reach);
+      drawn += 1;
+    }
   }
 
   private aim(live: Live, frame: XRFrame, reference: XRReferenceSpace): void {
-    const hits = live.pointerHits ?? live.viewerHits;
+    const hits = live.pointer && live.pointerHits.has(live.pointer) ? live.pointerHits.get(live.pointer) : live.viewerHits;
     live.aimed = false;
+    live.aimedWith = live.pointer;
     if (hits) {
       const surface = frame.getHitTestResults(hits)[0]?.getPose(reference)?.transform.matrix;
       if (surface && surface[5]! > LEVEL_SURFACE) {
@@ -411,12 +460,14 @@ export class MixedReality {
   private select(live: Live, event: XRInputSourceEvent): void {
     const reference = live.stage.room.renderer.xr.getReferenceSpace();
     const pose = reference && event.frame.getPose(event.inputSource.targetRaySpace, reference);
+    this.aimWith(live, event.inputSource);
     if (live.panel && pose) {
       readRay(pose.transform.matrix, this.origin, this.direction);
       const action = live.panel.hit(this.origin, this.direction);
       if (action) return this.act(action);
     }
     if (!live.placing || this.gestured || this.deps.cardOpen()) return;
+    if (reference && live.aimedWith !== live.pointer && event.inputSource === live.pointer) this.aim(live, event.frame, reference);
     if (!live.aimed) pointAhead(this.viewer, this.forward, live.floorY, this.target);
     this.place(live, this.target);
   }

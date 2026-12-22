@@ -15,10 +15,10 @@ export class FakeSession extends EventTarget {
   domOverlayState: { type: string } | undefined;
   ended = false;
   floor = true;
-  hitSources: { cancel: ReturnType<typeof vi.fn> }[] = [];
+  hitSources: { cancel: ReturnType<typeof vi.fn>; space: unknown }[] = [];
   readonly updateTargetFrameRate = vi.fn(async () => undefined);
-  readonly requestHitTestSource = vi.fn(async () => {
-    const source = { cancel: vi.fn() };
+  readonly requestHitTestSource = vi.fn(async (options?: { space: unknown }) => {
+    const source = { cancel: vi.fn(), space: options?.space };
     this.hitSources.push(source);
     return source;
   });
@@ -73,20 +73,23 @@ export class FakeFrame {
   pointing: ReturnType<typeof poseAt> | null = null;
   surface: THREE.Vector3Tuple | null = null;
   normalUp = true;
+  readonly poses = new Map<unknown, ReturnType<typeof poseAt>>();
+  readonly surfaces = new Map<unknown, THREE.Vector3Tuple>();
 
   getViewerPose(): object {
     return this.viewer;
   }
 
-  getPose(): object {
-    return this.pointing ?? this.viewer;
+  getPose(space?: unknown): object {
+    return this.poses.get(space) ?? this.pointing ?? this.viewer;
   }
 
-  getHitTestResults(): object[] {
-    if (!this.surface) return [];
+  getHitTestResults(source?: { space: unknown }): object[] {
+    const surface = this.surfaces.get(source?.space) ?? this.surface;
+    if (!surface) return [];
     const matrix = new THREE.Matrix4();
     if (!this.normalUp) matrix.makeRotationX(Math.PI / 2);
-    matrix.setPosition(...this.surface);
+    matrix.setPosition(...surface);
     return [{ getPose: () => ({ transform: { matrix: new Float32Array(matrix.elements) } }) }];
   }
 }

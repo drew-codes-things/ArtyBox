@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PANEL_BUTTONS, PANEL_METRES, PANEL_PIXELS, buttonAt, wrapLines, type RoomAction } from "../src/mixed/panel";
 import { HEAD_TURN_LIMIT, MAX_SCALE, MIN_SCALE } from "../src/mixed/placement";
+import { BEAM_METRES } from "../src/mixed/beam";
 import { MixedReality, NEEDS_PAGE_NOTICE, NO_EARS_NOTICE, SESSION_FEATURES, SWAPPED_NOTICE, type MixedDeps } from "../src/mixed/session";
 import { INSECURE_NOTICE, IOS_NOTICE, offerRoomView, wireRoomView, wireTwoFingers } from "../src/mixed/setup";
 import { MAX_LIGHT_GAIN, MIN_LIGHT_GAIN, Surroundings } from "../src/mixed/surroundings";
@@ -638,5 +639,112 @@ describe("touches over the camera view", () => {
     expect(mixed.act).toHaveBeenCalledWith("move");
     elements.enter.dispatchEvent(new Event("click"));
     expect(mixed.start).toHaveBeenCalled();
+  });
+});
+
+describe("two controllers", () => {
+  const controller = () => ({ targetRayMode: "tracked-pointer", targetRaySpace: {}, gamepad: { axes: [0, 0, 0, 0] } });
+  const pull = (test: ReturnType<typeof rig>, type: string, inputSource: object): void =>
+    void test.session.dispatchEvent(Object.assign(new Event(type), { frame: test.frame, inputSource }));
+  const lines = (room: Room): THREE.Object3D[] => room.scene.children.filter((child) => (child as THREE.Line).isLine);
+  const dots = (room: Room): THREE.Object3D[] => room.scene.children.filter((child) => child.renderOrder === 12);
+
+  async function twoHands() {
+    const test = rig();
+    const left = controller();
+    const right = controller();
+    test.session.inputSources = [right, left];
+    await test.start();
+    test.frame.surfaces.set(left.targetRaySpace, [-1, 0, -2]);
+    test.frame.surfaces.set(right.targetRaySpace, [1, 0, -2]);
+    test.tick();
+    return { test, left, right };
+  }
+
+  it("places where the controller whose trigger is pressed aims", async () => {
+    const { test, right } = await twoHands();
+    pull(test, "selectstart", right);
+    test.tick();
+    expect(ringMesh(test.room).position.x).toBeCloseTo(1);
+    pull(test, "select", right);
+    expect(test.anchor().position.x).toBeCloseTo(1);
+  });
+
+  it("aims with the pressed controller even with no frame in between", async () => {
+    const { test, right } = await twoHands();
+    pull(test, "selectstart", right);
+    pull(test, "select", right);
+    expect(test.anchor().position.x).toBeCloseTo(1);
+  });
+
+  it("aims with its own ray while its hit source is still on the way", async () => {
+    const test = rig();
+    const only = controller();
+    test.session.inputSources = [only];
+    test.session.requestHitTestSource.mockImplementationOnce(async () => ({ cancel: vi.fn(), space: null }));
+    test.session.requestHitTestSource.mockImplementationOnce(() => new Promise<never>(() => undefined));
+    await test.start();
+    test.frame.surface = [1, 0, -2];
+    test.frame.poses.set(only.targetRaySpace, poseAt([0, 1, 0], [-1, 0, -2]));
+    test.tick();
+    expect(ringMesh(test.room).position.x).toBeCloseTo(-1);
+  });
+
+  it("does not hand the aim to a screen tap", async () => {
+    const { test, left } = await twoHands();
+    pull(test, "selectstart", { targetRayMode: "screen", targetRaySpace: {} });
+    test.tick();
+    expect(ringMesh(test.room).position.x).toBeCloseTo(-1);
+    pull(test, "select", left);
+    expect(test.anchor().position.x).toBeCloseTo(-1);
+  });
+
+  it("draws a ray from each controller and a dot where it meets the panel", async () => {
+    const { test, left, right } = await twoHands();
+    pointAtButton(test, "bigger");
+    test.frame.surfaces.delete(left.targetRaySpace);
+    test.frame.poses.set(right.targetRaySpace, test.frame.pointing!);
+    test.frame.poses.set(left.targetRaySpace, poseAt([0.3, 1.2, 0], [0.3, 3, -1]));
+    test.frame.pointing = null;
+    test.tick();
+    expect(lines(test.room).map((line) => line.visible)).toEqual([true, true]);
+    const [rightDot, leftDot] = dots(test.room);
+    expect(rightDot!.visible).toBe(true);
+    expect(rightDot!.position.distanceTo(panelMesh(test.room).position)).toBeLessThan(PANEL_METRES.width / 2);
+    expect(rightDot!.position.distanceTo(new THREE.Vector3(0, 1.6, 0))).toBeCloseTo(lines(test.room)[0]!.scale.z);
+    expect(leftDot!.visible).toBe(false);
+    expect(lines(test.room)[1]!.scale.z).toBe(BEAM_METRES);
+  });
+
+  it("puts the dot of the aiming controller where it would place", async () => {
+    const { test, left } = await twoHands();
+    test.frame.poses.set(left.targetRaySpace, poseAt([0, 1, 0], [-1, 0, -2]));
+    test.tick();
+    const dot = dots(test.room)[1]!;
+    expect(dot.visible).toBe(true);
+    expect(dot.position.distanceTo(new THREE.Vector3(-1, 0, -2))).toBeLessThan(0.001);
+  });
+
+  it("keeps the same beam objects from frame to frame and removes them on leaving", async () => {
+    const { test } = await twoHands();
+    const drawn = [...lines(test.room), ...dots(test.room)];
+    const shared = drawn.map((object) => [object.position, object.quaternion, object.scale]);
+    test.tick();
+    expect([...lines(test.room), ...dots(test.room)]).toEqual(drawn);
+    drawn.forEach((object, index) => expect(object.position).toBe(shared[index]![0]));
+    test.mixed.leave();
+    expect(lines(test.room)).toHaveLength(0);
+    expect(dots(test.room)).toHaveLength(0);
+  });
+
+  it("drops the ray and hit source of a controller that goes away", async () => {
+    const { test, left, right } = await twoHands();
+    test.session.inputSources = [right];
+    test.session.dispatchEvent(new Event("inputsourceschange"));
+    test.tick();
+    const source = test.session.hitSources.find((hits) => hits.space === left.targetRaySpace)!;
+    expect(source.cancel).toHaveBeenCalled();
+    expect(lines(test.room).map((line) => line.visible)).toEqual([true, false]);
+    expect(ringMesh(test.room).position.x).toBeCloseTo(1);
   });
 });

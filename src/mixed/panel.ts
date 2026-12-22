@@ -105,6 +105,14 @@ export class HeadsetPanel {
   }
 
   hit(origin: THREE.Vector3, direction: THREE.Vector3): RoomAction | null {
+    const distance = this.reach(origin, direction);
+    if (distance === null) return null;
+    const across = (this.origin.x + this.direction.x * distance) / PANEL_METRES.width + 0.5;
+    const down = 0.5 - (this.origin.y + this.direction.y * distance) / PANEL_METRES.height;
+    return buttonAt(across * PANEL_PIXELS.width, down * PANEL_PIXELS.height);
+  }
+
+  reach(origin: THREE.Vector3, direction: THREE.Vector3): number | null {
     if (!this.mesh.visible) return null;
     this.mesh.updateMatrixWorld(true);
     this.inverse.copy(this.mesh.matrixWorld).invert();
@@ -112,9 +120,9 @@ export class HeadsetPanel {
     this.direction.copy(direction).transformDirection(this.inverse);
     const distance = -this.origin.z / this.direction.z;
     if (!(distance > 0)) return null;
-    const across = (this.origin.x + this.direction.x * distance) / PANEL_METRES.width + 0.5;
-    const down = 0.5 - (this.origin.y + this.direction.y * distance) / PANEL_METRES.height;
-    return buttonAt(across * PANEL_PIXELS.width, down * PANEL_PIXELS.height);
+    const across = this.origin.x + this.direction.x * distance;
+    const up = this.origin.y + this.direction.y * distance;
+    return Math.abs(across) <= PANEL_METRES.width / 2 && Math.abs(up) <= PANEL_METRES.height / 2 ? distance : null;
   }
 
   dispose(): void {
