@@ -442,3 +442,135 @@ describe("a model that lacks mouth shapes", () => {
     expect(values.get("aa")).toBe(0.6);
   });
 });
+
+const startedVoice = async (position: () => number, seconds: () => Promise<number> = async () => 2): Promise<VoicedSpeech> => {
+  const speech = new VoicedSpeech({
+    player: { enqueue: seconds, isPlaying: () => true, position, canPlay: () => true, stop: () => undefined },
+    fetchVoice: async () => ({ kind: "audio", audio: new ArrayBuffer(8) }),
+    voiceKey: () => "voice",
+  });
+  speech.reset();
+  speech.append("Moo ah.");
+  speech.end();
+  await Promise.resolve();
+  speech.advance(1);
+  await Promise.resolve();
+  return speech;
+};
+
+describe("guards", () => {
+  const sound = () => voiced(SPOKEN_VOWELS.ou, 120);
+
+  it("opens less for a quiet sound", () => {
+    const widest = (volume: number) => settle(new MouthDriver(playing(sound, () => volume), quiet)).ou;
+    expect(widest(0.07)).toBeCloseTo(0.7 * 0.3);
+    expect(widest(0.3)).toBeCloseTo(0.7);
+  });
+
+  it("starts the next clip from a shut mouth", () => {
+    let isPlaying = true;
+    const driver = new MouthDriver({ isPlaying: () => isPlaying, volume: () => 0.3 }, quiet);
+    settle(driver);
+    isPlaying = false;
+    settle(driver);
+    isPlaying = true;
+    driver.frame(FRAME_MS);
+    expect(driver.level()).toBeCloseTo(0.6 * 0.9);
+  });
+
+  it("forgets the open mouth on stop", () => {
+    const driver = new MouthDriver(playing(sound), quiet);
+    settle(driver);
+    driver.stop();
+    driver.resume();
+    expect(driver.frame(0)).toEqual(CLOSED_MOUTH);
+  });
+
+  it("reports no level while halted", () => {
+    let isPlaying = true;
+    const driver = new MouthDriver({ isPlaying: () => isPlaying, volume: () => 0.3 }, quiet);
+    driver.stop();
+    isPlaying = true;
+    expect(driver.level()).toBe(0);
+    driver.resume();
+    settle(driver);
+    driver.stop();
+    expect(driver.level()).toBe(0);
+  });
+
+  it("limits one weight to 1 before sharing out the total", () => {
+    expect(fitMouth({ ...CLOSED_MOUTH, aa: 3, oh: 1 })).toEqual({ ...CLOSED_MOUTH, aa: 0.5, oh: 0.5 });
+  });
+
+  it("does not move when time runs backwards", () => {
+    const half = { ...CLOSED_MOUTH, aa: 0.5 };
+    expect(limitMouth(half, { ...CLOSED_MOUTH, oh: 0.9 }, -40)).toEqual(half);
+  });
+
+  it("keeps the sum within 1 after moving shapes to the nearest", () => {
+    const mouth = nearestShapes({ ...CLOSED_MOUTH, ih: 0.8, ee: 0.8 }, { aa: { binds: [{}] } });
+    expect(mouth).toEqual({ ...CLOSED_MOUTH, aa: 1 });
+  });
+
+  it("gives the written vowel a quarter of the mouth when the sound differs", () => {
+    const written: TimedViseme = { startMs: 0, endMs: 100, shape: "oh" };
+    const mouth = soundedMouth({ kind: "vowel", shape: "aa" }, written);
+    expect(mouth.aa).toBeCloseTo(0.9 * 0.75);
+    expect(mouth.oh).toBeCloseTo(0.8 * 0.25);
+  });
+
+  const teach = (listener: VowelListener, shape: VowelShape, shiftDb: number, bands: number[]) => {
+    const voice = (listener as unknown as { voice: Map<VowelShape, Float64Array> }).voice;
+    const clean = new VowelListener();
+    clean.hear(voiced(SPOKEN_VOWELS[shape], 120));
+    const learnt = (clean as unknown as { voice: Map<VowelShape, Float64Array> }).voice.get(shape)!;
+    voice.set(shape, learnt.map((level, band) => level + (bands.includes(band) ? shiftDb : 0)));
+  };
+
+  it("corrects a voice by a limited amount only", () => {
+    const listener = new VowelListener();
+    teach(listener, "aa", 200, [0, 1]);
+    teach(listener, "oh", 200, [0, 1]);
+    expect(listener.hear(voiced(SPOKEN_VOWELS.aa, 120))).toEqual({ kind: "vowel", shape: "aa" });
+  });
+
+  it("corrects nothing until it has heard two shapes", () => {
+    const listener = new VowelListener();
+    teach(listener, "aa", 200, [1, 2, 3]);
+    expect(listener.hear(voiced(SPOKEN_VOWELS.oh, 120))).toEqual({ kind: "vowel", shape: "oh" });
+  });
+
+  const followed = (sentence: string, share: number, heard: VowelShape[]): TimedViseme | null => {
+    const mouth = new SentenceMouth(sentence, 100);
+    for (const shape of heard) for (let frame = 0; frame < 40; frame += 1) mouth.soundAt(share, shape);
+    return mouth.soundAt(share, null);
+  };
+
+  it("moves the words no further than the drift limit", () => {
+    const reached = followed("xxxxioaxxxxxxxxxxxxx", 0.155, ["ih", "oh", "aa"]);
+    expect(reached?.startMs).toBe(500);
+  });
+
+  it("never goes back in the words", () => {
+    const mouth = new SentenceMouth("xoxxxxxxxx", 100);
+    const before = mouth.soundAt(0.3, null)!;
+    let after = before;
+    for (let frame = 0; frame < 40; frame += 1) after = mouth.soundAt(0.3, "oh")!;
+    expect(after.startMs).toBeGreaterThanOrEqual(before.startMs);
+  });
+
+  it("offers no words for a clip that was cut short", async () => {
+    const speech = await startedVoice(() => 0.6);
+    expect(speech.textSound(null)).not.toBeNull();
+    speech.silence();
+    expect(speech.textSound(null)).toBeNull();
+  });
+
+  it("shuts the mouth as soon as the text is finished", () => {
+    const speech = new TextTimedSpeech(100);
+    speech.append("ba");
+    speech.advance(200);
+    expect(speech.isFinished()).toBe(true);
+    expect(speech.mouth()).toEqual(CLOSED_MOUTH);
+  });
+});
