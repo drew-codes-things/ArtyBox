@@ -279,7 +279,7 @@ const conversation = new Conversation({
       dom.status.textContent = `Checking: ${name}`;
       stage?.avatar.triggerGesture("check");
     },
-    onGesture: (name) => stage?.avatar.playCuedGesture(name) ?? false,
+    onGesture: (name) => portraitOnly.value || (stage?.avatar.playCuedGesture(name) ?? false),
     onOutfit: (id) => outfitAsk.ask(id),
     onTurnStart: () => {
       outfitAsk.dismiss();
