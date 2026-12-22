@@ -45,6 +45,7 @@ body[data-transcript="open"] .bottom > :not(.transcript) { flex-shrink: 0; }
 
 @media (min-width: 601px) {
   .transcript { width: min(100% - 9rem, 44rem); }
+  body[data-together="open"] .transcript { align-self: flex-start; width: calc(100% - 4.75rem); }
 }
 
 @media (max-height: 620px) {
@@ -63,6 +64,11 @@ body[data-transcript="open"] .bottom > :not(.transcript) { flex-shrink: 0; }
 
 @media (max-height: 620px) and (min-width: 601px) {
   .transcript { width: min(100% - 11rem, 44rem); }
+  body[data-together="open"] .transcript { left: calc(46vw + 1rem); right: 5.75rem; align-self: stretch; width: auto; }
+}
+
+@media (max-height: 480px) and (min-width: 601px) {
+  body[data-together="open"] .transcript { right: 1rem; bottom: 10.5rem; }
 }
 
 main[inert] .transcript { display: none; }
