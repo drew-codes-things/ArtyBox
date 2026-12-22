@@ -378,6 +378,15 @@ describe("the page and the cues of a reply", () => {
     ]);
   });
 
+  it("asks for no reply tags when the Moves panel asks for a move", async () => {
+    const view = await openPage();
+    view.brain.answers = false;
+    view.created((element) => element.className === "moves-words").value = "bow";
+    view.created((element) => element.textContent === "Make and play").dispatch("click");
+    await vi.waitFor(() => expect(view.bodies).toHaveLength(1));
+    expect(view.bodies[0]).not.toHaveProperty("reply_tags");
+  });
+
   it("tells a plain server nothing", async () => {
     const view = await openPage({ "artybox.server": "plain", "artybox.model": "local" });
     await view.send("Hi.");
