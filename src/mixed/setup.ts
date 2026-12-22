@@ -89,7 +89,7 @@ export function wireRoomView(elements: MixedElements, mixed: MixedReality, page:
   });
   wireTwoFingers(elements.body, mixed);
   page.addEventListener("visibilitychange", () => {
-    if (page.hidden && mixed.active) mixed.leave();
+    if (page.hidden) mixed.leave();
   });
   view.addEventListener("pagehide", () => mixed.leave());
 }

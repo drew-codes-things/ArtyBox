@@ -750,6 +750,8 @@ describe("two controllers", () => {
 });
 
 describe("the page around the room view", () => {
+  const elements = () => ({ enter: new EventTarget(), secureNote: new EventTarget(), controls: new EventTarget(), body: new EventTarget() });
+
   it("shows the reason at once, so a question asked next is not answered before it", async () => {
     const test = rig();
     await test.start();
@@ -757,6 +759,20 @@ describe("the page around the room view", () => {
     expect(test.deps.notify).toHaveBeenCalledWith("Because.");
     await flush();
     expect(test.deps.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not enter when the page is hidden while starting", async () => {
+    const test = rig();
+    const page = Object.assign(new EventTarget(), { hidden: false });
+    wireRoomView(elements() as never, test.mixed, page, new EventTarget());
+    const started = test.mixed.start();
+    page.hidden = true;
+    page.dispatchEvent(new Event("visibilitychange"));
+    await started;
+    await flush();
+    expect(test.deps.entering).not.toHaveBeenCalled();
+    expect(test.session.end).toHaveBeenCalled();
+    expect(test.mixed.active).toBe(false);
   });
 
 });
