@@ -1,0 +1,53 @@
+appId: artybox.desktop
+productName: ArtyBox
+copyright: Apache License 2.0
+publish: null
+npmRebuild: false
+files:
+  - package.json
+  - src/**/*
+  - ask/**/*
+  - icons/tray*.png
+  - from: ../dist
+    to: web
+extraFiles:
+  - from: ../LICENSE
+    to: LICENSE
+extraMetadata:
+  homepage: https://artybox.invalid
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+icon: icons/icon.png
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+win:
+  target:
+    - nsis
+    - portable
+nsis:
+  oneClick: false
+  perMachine: false
+  artifactName: ${productName}-setup-${version}.${ext}
+portable:
+  artifactName: ${productName}-portable-${version}.${ext}
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Utility
+  synopsis: Talk with an animated character
+  maintainer: ArtyBox <noreply@artybox.invalid>
+  vendor: ArtyBox
+mac:
+  target:
+    - dmg
+    - zip
+  category: public.app-category.utilities
+  identity: null
+  hardenedRuntime: false
+  extendInfo:
+    NSMicrophoneUsageDescription: ArtyBox uses the microphone when you hold the talk button or turn on hands-free.

@@ -12,7 +12,13 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.mjs",
-    "test:start": "node tests/start/run.mjs"
+    "test:start": "node tests/start/run.mjs",
+    "test:packaged": "node tests/start/packaged.mjs",
+    "page": "node scripts/build-page.mjs",
+    "pack:folder": "npm run page && electron-builder --dir --publish never",
+    "pack:win": "npm run page && electron-builder --win --publish never",
+    "pack:linux": "npm run page && electron-builder --linux --publish never",
+    "pack:mac": "npm run page && electron-builder --mac --publish never"
   },
   "devDependencies": {
     "electron": "44.13.3",
