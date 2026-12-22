@@ -66,6 +66,20 @@ export class ActivityTracker {
   }
 }
 
+const HOSTS_REACHED_WITHOUT_INTERNET =
+  /^(localhost|.+\.localhost|.+\.local|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|169\.254(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|\[::1\]|\[f[cd][0-9a-f]{2}:.*\]|\[fe80:.*\])$/;
+
+function mayAnswerOffline(address: string | undefined): boolean {
+  if (!address || !URL.canParse(address)) return false;
+  return HOSTS_REACHED_WITHOUT_INTERNET.test(new URL(address).hostname);
+}
+
+export function watchOffline(target: EventTarget, tracker: ActivityTracker, serverAddress: () => string | undefined): void {
+  target.addEventListener("offline", () => {
+    if (!mayAnswerOffline(serverAddress())) tracker.clear();
+  });
+}
+
 export async function* watchActivity<Event extends StreamEvent>(
   source: AsyncIterable<Event>,
   tracker: ActivityTracker,

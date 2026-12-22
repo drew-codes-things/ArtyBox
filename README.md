@@ -54,7 +54,7 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 
 A small icon over the character's head shows what is going on: three dots (thinking), a book (reading), a magnifying glass (searching), a pencil (writing), a screen (using the computer) and a gear (any other tool). It follows the head, keeps the same size at every camera distance and sits above the head, or beside it when there is no room above, so it does not cover the face.
 
-It appears when a message is sent, changes with the tool names in the reply stream and goes away when the reply text arrives. Each icon stays at least 0.7 seconds so quick changes do not flicker. Stop, Escape, Exit, an error, a failed request and going offline clear it at once. The Status badge box in the menu turns it off (saved as `artybox.status-badge`). Portrait mode has no badge.
+It appears when a message is sent, changes with the tool names in the reply stream and goes away when the reply text arrives. Each icon stays at least 0.7 seconds so quick changes do not flicker. Stop, Escape, Exit, an error and a failed request clear it at once. Going offline also clears it, unless the server is on this computer or the local network and may still answer. The Status badge box in the menu turns it off (saved as `artybox.status-badge`). Portrait mode has no badge.
 
 The badge can only show tools the stream names. A brain that runs its tools on the server without naming them in the stream (the Arty brain does this today) shows the thinking icon until the reply starts.
 

@@ -46,7 +46,7 @@ import { STANDARD_MODEL_LIMITS, type ModelLimits } from "./addons/modelguard";
 import { vrmFileProblem } from "./vrmfile";
 import { HoldTracker, abandonHold } from "./hold";
 import { GestureTracker } from "./gestures";
-import { ActivityTracker, watchActivity } from "./activity";
+import { ActivityTracker, watchActivity, watchOffline } from "./activity";
 import { StatusBadge } from "./statusbadge";
 import { wireTouch } from "./touch";
 import { PhotoMode } from "./photomode";
@@ -747,7 +747,7 @@ function wireControls(): void {
     stage: () => stage,
     allowed: () => presence.inRoom && !photo.active && !portraitOnly.value,
   });
-  window.addEventListener("offline", () => activity.clear());
+  watchOffline(window, activity, () => config?.baseUrl);
   dom.composer.addEventListener("submit", (event) => {
     event.preventDefault();
     if (presence.inRoom) audio.unlock();
