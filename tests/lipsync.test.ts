@@ -155,6 +155,29 @@ describe("short phrases", () => {
   });
 });
 
+const WEAKLY_ENGLISH = ["Paris is a city in France.", "My cat was asleep.", "Is that one of mine?"];
+const WEAK_BUT_NOT_ENGLISH = ["Torno a casa in macchina.", "Het is in orde.", "Was ist in der Kiste?", "Is goed.", "Is, is, is."];
+
+describe("words that other languages use too", () => {
+  it.each(WEAKLY_ENGLISH)("reads %s as English", (sentence) => {
+    expect(looksEnglish(sentence)).toBe(true);
+  });
+
+  it.each(WEAK_BUT_NOT_ENGLISH)("does not take %s for English", (sentence) => {
+    expect(looksEnglish(sentence)).toBe(false);
+  });
+
+  it("never calls a sentence with a foreign letter English", () => {
+    expect(looksEnglish("The café is nice.")).toBe(false);
+  });
+
+  it("needs a known word, and at least as many English ones as foreign ones", () => {
+    for (const sentence of ["", "3.5", "Zzz."]) expect(looksEnglish(sentence)).toBe(false);
+    expect(looksEnglish("the und")).toBe(true);
+    expect(looksEnglish("the und der")).toBe(false);
+  });
+});
+
 describe("long text", () => {
   const streamed = (reply: string): TextTimedSpeech => {
     const speech = new TextTimedSpeech(50);

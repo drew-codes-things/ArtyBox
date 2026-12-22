@@ -170,6 +170,9 @@ const ENGLISH_WORDS = new Set(
 const FOREIGN_WORDS = new Set(
   "der die das und ist nicht ich du wir sie ein eine mit auf el los las que por para con una es y je tu nous vous les des est pas une avec pour il gli che non sono een het dat niet ik jij van och att det som inte jag nie jest się na".split(" "),
 );
+const WEAK_ENGLISH_WORDS = new Set("is was my of".split(" "));
+const WEAK_COMPANY_WORDS = new Set("a in".split(" "));
+const WEAK_WORDS_FOR_ENGLISH = 2;
 const FOREIGN_LETTER = /(?![a-z])\p{L}/iu;
 
 export function looksEnglish(sentence: string): boolean {
@@ -177,5 +180,10 @@ export function looksEnglish(sentence: string): boolean {
   const words = sentence.toLowerCase().match(/[a-z']+/g) ?? [];
   const english = words.filter((word) => ENGLISH_WORDS.has(word)).length;
   const foreign = words.filter((word) => FOREIGN_WORDS.has(word)).length;
-  return english > 0 && english >= foreign;
+  return (english > 0 && english >= foreign) || (foreign === 0 && hasWeakEnglish(words));
+}
+
+function hasWeakEnglish(words: string[]): boolean {
+  const found = [...new Set(words)].filter((word) => WEAK_ENGLISH_WORDS.has(word) || WEAK_COMPANY_WORDS.has(word));
+  return found.length >= WEAK_WORDS_FOR_ENGLISH && found.some((word) => WEAK_ENGLISH_WORDS.has(word));
 }
