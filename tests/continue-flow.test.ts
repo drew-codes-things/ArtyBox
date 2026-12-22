@@ -10,7 +10,7 @@ function memory(initial: Record<string, string> = {}) {
   return { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value), removeItem: (key: string) => void items.delete(key) };
 }
 
-function room({ answers = [] as Choice[], open = [false], store = memory(), data = DATA as Record<string, unknown>, present = true } = {}) {
+function room({ answers = [] as Choice[], open = [false], store = memory(), data = DATA as Record<string, unknown>, present = true, origin = ORIGIN } = {}) {
   const questions: Question[] = [];
   const replies: string[] = [];
   const taken: unknown[] = [];
@@ -18,7 +18,7 @@ function room({ answers = [] as Choice[], open = [false], store = memory(), data
   let reads = 0;
   const run = () =>
     considerOffer(
-      { origin: ORIGIN, data, reply: (answer) => void replies.push(answer) },
+      { origin, data, reply: (answer) => void replies.push(answer) },
       {
         store,
         isPresent: () => present,
@@ -59,6 +59,30 @@ describe("accepting a conversation", () => {
     await next.run();
     expect(next.questions).toEqual([]);
     expect(next.replies).toEqual(["taken"]);
+  });
+
+  it.each([
+    ["the same host on https", "https://chat.test"],
+    ["the same host on another port", "http://chat.test:8080"],
+    ["a longer name that starts the same", "http://chat.test.evil.example"],
+    ["a longer port that starts the same", "http://chat.test:80801", "http://chat.test:8080"],
+    ["the bare host when only a port is trusted", "http://chat.test", "http://chat.test:8080"],
+    ["a name below the trusted one", "http://sub.chat.test"],
+    ["the trusted one at the end of another name", "http://evilchat.test"],
+  ])("asks for %s, however alike it looks to a trusted address", async (_name, origin, trusted = ORIGIN) => {
+    const store = memory();
+    trustOrigin(store, trusted);
+    const box = room({ answers: ["no"], store, origin });
+    await box.run();
+    expect(box.questions).toMatchObject([{ origin, canTrust: true }]);
+    expect(box.taken).toEqual([]);
+  });
+
+  it("forgets only the exact address", () => {
+    const store = memory();
+    for (const origin of [ORIGIN, "https://chat.test", "http://chat.test:8080"]) trustOrigin(store, origin);
+    forgetOrigin(store, ORIGIN);
+    expect(trustedOrigins(store)).toEqual(["https://chat.test", "http://chat.test:8080"]);
   });
 
   it("asks before replacing an open conversation, even from a trusted address", async () => {
