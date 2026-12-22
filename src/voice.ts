@@ -1,3 +1,4 @@
+import { HELD_BODY_HEADER } from "./brain";
 import type { RoomConfig } from "./config";
 import { keyedInit } from "./hosted";
 
@@ -14,10 +15,11 @@ export type VoiceFetch = (text: string, signal: AbortSignal) => Promise<VoiceAns
 
 export function speechRequest(config: RoomConfig, text: string, signal: AbortSignal): [string, RequestInit] {
   const keyed = keyedInit(config);
-  return [
-    config.baseUrl + SPEECH_PATH,
-    { ...keyed, method: "POST", headers: { ...keyed.headers, "Content-Type": "application/json", Accept: "audio/wav" }, body: JSON.stringify({ text }), signal },
-  ];
+  const headers: Record<string, string> = { ...keyed.headers, "Content-Type": "application/json", Accept: "audio/wav" };
+  const body = JSON.stringify({ text });
+  const heldId = config.holdBody?.(body);
+  if (heldId) headers[HELD_BODY_HEADER] = heldId;
+  return [config.baseUrl + SPEECH_PATH, { ...keyed, method: "POST", headers, body, signal }];
 }
 
 function withTimeout(signal: AbortSignal, timeoutMs: number): { signal: AbortSignal; done: () => void } {

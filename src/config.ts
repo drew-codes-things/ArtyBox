@@ -6,6 +6,7 @@ export interface RoomConfig {
   plain?: boolean;
   accessHeaders?: Record<string, string>;
   holdBody?: (body: string) => string;
+  turnId?: string;
 }
 
 export const DEFAULT_VRM_URL = `${import.meta.env.BASE_URL}avatars/default.vrm`;

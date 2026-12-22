@@ -116,3 +116,25 @@ describe("AudioQueue", () => {
     expect(await queue.enqueue(new ArrayBuffer(20))).toBe(0);
   });
 });
+
+describe("sound blocked by the browser", () => {
+  it("is not claimed before any gesture, and is when the context stays suspended", () => {
+    const { factory, context } = fakeContext("suspended");
+    context.resume.mockImplementation(() => new Promise<void>(() => undefined));
+    const queue = new AudioQueue(factory);
+    expect(queue.isBlocked()).toBe(false);
+    queue.unlock();
+    expect(queue.isBlocked()).toBe(true);
+    context.state = "running";
+    expect(queue.isBlocked()).toBe(false);
+  });
+
+  it("is not claimed while muted", () => {
+    const { factory, context } = fakeContext("suspended");
+    context.resume.mockImplementation(() => new Promise<void>(() => undefined));
+    const queue = new AudioQueue(factory);
+    queue.unlock();
+    queue.setMuted(true);
+    expect(queue.isBlocked()).toBe(false);
+  });
+});

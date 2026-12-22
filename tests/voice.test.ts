@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MAX_SENTENCE_AUDIO_BYTES, SPEECH_PATH, fetchSentenceAudio } from "../src/voice";
 import type { RoomConfig } from "../src/config";
+import { HELD_BODY_HEADER } from "../src/brain";
 
 const CONFIG: RoomConfig = { baseUrl: "https://arty.example", apiKey: "device-key", model: "arty", vrmUrl: "/avatars/default.vrm" };
 const WAV = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]);
@@ -19,6 +20,15 @@ describe("fetchSentenceAudio", () => {
     expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer device-key");
     expect(JSON.parse(String(init?.body))).toEqual({ text: "Hello there." });
     expect(init?.redirect).toBe("error");
+  });
+
+  it("lets the native app hold the body, as it does for the other posts", async () => {
+    const fetchImpl = answering(200, WAV);
+    const holdBody = vi.fn(() => "held-9");
+    await fetchSentenceAudio({ ...CONFIG, holdBody }, "Hi.", new AbortController().signal, fetchImpl);
+    const init = fetchImpl.mock.calls[0][1];
+    expect(holdBody).toHaveBeenCalledWith(init?.body);
+    expect((init?.headers as Record<string, string>)[HELD_BODY_HEADER]).toBe("held-9");
   });
 
   it("returns the audio bytes", async () => {
