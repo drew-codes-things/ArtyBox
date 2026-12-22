@@ -10,6 +10,7 @@ function formsOf(key) {
 
 export class KeyStore {
   #known = new Set();
+  #held = null;
 
   constructor({ file, vault, platform }) {
     this.file = file;
@@ -42,8 +43,19 @@ export class KeyStore {
     return [...this.#known].some((key) => key !== "" && formsOf(key).some((form) => searched.includes(form)));
   }
 
+  hold(origin, key) {
+    this.#known.add(key);
+    this.#held = { origin, key };
+    return this.canKeep();
+  }
+
+  saveHeld(origin) {
+    if (this.#held?.origin === origin) this.save(origin, this.#held.key);
+  }
+
   save(origin, key) {
     this.#known.add(key);
+    this.#held = null;
     if (!this.canKeep()) {
       this.forget();
       return false;
@@ -53,6 +65,7 @@ export class KeyStore {
   }
 
   forget() {
+    this.#held = null;
     removeFile(this.file);
   }
 }

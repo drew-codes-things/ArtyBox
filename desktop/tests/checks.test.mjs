@@ -25,15 +25,15 @@ test("an error never repeats the value it refused", () => {
   assert.throws(() => checkedKey(secret), (error) => !error.message.includes("made-up-secret"));
 });
 
-function bridgeWith({ answer = "typed", ask = async () => answer, admits = async () => true } = {}) {
+function bridgeWith({ answer = "typed", ask = async () => answer, admits = async () => true, isOpenTo = () => true, saveHeld } = {}) {
   const handlers = {};
   const calls = [];
   const mainFrame = { url: "artybox://app/" };
   const contents = { mainFrame, ipc: { handle: (name, run) => (handlers[name] = run), on: (name, run) => (handlers[name] = run) } };
   connectBridge(contents, {
     gate: { open: (origin) => calls.push(["open", origin]) },
-    door: { admits },
-    keys: { read: (origin) => `key of ${origin}`, save: (...args) => calls.push(["save", ...args]) > 0, forget: () => calls.push(["forget"]) },
+    door: { admits, isOpenTo },
+    keys: { read: (origin) => `key of ${origin}`, save: (...args) => calls.push(["save", ...args]) > 0, hold: (...args) => calls.push(["hold", ...args]) > 0, saveHeld: saveHeld ?? ((origin) => calls.push(["saveHeld", origin])), forget: () => calls.push(["forget"]) },
     ask,
   });
   return { handlers, calls, mainFrame };
@@ -49,13 +49,24 @@ test("the bridge opens a server, returns its key and saves or forgets one", asyn
   assert.equal(await handlers["shell:open-server"](event, "https://brain.example/x"), "key of https://brain.example");
   assert.equal(handlers["shell:save-key"](event, "https://brain.example/x", "k"), true);
   assert.equal(handlers["shell:save-key"](event, "", null), true);
-  assert.deepEqual(calls, [["open", "https://brain.example"], ["save", "https://brain.example", "k"], ["forget"]]);
+  assert.deepEqual(calls, [["open", "https://brain.example"], ["saveHeld", "https://brain.example"], ["save", "https://brain.example", "k"], ["forget"]]);
 });
 
 test("the bridge keeps the door shut when the server is not allowed", async () => {
   const { handlers, calls, mainFrame } = bridgeWith({ admits: async (origin) => origin !== "https://brain.example" });
   await assert.rejects(handlers["shell:open-server"]({ senderFrame: mainFrame }, "https://brain.example/x"));
   assert.deepEqual(calls, []);
+});
+
+test("a key for a server that is not allowed yet is only held", () => {
+  const { handlers, calls, mainFrame } = bridgeWith({ isOpenTo: () => false });
+  assert.equal(handlers["shell:save-key"]({ senderFrame: mainFrame }, "https://brain.example/x", "k"), true);
+  assert.deepEqual(calls, [["hold", "https://brain.example", "k"]]);
+});
+
+test("a server still opens when its held key cannot be written", async () => {
+  const { handlers, mainFrame } = bridgeWith({ saveHeld: () => assert.fail("disk full") });
+  assert.equal(await handlers["shell:open-server"]({ senderFrame: mainFrame }, "https://brain.example"), "key of https://brain.example");
 });
 
 test("a question from another frame is not asked", async () => {

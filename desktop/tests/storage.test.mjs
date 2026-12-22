@@ -62,6 +62,29 @@ test("a save that fails keeps the older key", () => {
   assert.equal(store().read(ORIGIN), KEY);
 });
 
+test("a held key replaces the kept one only when its own server is allowed", () => {
+  const keys = store();
+  keys.save(ORIGIN, KEY);
+  assert.equal(keys.hold("https://new.example", "newer"), true);
+  assert.equal(keys.appearsIn("https://example.com/newer"), true);
+  keys.saveHeld("https://other.example");
+  assert.equal(keys.read(ORIGIN), KEY);
+  assert.equal(keys.read("https://new.example"), null);
+  keys.saveHeld("https://new.example");
+  assert.equal(keys.read("https://new.example"), "newer");
+  assert.equal(store({ available: false }).hold(ORIGIN, KEY), false);
+});
+
+test("a held key is dropped by a later save and by forgetting", () => {
+  const keys = store();
+  for (const drop of [() => keys.save(ORIGIN, KEY), () => keys.forget()]) {
+    keys.hold("https://new.example", "newer");
+    drop();
+    keys.saveHeld("https://new.example");
+    assert.equal(keys.read("https://new.example"), null);
+  }
+});
+
 test("a kept key is not read once the secret store is gone", () => {
   store().save(ORIGIN, KEY);
   assert.equal(store({ available: false }).read(ORIGIN), null);

@@ -56,8 +56,12 @@ export class ServerDoor {
     if (isPress(input)) this.#waitsForPress = false;
   }
 
+  isOpenTo(origin) {
+    return this.allowed().includes(origin);
+  }
+
   async admits(origin) {
-    if (this.allowed().includes(origin)) return true;
+    if (this.isOpenTo(origin)) return true;
     if (this.#waitsForPress) return false;
     const isAllowed = await this.confirm(`ArtyBox wants to connect to this server. Your messages and the key you enter for it go there. Allow it?\n\n${origin}`, "Allow");
     this.#waitsForPress = !isAllowed;

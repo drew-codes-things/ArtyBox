@@ -112,6 +112,23 @@ test("a refused server stays closed, and no second question comes without a clic
   assert.equal(questions().length, 1);
 });
 
+test("a refused server leaves the older server's key in place", async () => {
+  const { call, contents } = await open({ servers: [SERVER] });
+  await call("shell:save-key", SERVER, "made-up-old");
+  const change = async (given) => {
+    contents.emit("input-event", {}, CLICK);
+    assert.equal(await call("shell:save-key", "https://other.example", "made-up-new"), true);
+    const opening = call("shell:open-server", "https://other.example").catch(() => "refused");
+    await settle();
+    await answer(given);
+    return opening;
+  };
+  assert.equal(await change(null), "refused");
+  assert.equal(await call("shell:open-server", SERVER), "made-up-old");
+  assert.equal(await change(""), "made-up-new");
+  assert.equal(await call("shell:open-server", SERVER), null);
+});
+
 test("a server allowed at an earlier start is opened without a question", async () => {
   const { call } = await open({ servers: [SERVER] });
   assert.equal(await call("shell:open-server", SERVER), null);
