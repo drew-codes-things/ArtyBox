@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import type { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
+import { NEW_LOOKS_PER_SECOND } from "../swapgate";
 import { MOVE_LIMITS, type Move } from "./format";
 import { NO_POSTURE, SIDES, canonicalTurn, canonicalVector, crouch, keepElbowAhead, measureBody, posturesOf, restTurns, type Body, type Posture } from "./solve";
 
 export const MAX_TURN_PER_SECOND = 4;
+const SHORTEST_STEP = 1 / NEW_LOOKS_PER_SECOND;
 const MAX_KNEES_PER_SECOND = 2;
 const MAX_SWAY_PER_SECOND = 4;
 const SMOOTHSTEP_PEAK = 1.5;
@@ -85,7 +87,7 @@ export class MovePlayer {
     const frames: Keyframe[] = [{ posture: NO_POSTURE, at: 0 }];
     let described = 0;
     postures.forEach((posture, index) => {
-      described += Math.max(move.steps[index].seconds, neededSeconds(frames[frames.length - 1].posture, posture, rest));
+      described += Math.max(move.steps[index].seconds, SHORTEST_STEP, neededSeconds(frames[frames.length - 1].posture, posture, rest));
       frames.push({ posture, at: described });
     });
     if (described > MOVE_LIMITS.maxSeconds) return false;
