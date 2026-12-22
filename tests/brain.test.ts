@@ -30,7 +30,7 @@ describe("chatRequest", () => {
     const [url, init] = chatRequest(config, [{ role: "user", content: "hi" }], new AbortController().signal);
     expect(url).toBe("http://brain:1/v1/chat/completions");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer secret");
-    expect(JSON.parse(init.body as string)).toEqual({ model: "arty", messages: [{ role: "user", content: "hi" }], stream: true });
+    expect(JSON.parse(init.body as string)).toEqual({ model: "arty", messages: [{ role: "user", content: "hi" }], stream: true, arty_tool_names: true });
   });
 
   it("adds the tag marker and outfit ids only for an Arty server", () => {
@@ -39,6 +39,13 @@ describe("chatRequest", () => {
     expect(body({ outfitIds: [] }).reply_tags).toEqual({ version: 1, outfits: [] });
     expect(body({ outfitIds: ["evening"], plain: true })).not.toHaveProperty("reply_tags");
     expect(body({})).not.toHaveProperty("reply_tags");
+  });
+
+  it("asks only an Arty server to name the tools it runs", () => {
+    const body = (extra: object) => JSON.parse(chatRequest({ ...config, ...extra }, [], new AbortController().signal)[1].body as string);
+    expect(body({}).arty_tool_names).toBe(true);
+    expect(body({ toolsOff: true }).arty_tool_names).toBe(true);
+    expect(body({ plain: true })).not.toHaveProperty("arty_tool_names");
   });
 
   it("omits Authorization without a key", () => {
