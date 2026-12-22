@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "smoke": "node scripts/smoke.mjs",
-    "flash": "node scripts/flash.mjs"
+    "flash": "node scripts/flash.mjs",
+    "sound": "node scripts/sound.mjs"
   },
   "dependencies": {
     "@pixiv/three-vrm": "3.6.1",
