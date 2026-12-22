@@ -198,8 +198,17 @@ describe("long text", () => {
     expect(elapsedMs(() => streamed(".".repeat(4000)))).toBeLessThan(2000);
   });
 
-  it("takes a long reply with no punctuation in small pieces without stalling", () => {
-    expect(elapsedMs(() => streamed("the moon ".repeat(900)))).toBeLessThan(3000);
+  it("takes time in step with the length of a long reply with no punctuation", () => {
+    const fastestMs = (repeats: number): number => {
+      const reply = "the moon ".repeat(repeats);
+      const timeline = buildTimeline(reply, 50);
+      const grow = (): void => {
+        const growing = new GrowingMouthTrack();
+        for (let end = 4; end < reply.length + 4; end += 4) growing.build(reply.slice(0, end), timeline, 50);
+      };
+      return Math.min(...Array.from({ length: 3 }, () => elapsedMs(grow)));
+    };
+    expect(fastestMs(1200) / fastestMs(300)).toBeLessThan(9);
   });
 
   it.each(["the moon and you ".repeat(200), "a".repeat(2000), "😀".repeat(900), "Hello there.\n".repeat(80)])("builds the same long track in pieces as at once", (reply) => {
