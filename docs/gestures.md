@@ -54,7 +54,7 @@ A step names a side once: a hand or an arm, not both. An angle left out of `head
 
 ## When it plays
 
-A move from a reply counts as a gesture: it starts only when nothing else moves the body, at least 8 s after the last gesture or move a reply asked for, never the same one a reply asked for last, and it is dropped if it cannot start within 1.5 s. It does not play with reduced motion, in portrait mode or while something else holds the body. Stop, Escape, talking over her and Exit send her back to rest. An animation that takes over the body ends it.
+A move from a reply counts as a gesture: it starts only when nothing else moves the body, at least 8 s after the last gesture or move a reply asked for, never the same one a reply asked for last, and it is dropped if it cannot start within 1.5 s. It does not play with reduced motion, in portrait mode or while something else holds the body. Stop, Escape, talking over it and Exit send the character back to rest. An animation that takes over the body ends it.
 
 ## Asking for one in the Moves panel
 
