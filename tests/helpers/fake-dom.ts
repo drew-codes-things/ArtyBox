@@ -26,6 +26,7 @@ export class FakeElement extends FakeTarget {
   readonly classList = { add: () => undefined, remove: () => undefined, toggle: () => undefined, contains: () => false };
   readonly options: FakeElement[] = [];
   className = "";
+  readonly ownerDocument = { activeElement: null };
   hidden = false;
   disabled = false;
   checked = false;
@@ -54,6 +55,10 @@ export class FakeElement extends FakeTarget {
 
   get selectedOptions(): FakeElement[] {
     return this.options.filter((option) => option.value === this.value);
+  }
+
+  contains(): boolean {
+    return false;
   }
 
   append(...nodes: (FakeElement | string)[]): void {

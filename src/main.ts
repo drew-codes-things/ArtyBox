@@ -50,7 +50,9 @@ import {
   type HostedVrm,
 } from "./hosted";
 import { ownAvatarAllowance } from "./allowance";
-import { CHARACTER_CHOICE_KEY, CharacterStage, characterChoices, chosenCharacter, folderOutfitRules } from "./characters";
+import { CHARACTER_CHOICE_KEY, CharacterStage, characterChoices, chosenCharacter, folderOutfitRules, folderOutfits } from "./characters";
+import { OutfitAsk } from "./cues/outfitask";
+import { FolderWardrobe, type FolderOutfitChoice } from "./folderwardrobe";
 import { STANDARD_MODEL_LIMITS, type ModelLimits } from "./addons/modelguard";
 import { vrmFileProblem } from "./vrmfile";
 import { HoldTracker, abandonHold } from "./hold";
@@ -65,6 +67,7 @@ const REDUCED_MOTION_KEY = "artybox.reduced-motion";
 const PORTRAIT_KEY = "artybox.portrait";
 const BACKGROUND_KEY = "artybox.background";
 const BODY_MOTION_KEY = "artybox.body-motion";
+const FACE_GUESS_KEY = "artybox.face-guess";
 const HOSTED = import.meta.env.VITE_ARTYBOX_HOSTED === "1";
 const AUTH_MODE = authMode(HOSTED, window.location.search);
 const OWN_AVATARS = ownAvatarAllowance(AUTH_MODE, window as unknown as Record<string, unknown>);
@@ -131,6 +134,7 @@ const dom = {
   reduced: element<HTMLInputElement>("reduced-motion"),
   portraitMode: element<HTMLInputElement>("portrait-mode"),
   bodyMotion: element<HTMLSelectElement>("body-motion"),
+  faceGuess: element<HTMLInputElement>("face-guess"),
   background: element<HTMLSelectElement>("background"),
   aiModel: element<HTMLSelectElement>("ai-model"),
   aiBadge: element<HTMLElement>("ai-badge"),
@@ -188,6 +192,7 @@ let liteTimer = 0;
 let greeted = false;
 let modelSelection: ModelSelection | null = null;
 let modelListVersion = 0;
+let addons: AddonBrowser | null = null;
 
 const presence = new Presence([dom.header, dom.main]);
 const announcer = new SentenceAnnouncer();
@@ -243,6 +248,16 @@ function voiceKey(): string | null {
   return config && !config.plain ? config.baseUrl : null;
 }
 
+function askableOutfitIds(): string[] {
+  if (!stage || portraitOnly.value) return [];
+  return folderWardrobe.ids(stage.avatar.modelGeneration);
+}
+
+function turnConfig(): RoomConfig | null {
+  const turn = turns.tag(config, handsFree?.isOn() ?? false);
+  return turn && { ...turn, outfitIds: askableOutfitIds() };
+}
+
 const speech = new VoicedSpeech({
   player: audio,
   voiceKey,
@@ -271,7 +286,7 @@ const streamOutput = setupStream(
 const conversation = new Conversation({
   audio,
   speech,
-  stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => turns.tag(config, handsFree?.isOn() ?? false), messages, signal, SERVER_CHECK_WAIT_MS)),
+  stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, turnConfig, messages, signal, SERVER_CHECK_WAIT_MS)),
   events: {
     onState: setState,
     onCaption: (spoken) => {
@@ -287,8 +302,11 @@ const conversation = new Conversation({
       dom.status.textContent = `Checking: ${name}`;
       stage?.avatar.triggerGesture("check");
     },
+    onGesture: (name) => portraitOnly.value || (stage?.avatar.playCuedGesture(name) ?? false),
+    onOutfit: (id) => outfitAsk.ask(id),
     onTurnStart: () => {
       streamOutput.replyStarted();
+      outfitAsk.dismiss();
       announcer.reset();
       lastSpoken = "";
       dom.announcer.textContent = "";
@@ -304,6 +322,21 @@ const conversation = new Conversation({
   },
 });
 
+const folderWardrobe = new FolderWardrobe();
+const outfitAsk = new OutfitAsk(
+  {
+    box: element("outfit-ask"),
+    question: element("outfit-question"),
+    accept: element<HTMLButtonElement>("outfit-accept"),
+    decline: element<HTMLButtonElement>("outfit-decline"),
+    fallback: dom.message,
+  },
+  (id) => {
+    if (!stage || portraitOnly.value) return null;
+    return addons?.wearableOutfit(id) ?? folderWardrobe.find(id, stage.avatar);
+  },
+);
+
 function frame(now: number): void {
   advance(now, true);
   frameHandle = requestAnimationFrame(frame);
@@ -317,7 +350,7 @@ function advance(now: number, draw: boolean): void {
   showMouthSource();
   if (stage && presence.inRoom && !portraitOnly.value) {
     stage.avatar.setMouth(result.mouth);
-    stage.avatar.setEmotion(result.emotion);
+    stage.avatar.setFeeling(result);
     stage.avatar.setSpeech(result.level, lastSpoken);
     stage.avatar.update(deltaSeconds);
     stage.room.setAmbience(result.level);
@@ -414,12 +447,14 @@ interface OwnerCharacter {
   id: string;
   path: string;
   rules: VisibilityRules | null;
+  outfits: FolderOutfitChoice[];
 }
 
 interface ResolvedSource {
   source: string | File;
   rules: VisibilityRules | null;
   character: string | null;
+  outfits: FolderOutfitChoice[];
 }
 
 async function ownerCharacter(active: RoomConfig, pick: string | null): Promise<OwnerCharacter | null | false> {
@@ -439,7 +474,7 @@ async function ownerCharacter(active: RoomConfig, pick: string | null): Promise<
   dom.character.value = chosen.id;
   const outfit = folderOutfitRules(listed.list, chosen);
   if (outfit.problem) showNotice(outfit.problem);
-  return { id: chosen.id, path: characterPath(chosen.id), rules: outfit.rules };
+  return { id: chosen.id, path: characterPath(chosen.id), rules: outfit.rules, outfits: folderOutfits(listed.list, chosen) };
 }
 
 function hostedVrmNotice(hosted: Exclude<HostedVrm, { kind: "file" }>): string {
@@ -452,11 +487,11 @@ function hostedVrmNotice(hosted: Exclude<HostedVrm, { kind: "file" }>): string {
 }
 
 async function resolveModelSource(source: string | File, rules: VisibilityRules | null, isCurrent: () => boolean, pick: string | null): Promise<ResolvedSource | null> {
-  if (!HOSTED || typeof source !== "string" || !config) return { source, rules, character: null };
+  if (!HOSTED || typeof source !== "string" || !config) return { source, rules, character: null, outfits: [] };
   const owner = await ownerCharacter(config, pick);
   if (owner === false || !isCurrent()) return null;
   const hosted = await fetchHostedVrm(config, (url, init) => fetch(url, init), { path: owner?.path ?? source, maxBytes: OWN_AVATARS.maxBytes });
-  if (hosted.kind === "file") return { source: hosted.file, rules: owner?.rules ?? null, character: owner?.id ?? null };
+  if (hosted.kind === "file") return { source: hosted.file, rules: owner?.rules ?? null, character: owner?.id ?? null, outfits: owner?.outfits ?? [] };
   showNotice(hostedVrmNotice(hosted));
   return null;
 }
@@ -497,6 +532,8 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
   }
   if (!adopted) return false;
   characterStage.adopted(ticket, resolved.character === null ? { kind: "other" } : { kind: "folder", id: resolved.character });
+  folderWardrobe.fill(resolved.outfits, active.avatar.modelGeneration, resolved.rules);
+  outfitAsk.dismiss();
   frameModel(active);
   await loadClips(active.avatar);
   if (!greeted) {
@@ -532,6 +569,11 @@ function setBodyMotion(value: string): void {
   const level = parseBodyMotion(value);
   localStorage.setItem(BODY_MOTION_KEY, level);
   if (stage) stage.avatar.bodyMotionStrength = BODY_MOTION_STRENGTH[level];
+}
+
+function setFaceGuess(on: boolean): void {
+  localStorage.setItem(FACE_GUESS_KEY, on ? "1" : "0");
+  conversation.cues.guessesFromWords = on;
 }
 
 function commitBackground(applied: AppliedBackground, requested: BackgroundId): void {
@@ -649,6 +691,7 @@ const submit = presence.whenPresent((text: string): void => {
 
 function stopReply(reason: "stop" | "exit" | "barge-in"): InterruptRecord | null {
   const record = conversation.stop(reason);
+  outfitAsk.dismiss();
   stage?.avatar.stopSpeechMotion();
   dom.stop.hidden = true;
   if (record && record.failures.length > 0) showNotice(`Stopped, but part of it did not stop cleanly: ${record.failures.join("; ")}`);
@@ -870,6 +913,7 @@ function wireControls(): void {
   dom.reduced.addEventListener("change", () => setReducedMotion(dom.reduced.checked));
   dom.portraitMode.addEventListener("change", () => setPortraitMode(dom.portraitMode.checked));
   dom.bodyMotion.addEventListener("change", () => setBodyMotion(dom.bodyMotion.value));
+  dom.faceGuess.addEventListener("change", () => setFaceGuess(dom.faceGuess.checked));
   dom.aiModel.addEventListener("change", selectAiModel);
   dom.background.addEventListener("change", () => setBackground(parseBackground(dom.background.value)));
   dom.file.addEventListener("change", () => {
@@ -889,7 +933,7 @@ function wireControls(): void {
     if (config) void loadModel(config.vrmUrl, null, OWN_AVATARS.model, dom.character.value);
   });
   dom.loadVrm.addEventListener("click", () => dom.file.click());
-  const addons = new AddonBrowser(
+  const browser = new AddonBrowser(
     {
       toggle: dom.addonsToggle,
       close: dom.addonsClose,
@@ -918,9 +962,10 @@ function wireControls(): void {
     window,
     { nativeApp: AUTH_MODE === "native" },
   );
+  addons = browser;
   dom.toolsToggle.addEventListener("click", () => {
     if (dom.header.dataset.menu !== "open") {
-      addons.close();
+      browser.close();
       streamOutput.closePanel();
     }
   });
@@ -1069,6 +1114,8 @@ async function boot(): Promise<void> {
   setupVoiceSwitch(setupPushToTalk());
   dom.reduced.checked = reducedMotion.value;
   dom.bodyMotion.value = parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY));
+  dom.faceGuess.checked = storedFlag(FACE_GUESS_KEY, true);
+  conversation.cues.guessesFromWords = dom.faceGuess.checked;
   showCaption(dom.captions, GREETING);
   announce([GREETING]);
   await connect();

@@ -65,7 +65,8 @@ vi.mock("../src/avatar", async () => {
       triggerGesture = () => true;
       setState = () => undefined;
       setMouth = () => undefined;
-      setEmotion = () => undefined;
+      setFeeling = () => undefined;
+      playCuedGesture = () => true;
       setSpeech = () => undefined;
       stopSpeechMotion = () => undefined;
       update = () => undefined;

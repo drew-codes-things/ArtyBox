@@ -3,7 +3,10 @@ import { interruptReply, type InterruptReason, type InterruptRecord, type Stoppa
 import { MouthDriver, type VolumeSource } from "./mouth";
 import type { StreamEvent } from "./stream";
 import { CLOSED_MOUTH, TextTimedSpeech, type MouthWeights } from "./visemes";
-import type { Emotion, Speech } from "./speech";
+import { CueDirector, type CueActions } from "./cues/director";
+import type { Emotion } from "./cues/protocol";
+import { TagStripper, type CleanPiece } from "./cues/tags";
+import type { Speech } from "./speech";
 import type { AvatarState } from "./avatar";
 
 export type StreamFactory = (messages: ChatMessage[], signal: AbortSignal) => AsyncIterable<StreamEvent>;
@@ -14,6 +17,8 @@ export interface ConversationEvents {
   onTool(name: string): void;
   onTurnStart(): void;
   onError(message: string): void;
+  onGesture?: CueActions["playGesture"];
+  onOutfit?: CueActions["askOutfit"];
 }
 
 export interface ConversationDeps {
@@ -31,14 +36,18 @@ export interface FrameResult {
   mouth: MouthWeights;
   level: number;
   emotion: Emotion;
+  strength: number;
 }
 
 export class Conversation {
   readonly history: ChatMessage[] = [];
   readonly interruptions: InterruptRecord[] = [];
+  readonly cues: CueDirector;
 
   private readonly speech: Speech;
   private readonly mouth: MouthDriver;
+  private readonly tags = new TagStripper();
+  private receivedLength = 0;
   private controller: AbortController | null = null;
   private streamDone = true;
   private turn = 0;
@@ -48,6 +57,10 @@ export class Conversation {
   constructor(private readonly deps: ConversationDeps) {
     this.speech = deps.speech ?? new TextTimedSpeech();
     this.mouth = new MouthDriver(deps.audio, this.speech);
+    this.cues = new CueDirector({
+      playGesture: (name) => deps.events.onGesture?.(name) ?? true,
+      askOutfit: (id) => deps.events.onOutfit?.(id) ?? false,
+    });
   }
 
   isBusy(): boolean {
@@ -64,6 +77,9 @@ export class Conversation {
     if (this.isBusy()) this.stop("barge-in");
     this.record({ role: "user", content: trimmed });
     this.speech.reset();
+    this.cues.clear();
+    this.tags.reset();
+    this.receivedLength = 0;
     this.mouth.resume();
     this.lastCaption = "";
     const controller = new AbortController();
@@ -85,12 +101,14 @@ export class Conversation {
       for await (const event of this.deps.stream(this.history, controller.signal)) {
         if (turn !== this.turn) return;
         if (event.type === "text") {
-          heardText = true;
-          this.speech.append(event.text);
-          if (!speaking) {
+          const isTextShown = this.receive(this.tags.push(event.text));
+          heardText ||= isTextShown;
+          if (isTextShown && !speaking) {
             speaking = true;
             this.deps.events.onState("speaking");
           }
+        } else if (event.type === "cue") {
+          this.cues.add({ cue: event.cue, at: this.receivedLength });
         } else if (event.type === "tool") {
           this.deps.events.onTool(event.name);
         } else if (event.type === "error") {
@@ -104,11 +122,19 @@ export class Conversation {
       this.deps.events.onError((error as Error).message);
     }
     if (turn !== this.turn) return;
+    heardText = this.receive(this.tags.finish()) || heardText;
     if (!heardText && !reportedError) this.deps.events.onError(EMPTY_TURN_MESSAGE);
     this.speech.end();
     this.streamDone = true;
     this.controller = null;
     this.settleIfFinished();
+  }
+
+  private receive(piece: CleanPiece): boolean {
+    for (const placed of piece.cues) this.cues.add(placed);
+    this.receivedLength += piece.text.length;
+    this.speech.append(piece.text);
+    return piece.text !== "";
   }
 
   tick(deltaMs: number): FrameResult {
@@ -121,7 +147,8 @@ export class Conversation {
     this.settleIfFinished();
     const mouth = this.mouth.frame();
     const level = Math.max(mouth.aa, mouth.oh, mouth.ou, mouth.ee, mouth.ih);
-    return { mouth: level === 0 ? { ...CLOSED_MOUTH } : mouth, level, emotion: this.speech.emotion() };
+    const feeling = this.cues.advance(deltaMs, spoken, this.streamDone && this.speech.isFinished(), this.speech.emotion());
+    return { mouth: level === 0 ? { ...CLOSED_MOUTH } : mouth, level, ...feeling };
   }
 
   silence(): void {
@@ -143,6 +170,7 @@ export class Conversation {
   }
 
   stop(reason: InterruptReason): InterruptRecord | null {
+    this.cues.clear();
     if (!this.isBusy()) {
       this.deps.audio.stop();
       return null;
