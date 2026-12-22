@@ -76,6 +76,7 @@ const FINGER_JOINTS = ["Proximal", "Intermediate", "Distal"] as const;
 const DEEPEST_THIGH = 0.55;
 const WIDEST_SWAY = 0.07;
 const UP = new THREE.Vector3(0, 1, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const PALM = new THREE.Vector3(0, -1, 0);
 
@@ -157,8 +158,7 @@ function armFromAngles(shape: ArmShape, side: ArmSide, pose: ArmPose, armSpread:
   const raise = Math.max(restRaise(armSpread), radians(pose.raise));
   const around = radians(pose.forward);
   const upper = new THREE.Vector3(sign(side) * Math.sin(raise) * Math.cos(around), -Math.cos(raise), Math.sin(raise) * Math.sin(around));
-  const ahead = Math.max(0, upper.z);
-  const bend = bentToward(upper, new THREE.Vector3(0, ahead, 1 - ahead));
+  const bend = FORWARD.clone().applyQuaternion(new THREE.Quaternion().setFromUnitVectors(DOWN, upper));
   const elbow = radians(pose.elbow);
   return armTurns(shape, upper, upper.clone().multiplyScalar(Math.cos(elbow)).addScaledVector(bend, Math.sin(elbow)));
 }
