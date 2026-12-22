@@ -64,11 +64,23 @@ The mouth follows sounds, not only loudness. While a voice plays, the vowel shap
 
 ## Flashing and sound
 
-The aim is that no part of the picture flashes more than three times in any second (WCAG 2.3.1). The built-in scenes, weather, feelings, the talking mouth and captions at speaking pace are measured from real pixels with `npm run flash`, in squares of a thirty-second of the width on a 16:9 window. Switching background, character, outfit or add-on item is held back so the 3D view draws at most three new looks in any second: the picture stands still for a moment and then shows the newest one.
+The aim is that no part of the picture flashes more than three times in any second (WCAG 2.3.1). The built-in scenes, weather, feelings, the talking mouth, some animations and captions at speaking pace are measured from real pixels with `npm run flash`, in squares of a thirty-second of the width on a 16:9 window.
 
-Not covered: what a character file, add-on item or animation draws by itself (blinking textures, fast clips, flashing expressions), and the page's own switches that you press yourself (Portrait mode, Reduce motion, camera steps with Reduce motion on). The talking mouth covers only a few of the measured squares; in one long phone-shaped run one of them reached four a second, far below the area WCAG counts. This is not a medical guarantee.
+What is held back:
 
-Sound starts only after a click or key press. If the system suspends it (a phone call, sleep, a changed output device, a hidden tab), ArtyBox asks for it back at once, when the tab is visible again and on your next tap or key press. A browser or system that refuses until then stays silent, and replies show as captions.
+- Switching background, character, outfit or add-on item, also while the window is being resized: the 3D view draws at most three new looks in any second. The picture stands still, for about a second at most, and then shows the newest one.
+- Starting an animation: it waits until two seconds after the last one started, and only the last one you chose is played. Stop is immediate.
+- The stream page holds the character, outfit, items, framing, size, sudden lighting changes and showing the character again the same way. Hiding it is immediate.
+
+Not covered:
+
+- What a character file, add-on item or animation draws by itself (blinking textures, fast clips, flashing expressions). Some starter animations do this: Laugh, Clap, Bow, Stretch and two of the dances read four or five a second in a few small squares, and switching among them can too.
+- The page's own switches that you press yourself (Portrait mode, Reduce motion, camera steps with Reduce motion on), and the film you open under Together.
+- Not measured from pixels: the stream page, the camera director, walking, the job helper's figure and bubbles (they change when the job list is read, every two seconds or so), and a mouth shaped by a real voice.
+
+This is not a medical guarantee.
+
+Sound starts only after a click or key press. If the system suspends it (a phone call, sleep, a changed output device, a hidden tab), ArtyBox asks for it back at once, when the tab is visible again and on your next tap or key press. A system that keeps refusing is asked unprompted at most three times in ten seconds; the tab, a tap and a key press still ask each time. Until sound is back, replies show as captions.
 
 ---
 
@@ -306,7 +318,7 @@ Hold-to-talk and hands-free need a speech recognition service. Whether they work
 - `src/phonetics.ts` and `src/mouthtrack.ts` shapes from spelling. `src/vowels.ts` shapes from sound. `src/mouthshape.ts` blending and limits.
 - `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
 - `src/cues/` feelings, gestures and outfits asked for by the reply: `protocol.ts` the names and limits, `tags.ts` removes the tags, `director.ts` times them by the spoken text, `gesturegate.ts` keeps gestures apart, `outfitask.ts` asks before an outfit change. `src/folderwardrobe.ts` the outfits of a character served by Arty.
-- `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera. `src/swapgate.ts` limits how often the picture changes its look.
+- `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera. `src/swapgate.ts` limits how often the room and the stream page change their look.
 - `src/speechdetect.ts` finds speech in loudness frames. `src/micinput.ts` the open microphone. `src/handsfree.ts` and `src/handsfreeui.ts` hands-free voice. `src/echo.ts` judges whether what was heard is the reply itself. `src/spokenbox.ts` shows speech in the message box without losing a draft. `src/turnreport.ts` tells the brain about a talk-over. `src/health.ts` and `src/healthlight.ts` the status light.
 - `src/helper/` the job helper: `feed.ts` the job list shape, `board.ts` phrases and what is shown, `watcher.ts` polling, `layout.ts` room on screen, `figure.ts` and `setup.ts` the drawing.
 - `src/scenery/mood.ts` scenery choice, mood timing and fading. `src/scenery/particles.ts` particle movement and limits. `src/scenery/layer.ts` draws them and tints the lights. `src/scenery/control.ts` the picker.
