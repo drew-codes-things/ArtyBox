@@ -11,6 +11,7 @@ import { TurnReporter } from "./turnreport";
 import { fetchModels, ModelSelection, type BrainModel } from "./models";
 import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, saveServerChoice, SERVER_CHECK_WAIT_MS, STORED_MODEL_KEY } from "./server";
 import { SettleGate, streamAfterSettle } from "./session";
+import { setupContinue } from "./continue";
 import { SentenceAnnouncer } from "./announcer";
 import { showCaption } from "./captions";
 import {
@@ -201,6 +202,19 @@ const reducedMotion = { value: storedFlag(REDUCED_MOTION_KEY, prefersReducedMoti
 const portraitOnly = { value: storedFlag(PORTRAIT_KEY, false) };
 const backgroundChoice: { value: BackgroundId } = { value: parseBackground(localStorage.getItem(BACKGROUND_KEY)) };
 
+const continuing = setupContinue({
+  messages: () => conversation.history,
+  isOpen: () => conversation.history.length > 0 || conversation.isBusy(),
+  replace: (messages) => {
+    resetModelConversation();
+    conversation.history.push(...messages);
+  },
+  notify: showNotice,
+  toggleAfter: dom.connection,
+  panelBefore: dom.captions,
+  fallbackFocus: dom.message,
+});
+
 function announce(sentences: string[]): void {
   for (const sentence of sentences) dom.announcer.append(document.createTextNode(`${sentence} `));
 }
@@ -211,6 +225,7 @@ function setState(state: AvatarState): void {
   dom.status.textContent = STATE_LABELS[state];
   stage?.avatar.setState(state);
   dom.stop.hidden = !conversation.isBusy();
+  continuing.changed();
 }
 
 async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): AsyncGenerator<Event> {
@@ -301,6 +316,7 @@ const conversation = new Conversation({
     onOutfit: (id) => outfitAsk.ask(id),
     onTurnStart: () => {
       outfitAsk.dismiss();
+      continuing.turnStarted();
       announcer.reset();
       lastSpoken = "";
       dom.announcer.textContent = "";
@@ -591,6 +607,7 @@ function resetModelConversation(): void {
   lastSpoken = "";
   dom.announcer.textContent = "";
   showCaption(dom.captions, "");
+  continuing.cleared();
 }
 
 async function fillModelChoices(known: BrainModel[] | null = null): Promise<void> {
@@ -1118,6 +1135,7 @@ async function boot(): Promise<void> {
   showCaption(dom.captions, GREETING);
   announce([GREETING]);
   await connect();
+  continuing.announce();
   setPortraitMode(portraitOnly.value);
   if (!portraitOnly.value && config) await loadModel(config.vrmUrl, null, OWN_AVATARS.model);
   document.body.dataset.ready = "true";

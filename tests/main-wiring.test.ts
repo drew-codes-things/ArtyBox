@@ -108,6 +108,7 @@ vi.mock("../src/handsfreeui", () => ({
   },
 }));
 vi.mock("../src/conversation", () => ({
+  MAX_HISTORY_MESSAGES: 60,
   Conversation: class {
     readonly history: unknown[] = [];
     readonly cues = { guessesFromWords: true };
