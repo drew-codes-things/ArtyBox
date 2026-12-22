@@ -23,23 +23,49 @@ A cue can come from two sources. Both do the same thing and can be mixed in one 
 Example: `[[emotion:happy 0.8 4s]] It is good to see you. [[emotion:worried]] Did the rain catch you?`
 
 - Put the tag directly in front of its sentence. It starts when the text after it is heard. A tag after the last sentence starts when the reply ends.
-- Strength is `0`, `1` or a decimal such as `0.7`. The length is a number followed by `s`. Both are optional.
-- Capital letters and extra spaces do not matter. A tag is on one line and at most 120 characters long.
+- Strength is `0`, `1` or a decimal from 0 to 1 such as `0.7`. The length is a number followed by `s`, moved into 0.5 to 15. Both are optional. In a tag any other setting is ignored, so a strength out of range counts as left out and becomes 0.6.
+- An outfit tag takes the id and nothing else. With anything more it is removed and does nothing.
+- The mark after the keyword is `:`, `=` or `：`. Capital letters and spaces or tabs, any number of them, do not matter. A tag is on one line and at most 120 characters long.
 - It may be split over any number of stream chunks.
 
-ArtyBox removes tags before the text is shown, spoken, announced, reported as heard or put in the history it sends back. One space after a removed tag goes too when there is already one before it. The rules for damaged tags:
+ArtyBox removes tags before the text is shown, spoken, announced, reported as heard or put in the history it sends back. Only tags with two opening brackets are read. After a removed tag one space or tab goes too when there is already one before it or the tag began a line, and a tag alone on its line takes the line break with it. Other line breaks and indentation stay.
 
-| Text | What happens |
-|---|---|
-| `[[emotion:hapy]]`, `[[emotion:sleepy]]`, `[[emotoin:happy]]` | removed, no effect |
-| `[[emotion:happy]`, `[emotion:happy]` | removed, no effect |
-| `[[emotion:happy I am glad.` (never closed on its line) | the tag part is removed, the words stay, no effect |
-| `[[emotion:happy [[gesture:nod]]]]` | removed as a whole, no effect |
-| any of these inside a code block | the same: tags are removed there too, and a well-formed one works |
-| the reply ends in `[[emo` | removed |
-| `[[Home page]]`, `[[happy]]`, `[[note:happy]]`, `a[[0]]`, `[text](address)` | not a tag, left exactly as it was |
+Code stays exactly as written, tags included: text between backticks on one line, and blocks fenced with three or more backticks or tildes at the start of a line. A single backtick with no partner turns tags off until the end of its line.
 
-"Wrongly spelled" means one slip (a letter missing, added, changed or swapped) after a correct first letter. A keyword with a bigger mistake is not recognised and stays visible, so send the exact keywords.
+A tag that is damaged but clearly meant as one is removed. "Wrongly spelled" means one slip (a letter missing, added, changed or swapped) after a correct first letter, in a word of four letters or more. A keyword with a bigger mistake is not recognised and stays visible, so send the exact keywords. A tag built around another tag is removed too: the inner one is taken out first and what is left is read again, to a depth of 8.
+
+Each row below is checked against the code. `\n` stands for a line break.
+
+| Written in the reply | Shown | Effect |
+|---|---|---|
+| `[[emotion:happy]] Hi` | `Hi` | emotion happy 0.6 5s |
+| `[[ Emotion : HAPPY , 1 , 2.5S ]] Hi` | `Hi` | emotion happy 1 2.5s |
+| `[[   emotion:happy]] Hi` | `Hi` | emotion happy 0.6 5s |
+| `[[emotion=happy]] Hi` | `Hi` | emotion happy 0.6 5s |
+| `[[emotion:happy 7]] Hi` | `Hi` | emotion happy 0.6 5s |
+| `[[emotion:happy 900s]] Hi` | `Hi` | emotion happy 0.6 15s |
+| `[[gesture:nod]] Hi` | `Hi` | gesture nod |
+| `[[outfit:red-dress]] Hi` | `Hi` | outfit red-dress |
+| `A [[emotion:hapy]] b` | `A b` | none |
+| `A [[emotion:sleepy]] b` | `A b` | none |
+| `A [[emotoin:joyful]] b` | `A b` | none |
+| `A [[emotoin happy]] b` | `A b` | none |
+| `A [[outfit:bad id]] b` | `A b` | none |
+| `A [[emotion:happy] b` | `A b` | none |
+| `A [[emotion:happy [[gesture:nod]]]] b` | `A b` | none |
+| `A [[emo[[gesture:nod]]tion:sad]] b` | `A b` | gesture nod, emotion sad 0.6 5s |
+| `A [[emotion:happy I am glad.\nNext` | `A I am glad.\nNext` | none |
+| `[[emotion:happy]]\n\n    code` | `\n    code` | emotion happy 0.6 5s |
+| `a\n[[gesture:nod]]\n    b` | `a\n    b` | gesture nod |
+| `A [[emotion:happy I am glad.` | `A [[emotion:happy I am glad.` | none |
+| `A [[emotion:happy]` | `A [[emotion:happy]` | none |
+| `A [[emo` | `A [[emo` | none |
+| `if [[` | `if [[` | none |
+| `[outfit: red]` | `[outfit: red]` | none |
+| `[Emotion: happy](https://example.test)` | `[Emotion: happy](https://example.test)` | none |
+| `[[Home page]] [[happy]] [[note:happy]] a[[0]]` | `[[Home page]] [[happy]] [[note:happy]] a[[0]]` | none |
+| `` `[[gesture:nod]]` `` | `` `[[gesture:nod]]` `` | none |
+| `` ```\n[[emotion:happy]]\n``` `` | `` ```\n[[emotion:happy]]\n``` `` | none |
 
 ## Source 2: an event in the stream
 
@@ -60,20 +86,30 @@ Unknown types, names, ids and fields are ignored, never shown and never an error
 ## What ArtyBox does with a cue
 
 - **Feelings** follow the sentences and blend over about 0.3 s. One lasts for its length, until the next one, or until the reply is stopped. `neutral` ends the one before it. While she speaks the face is shown at half size and never blocks the mouth shapes.
-- **Gestures** play only when nothing else moves the body, at least 8 s after the last gesture a reply asked for, and never the same one twice in a row. A wave or a bounce also has a 45 s pause. A gesture that cannot start within 1.5 s is dropped. With reduced motion none play.
-- **Outfits**: ArtyBox asks "Change into the outfit "Evening dress"?" with the name from the character's own outfit list, and changes only after a yes, every time. The question goes away on Stop, on the next message and when the character changes. At most one question per reply. An id the character does not have, or is already wearing, is ignored.
+- **Gestures** play only when nothing else moves the body, at least 8 s after the last gesture a reply asked for, and never the same one a reply asked for last. Movements ArtyBox makes by itself, such as the head tilt on sending, do not count for either rule. A wave or a bounce also has a 45 s pause, however it was started. A gesture that cannot start within 1.5 s is dropped. With reduced motion or in portrait mode none play.
+- **Outfits**: ArtyBox asks "Change into the outfit "Evening dress"?" with the name from the character's own outfit list, and changes only after a yes, every time. The question goes away on Stop, on the next message and when the character changes. At most one question per reply. An id the character does not have, or is already wearing, is ignored and does not use up that question. In portrait mode no outfit is asked about. For a character served by Arty, only outfits without `items` can be worn this way.
 - At most 40 cues are used per reply.
 - Stop, Escape, talking over her, a new message and Exit clear everything that is waiting at once.
 - If a reply carries no emotion, a light guess from the words may move the face a little. The person can turn that off.
 
 A character that lacks a face gets the nearest one it has. A face named like the emotion itself is used first, then these, in order: laughing, proud: happy, relaxed. Happy: relaxed. Worried: sad, surprised. Surprised: happy. Curious: surprised, happy, relaxed. Thinking: relaxed, sad. Shy, calm: relaxed, happy. Annoyed: angry, sad. VRM 0 names (joy, sorrow, fun) are read as their VRM 1 names (happy, sad, relaxed).
 
+## How a server knows the page reads tags
+
+When the server type is Arty, every chat request body from ArtyBox carries one extra field. A plain server is sent nothing, and a server that does not know the field can ignore it.
+
+```json
+{"reply_tags":{"version":1,"outfits":["day","evening"]}}
+```
+
+`outfits` holds the ids the reply can ask for at that moment: outfits without `items` of the character served by Arty that is on screen, including the one being worn. They are plain ids (the form described above), at most 32. The list is empty in portrait mode, for a character loaded from a file or an add-on folder, and before a character has loaded. Ids from add-ons a person opened in the browser are never sent.
+
 ## What the server must add
 
-1. Add the instruction below to the system prompt of every request that comes from ArtyBox, only there. Other clients would show the tags as text. ArtyBox sends no marker for this today, so the server has to decide it by a setting or by the route.
+1. Add the instruction below to the system prompt of a request only when its body has `reply_tags`. Other clients would show the tags as text.
 2. Pass the tags through unchanged in `delta.content`, in the place where the model wrote them. Or take them out of the text and send them as events, in the same place in the stream.
 3. Remove the tags from everything the server keeps or uses itself: saved history, titles, search, memory and voice. The history ArtyBox sends back has no tags, so the instruction must be there on every turn. `POST /v1/speech` only gets clean text from ArtyBox.
-4. For outfits, list the ids and names of the outfits of the character that is served, taken from the `outfits` of its `artybox-addons.json`. Leave the outfit line out when there are none. ArtyBox never tells the server about add-ons a person opened in the browser.
+4. For outfits, list the ids in `reply_tags.outfits`, with names taken from the `outfits` of the character's `artybox-addons.json` if the model needs them. Leave the outfit line out when the list is empty.
 5. Compare its own list of names with [emotions.json](emotions.json) in a test.
 
 The instruction for the model:
