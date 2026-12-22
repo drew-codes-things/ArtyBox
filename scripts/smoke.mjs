@@ -85,6 +85,8 @@ const MIN_TAP_TARGET_PX = 44;
 const DRAWN_FRAMES = 3;
 const nextDrawnFrames = `new Promise((resolve) => { let left = ${DRAWN_FRAMES}; const tick = () => { left -= 1; if (left <= 0) resolve(true); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`;
 const MAX_TOOLBAR_ROWS = 3;
+const SIDEWAYS_PHONE = { width: 640, height: 360, mobile: true };
+const SLIM_HEADER_PX = 64;
 const NARROW_PHONES = [320, 360].map((width) => ({ width, height: 640, mobile: true }));
 const GL_COUNTER_SOURCE = `(() => { const counts = { created: 0, deleted: 0, programs: 0 }; window.__gl = counts; for (const name of ["WebGLRenderingContext", "WebGL2RenderingContext"]) { const proto = window[name] && window[name].prototype; if (!proto) continue; const makeProgram = proto.createProgram; proto.createProgram = function () { counts.programs += 1; return makeProgram.apply(this, arguments); }; const create = proto.createBuffer; const remove = proto.deleteBuffer; proto.createBuffer = function () { counts.created += 1; return create.apply(this, arguments); }; proto.deleteBuffer = function (buffer) { if (buffer) counts.deleted += 1; return remove.apply(this, arguments); }; } })()`;
 const ROW_GAP_PX = 10;
@@ -201,6 +203,22 @@ async function phoneNarrow(cdp) {
     check(`${name}: the toolbar stays one row inside the viewport`, (await cdp.evaluate(toolbarRows)) === 1 && controls.every((control) => control.left >= 0 && control.right <= viewport.width), JSON.stringify(controls));
     await cdp.screenshot(`phone-${viewport.width}.png`);
   }
+}
+
+async function sidewaysPhone(cdp) {
+  await openPage(cdp, SIDEWAYS_PHONE, false);
+  await sleep(800);
+  const header = await cdp.evaluate("document.querySelector('header').getBoundingClientRect().bottom");
+  check("sideways phone: the header is one slim row", header <= SLIM_HEADER_PX, `header bottom ${header}`);
+  for (const id of ["ai-badge", "health", "status", "tools-toggle", "camera-toggle", "mute", "exit"]) {
+    check(`sideways phone: ${id} is on screen and uncovered`, insideViewport(await cdp.evaluate(rectOf(id)), SIDEWAYS_PHONE) && (await cdp.evaluate(topmostIs(id))), JSON.stringify(await cdp.evaluate(rectOf(id))));
+  }
+  await cdp.screenshot("sideways-phone.png");
+  await cdp.evaluate("document.getElementById('tools-toggle').click()");
+  for (const id of ["load-vrm", "connection", "background"]) {
+    check(`sideways phone: Menu shows ${id}`, insideViewport(await cdp.evaluate(rectOf(id)), SIDEWAYS_PHONE) && (await cdp.evaluate(topmostIs(id))), JSON.stringify(await cdp.evaluate(rectOf(id))));
+  }
+  await cdp.screenshot("sideways-phone-menu.png");
 }
 
 async function run(cdp, brain, mode) {
@@ -548,6 +566,7 @@ async function main() {
     await run(session.cdp, brain, "portrait");
     await phone(session.cdp);
     await phoneNarrow(session.cdp);
+    await sidewaysPhone(session.cdp);
     await handsFreePhase(session.cdp, brain);
     await checkBackgrounds(session.cdp);
     await connectionPhase(session.cdp, keyed);
