@@ -1,5 +1,6 @@
 import type { Avatar } from "../avatar";
 import { StreamGate } from "./gate";
+import type { StreamLights } from "./message";
 import { samplePose } from "./pose";
 import { Publisher, type LostReason, type Snapshot } from "./publisher";
 import { RANGES, readSettings, saveSettings, type OutputSettings, type Range } from "./settings";
@@ -19,6 +20,7 @@ export interface StreamElements {
 
 export interface StreamHost {
   avatar(): Avatar | null;
+  lights(): StreamLights | undefined;
   advanceUnseen(): void;
   notify(message: string): void;
 }
@@ -162,6 +164,7 @@ export function setupStream(elements: StreamElements, host: StreamHost): StreamC
       pose: () => samplePose(vrm, avatar.isWaving()),
       caption: settings.captions ? gate.caption : "",
       settings: { ...settings },
+      lights: host.lights(),
     };
   }
 

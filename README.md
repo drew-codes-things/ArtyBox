@@ -145,7 +145,7 @@ ArtyBox can show just the character, on a see-through background with optional c
 4. In the same panel, set the framing (close up or full length), the character's size and position, and turn captions on or off or move them.
 5. **Hide stream** in the top bar blanks the source at once. **Show stream** brings the character back; captions return with the next reply, so nothing said while hidden shows up later.
 
-What the source shows: the character (with the same outfit, items, expression, mouth and movement as your window) and, if captions are on, the reply as the character says it. It never shows the address, key, your messages, the chat history, buttons, notices or errors. The greeting on screen at start is not spoken, so it is not shown. A caption stays up until the next reply starts.
+What the source shows: the character (with the same outfit, items, expression, mouth, body movement and mood lighting as your window, including the lighting from the scenery setting) and, if captions are on, the reply as the character says it. It never shows the address, key, your messages, the chat history, buttons, notices or errors. The greeting on screen at start is not spoken, so it is not shown. A caption stays up until the next reply starts.
 
 It starts off every time the page loads, and Exit, reloading or closing the window switches it off. OBS plays no sound from this source: capture ArtyBox's voice from your browser or desktop audio.
 
@@ -154,7 +154,7 @@ Limits:
 - It works only with `npm run dev` or `npm run preview`, which pass the picture on inside this computer. A built copy on a web host, the copy served by Arty and the Arty app have no stream output.
 - The output view answers only requests made on this computer to `127.0.0.1` or `localhost`. The link holds no key. Other programs and other users on the same computer can open it, so do not rely on it on a shared computer. Do not put a proxy or tunnel in front of the dev or preview server.
 - Keep one ArtyBox window switched on. Switching on a second one takes over and switches the first one off.
-- It has its own camera. Turning or zooming your window does not move the stream, and the background scene is left out.
+- It has its own camera. Turning or zooming your window does not move the stream, and the background scene and the scenery particles are left out.
 - Portrait mode has no 3D character, so the source is blank while it is on.
 - OBS draws the character a second time, which needs some graphics power of its own. The picture updates up to 30 times a second.
 - A browser may slow down or suspend a window you have minimised or covered for a long time. ArtyBox keeps itself ticking while hidden, but check this with your browser before a long stream, and turn off any "sleeping tabs" setting for ArtyBox.

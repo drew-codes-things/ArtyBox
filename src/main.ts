@@ -59,6 +59,7 @@ import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit
 import { AddonBrowser } from "./addons/browser";
 import type { VisibilityRules } from "./addons/outfit";
 import { setupStream } from "./mirror/controls";
+import { sampleLights } from "./mirror/lights";
 
 const REDUCED_MOTION_KEY = "artybox.reduced-motion";
 const PORTRAIT_KEY = "artybox.portrait";
@@ -261,6 +262,7 @@ const streamOutput = setupStream(
   { toggle: element<HTMLButtonElement>("stream-toggle"), pause: element<HTMLButtonElement>("stream-pause"), panel: element("stream-panel") },
   {
     avatar: () => (portraitOnly.value ? null : (stage?.avatar ?? null)),
+    lights: () => (stage ? sampleLights(stage.room.scene) : undefined),
     advanceUnseen: () => advance(performance.now(), false),
     notify: showNotice,
   },
@@ -321,7 +323,7 @@ function advance(now: number, draw: boolean): void {
     stage.room.setAmbience(result.level);
     stage.room.setMood(result.emotion);
     stage.room.setWaving(stage.avatar.isWaving());
-    if (draw) stage.room.render(deltaSeconds);
+    stage.room.render(deltaSeconds, draw);
   }
   streamOutput.tick();
 }

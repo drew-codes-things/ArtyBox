@@ -1,6 +1,6 @@
 import type { ItemAttach } from "../addons/manifest";
 import type { VisibilityRules } from "../addons/outfit";
-import { HIDDEN_SCENE, MAX_ITEMS, SCENE_VERSION, STREAM_ROUTE, type Pose, type Scene } from "./message.ts";
+import { HIDDEN_SCENE, MAX_ITEMS, SCENE_VERSION, STREAM_ROUTE, type Pose, type Scene, type StreamLights } from "./message.ts";
 import type { OutputSettings } from "./settings";
 
 export const PUBLISHER_HEADER = "x-artybox-publisher";
@@ -20,6 +20,7 @@ export interface Snapshot {
   pose(): Pose;
   caption: string;
   settings: OutputSettings;
+  lights?: StreamLights;
 }
 
 export type LostReason = "replaced" | "unreachable";
@@ -85,7 +86,7 @@ export class Publisher {
     }
   }
 
-  private sceneFrom({ look, pose, caption, settings }: Snapshot): Scene {
+  private sceneFrom({ look, pose, caption, settings, lights }: Snapshot): Scene {
     this.sources.clear();
     return {
       v: SCENE_VERSION,
@@ -96,6 +97,7 @@ export class Publisher {
       ...pose(),
       caption,
       settings,
+      lights,
     };
   }
 

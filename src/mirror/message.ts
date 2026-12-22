@@ -1,6 +1,7 @@
 import { VRMHumanBoneName } from "@pixiv/three-vrm";
 import type { ItemAttach, Vector3Tuple } from "../addons/manifest";
 import type { VisibilityRules } from "../addons/outfit";
+import type { LightRole } from "../scenes/kit";
 import { cleanSettings, type OutputSettings } from "./settings.ts";
 
 export const SCENE_VERSION = 1;
@@ -15,6 +16,7 @@ export const ASSET_ID = /^[a-z0-9-]{1,64}$/;
 export const BONE_NAMES: readonly string[] = Object.values(VRMHumanBoneName);
 const MAX_OFFSET = 100;
 const RESERVED_NAMES = new Set(["__proto__", "constructor", "prototype"]);
+export const LIGHT_ROLES: readonly LightRole[] = ["fill", "key", "rim"];
 
 export type Quaternion4 = [number, number, number, number];
 
@@ -24,6 +26,14 @@ export interface Pose {
   expressions: Record<string, number>;
   waving: boolean;
 }
+
+export interface StreamLight {
+  color: Vector3Tuple;
+  intensity: number;
+  position: Vector3Tuple;
+}
+
+export type StreamLights = Partial<Record<LightRole, StreamLight>>;
 
 export interface SceneItem {
   asset: string;
@@ -38,6 +48,7 @@ export interface LiveScene extends Pose {
   items: SceneItem[];
   caption: string;
   settings: OutputSettings;
+  lights?: StreamLights;
 }
 
 export type Scene = LiveScene | { v: typeof SCENE_VERSION; visible: false };
@@ -117,6 +128,28 @@ function parseItems(raw: unknown): SceneItem[] | null {
   return items.every((item) => item !== null) ? items : null;
 }
 
+function parseLight(raw: unknown): StreamLight | null {
+  if (!isRecord(raw)) return null;
+  const color = numbers<Vector3Tuple>(raw.color, 3);
+  const position = numbers<Vector3Tuple>(raw.position, 3);
+  const { intensity } = raw;
+  if (!color || !position || typeof intensity !== "number" || !Number.isFinite(intensity) || intensity < 0 || intensity > MAX_OFFSET) return null;
+  return { color, intensity, position };
+}
+
+function parseLights(raw: unknown): StreamLights | null | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw)) return null;
+  const lights: StreamLights = {};
+  for (const role of LIGHT_ROLES) {
+    if (raw[role] === undefined) continue;
+    const light = parseLight(raw[role]);
+    if (!light) return null;
+    lights[role] = light;
+  }
+  return lights;
+}
+
 export function parseScene(raw: unknown): Scene | null {
   if (!isRecord(raw) || raw.v !== SCENE_VERSION) return null;
   if (raw.visible === false) return HIDDEN_SCENE;
@@ -127,7 +160,8 @@ export function parseScene(raw: unknown): Scene | null {
   const expressions = parseExpressions(raw.expressions);
   const rules = parseRules(raw.rules);
   const items = parseItems(raw.items);
-  if (!bones || !hips || !expressions || rules === undefined || !items) return null;
+  const lights = parseLights(raw.lights);
+  if (!bones || !hips || !expressions || rules === undefined || !items || lights === null) return null;
   return {
     v: SCENE_VERSION,
     visible: true,
@@ -140,6 +174,7 @@ export function parseScene(raw: unknown): Scene | null {
     waving: raw.waving,
     caption: raw.caption,
     settings: cleanSettings(raw.settings),
+    ...(lights && { lights }),
   };
 }
 

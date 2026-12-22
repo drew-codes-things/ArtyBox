@@ -4,6 +4,7 @@ import { Avatar } from "../avatar";
 import { showCaption } from "../captions";
 import { closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "../framing";
 import { addAvatarLights } from "../scenes/kit";
+import { applyLights } from "./lights";
 import { HIDDEN_SCENE, STALE_AFTER_MS, STREAM_ROUTE, parseScene, type LiveScene, type Scene } from "./message";
 import { applyPose } from "./pose";
 import { characterBox } from "./settings";
@@ -147,6 +148,7 @@ function draw(now: number): void {
   const deltaSeconds = Math.min(MAX_FRAME_SECONDS, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
   layOut(latest);
+  if (latest.lights) applyLights(scene, latest.lights);
   if (shownModel !== latest.model) {
     canvas.hidden = true;
     loadModel(latest.model);
