@@ -305,20 +305,25 @@ export class Avatar {
     this.registerClip(name, animations[0]);
   }
 
-  async loadUserClip(id: string, blob: Blob): Promise<void> {
+  async loadUserClip(id: string, blob: Blob, isStillWanted: () => boolean = () => true): Promise<void> {
     if (!this.vrm) throw new Error("load a VRM before adding animations");
     const gltf = await this.loadCheckedBlob(blob);
     const animations = gltf.userData.vrmAnimations as VRMAnimation[] | undefined;
     if (!animations || animations.length === 0) throw new Error("the file holds no VRM animation");
-    this.addUserClip(id, createVRMAnimationClip(animations[0], this.vrm));
+    if (isStillWanted()) this.addUserClip(id, createVRMAnimationClip(animations[0], this.vrm));
   }
 
   addUserClip(id: string, clip: THREE.AnimationClip): void {
     this.userClips.set(id, clip);
   }
 
-  clearUserClips(): void {
-    this.userClips.clear();
+  clearUserClips(isKept: (id: string) => boolean = () => false): void {
+    for (const [id, clip] of this.userClips) {
+      if (isKept(id)) continue;
+      if (this.activeAction?.getClip() === clip) this.stopClips();
+      this.mixer?.uncacheClip(clip);
+      this.userClips.delete(id);
+    }
   }
 
   hasUserClip(id: string): boolean {

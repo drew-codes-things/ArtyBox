@@ -241,3 +241,97 @@ describe("the Play buttons while the character changes", () => {
     expect(view().characterLoaded).toBe(true);
   });
 });
+
+function holdFetches(): () => void {
+  let release = () => {};
+  gate = new Promise((resolve) => (release = resolve));
+  return () => release();
+}
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+const isLoading = (id: string) => view().loadingAnimationIds.has(`starter:${id}`);
+
+const actionCount = (rig: Rig) => (rig.avatar as unknown as { mixer: THREE.AnimationMixer & { stats: { actions: { total: number } } } }).mixer.stats.actions.total;
+
+
+describe("a clip that is slow to arrive", () => {
+  it("is fetched once however often it is clicked, and says it is loading", async () => {
+    const rig = await rigWithCharacter();
+    const played = vi.spyOn(rig.avatar, "playUserClip");
+    const release = holdFetches();
+    for (let click = 0; click < 3; click += 1) actions().playAnimation("starter:bow");
+    await settled();
+    expect(requests).toHaveLength(1);
+    expect(isLoading("bow")).toBe(true);
+    release();
+    await vi.waitFor(() => expect(played).toHaveBeenCalled());
+    await settled();
+    expect(played).toHaveBeenCalledTimes(1);
+    expect(isLoading("bow")).toBe(false);
+  });
+
+  it("starts only the newest pick", async () => {
+    const rig = await rigWithCharacter();
+    const played = vi.spyOn(rig.avatar, "playUserClip");
+    const release = holdFetches();
+    actions().playAnimation("starter:bow");
+    await settled();
+    gate = Promise.resolve();
+    actions().playAnimation("starter:clap");
+    await vi.waitFor(() => expect(played).toHaveBeenCalled());
+    release();
+    await settled();
+    expect(played.mock.calls.map(([id]) => id)).toEqual(["starter:clap"]);
+  });
+
+  it("is asked for under the page's base path", async () => {
+    vi.stubEnv("BASE_URL", "/box/");
+    try {
+      const rig = await rigWithCharacter();
+      await play(rig, "bow");
+      expect(requests).toEqual(["/box/animations/bow.vrma"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps quiet about a failure once another clip was picked", async () => {
+    const rig = await rigWithCharacter();
+    let fail = () => {};
+    const failure = new Promise<Response>((resolve) => (fail = () => resolve(new Response("", { status: 404 }))));
+    vi.stubGlobal("fetch", (url: string) => (url.endsWith("bow.vrma") ? failure : Promise.resolve(new Response(new Uint8Array(readFileSync(join(PUBLIC_DIR, "animations", "clap.vrma")))))));
+    actions().playAnimation("starter:bow");
+    await play(rig, "clap");
+    fail();
+    await settled();
+    expect(rig.elements.status.textContent).not.toMatch(/Could not play/);
+  });
+
+  it("takes its error down when a retry works", async () => {
+    const rig = await rigWithCharacter();
+    vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
+    actions().playAnimation("starter:bow");
+    await vi.waitFor(() => expect(rig.elements.status.textContent).toMatch(/Could not play Bow/));
+    servePack();
+    await play(rig, "bow");
+    expect(rig.elements.status.textContent).toBe("");
+  });
+});
+
+describe("reading the folder again", () => {
+  it("does not fetch starter clips again or pile up actions", async () => {
+    const rig = await rigWithCharacter();
+    for (let round = 0; round < 5; round += 1) {
+      await rig.browser.readFiles([exampleFile("Animations/wave.vrma")]);
+      await play(rig, "bow");
+      const played = vi.spyOn(rig.avatar, "playUserClip");
+      actions().playAnimation("wave");
+      await vi.waitFor(() => expect(played).toHaveBeenCalled());
+      played.mockRestore();
+      run(rig, 0.1);
+    }
+    expect(requests).toEqual(["/animations/bow.vrma"]);
+    expect(actionCount(rig)).toBeLessThanOrEqual(2);
+  });
+});
