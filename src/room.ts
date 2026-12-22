@@ -12,6 +12,11 @@ import type { Spot } from "./walk";
 
 export type CameraMode = "close" | "full";
 
+export interface PassthroughView {
+  restoreScene(): void;
+  restoreView(): void;
+}
+
 const DIRECTED_SMOOTHING = 1.4;
 const FOV = 28;
 const FOG_MARGIN = 1.5;
@@ -39,6 +44,7 @@ export class Room {
   private figure: Figure | null = null;
   private spot: Spot = { x: 0, z: 0 };
   private topInset = 0;
+  private passthrough = false;
   private readonly backgroundFrame: BackgroundFrame = { clock: 0, delta: 0, ambience: 0, reduced: false };
   appliedBackground!: AppliedBackground;
 
@@ -130,7 +136,27 @@ export class Room {
     this.resize();
   }
 
+  enterPassthrough(): PassthroughView {
+    const position = this.camera.position.clone();
+    const quaternion = this.camera.quaternion.clone();
+    this.passthrough = true;
+    this.scenery.dispose();
+    this.background.setHidden(true);
+    return {
+      restoreScene: () => {
+        this.passthrough = false;
+        this.background.setHidden(false);
+      },
+      restoreView: () => {
+        this.camera.position.copy(position);
+        this.camera.quaternion.copy(quaternion);
+        this.resize();
+      },
+    };
+  }
+
   resize(): void {
+    if (this.renderer.xr?.isPresenting) return;
     const { width, height, top, keyboardOpen } = visibleArea(window.innerWidth, window.innerHeight, window.visualViewport);
     const canvas = this.renderer.domElement;
     canvas.style.top = keyboardOpen ? `${top}px` : "";
@@ -181,6 +207,10 @@ export class Room {
   }
 
   render(deltaSeconds: number, draw = true): void {
+    if (this.passthrough) {
+      if (draw) this.renderer.render(this.scene, this.camera);
+      return;
+    }
     this.clock += deltaSeconds;
     this.waveEase = this.reducedMotion ? 0 : stepWaveEase(this.waveEase, this.waving, deltaSeconds);
     const goal = this.cameraGoal();
