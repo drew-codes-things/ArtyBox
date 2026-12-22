@@ -258,7 +258,7 @@ export class Avatar {
     this.activeAction = null;
     this.returnTo = null;
     this.clipFade.attach(this.humanoidJoints(vrm));
-    this.restHipsY = null;
+    this.restHips = vrm.humanoid.getNormalizedBoneNode("hips")?.position.clone() ?? new THREE.Vector3();
     this.springsNeedReset = true;
     this.cachedScale = null;
     this.reactions.stop();
@@ -350,8 +350,11 @@ export class Avatar {
 
   holdForPhoto(look: PhotoLook): void {
     this.reactions.stop();
+    const struck = this.photo?.look.pose ?? "current";
     this.photo = { look, saved: this.photo?.saved ?? null };
-    if (this.vrm) this.applyPhoto(this.vrm, this.photo, 0);
+    if (!this.vrm) return;
+    this.applyPhoto(this.vrm, this.photo, 0);
+    if (look.pose !== struck) this.settleSprings(this.vrm);
   }
 
   releasePhoto(): void {
@@ -390,6 +393,8 @@ export class Avatar {
   }
 
   private strikePose(vrm: VRM, pose: Exclude<PhotoPose, "current">): void {
+    for (const node of this.humanoidNodes(vrm)) node.quaternion.identity();
+    vrm.humanoid.getNormalizedBoneNode("hips")?.position.copy(this.restHips);
     const target = emptyPose();
     this.addArmsDown(target);
     const raised = waveArm(PHOTO_WAVE_PROGRESS, this.armSpread);
@@ -400,8 +405,6 @@ export class Avatar {
       const local = inFrame(angles, this.mirroredFrame);
       vrm.humanoid.getNormalizedBoneNode(bone)?.rotation.set(local.x, local.y, local.z);
     }
-    const hips = vrm.humanoid.getNormalizedBoneNode("hips");
-    if (hips) hips.position.y = this.hipsRestHeight();
   }
 
   registerClip(name: string, vrma: VRMAnimation): void {
@@ -676,6 +679,11 @@ export class Avatar {
   private resetSpringsAfterFirstPose(vrm: VRM): void {
     if (!this.springsNeedReset) return;
     this.springsNeedReset = false;
+    this.settleSprings(vrm);
+  }
+
+  private settleSprings(vrm: VRM): void {
+    vrm.update(0);
     vrm.scene.updateMatrixWorld(true);
     vrm.springBoneManager?.reset();
   }
@@ -871,18 +879,11 @@ export class Avatar {
     }
     this.pose.hipsLift += (target.hipsLift - this.pose.hipsLift) * blend;
     const hips = this.vrm?.humanoid.getNormalizedBoneNode("hips");
-    if (hips) hips.position.y = this.pose.hipsLift + this.hipsRestHeight();
-  }
-
-  private hipsRestHeight(): number {
-    const hips = this.vrm?.humanoid.getNormalizedBoneNode("hips");
-    if (!hips) return 0;
-    if (this.restHipsY === null) this.restHipsY = hips.position.y;
-    return this.restHipsY;
+    if (hips) hips.position.y = this.pose.hipsLift + this.restHips.y;
   }
 
   private springsNeedReset = false;
-  private restHipsY: number | null = null;
+  private restHips = new THREE.Vector3();
   private mirroredFrame = false;
   private armSpread = 0;
   private armRests: Record<ArmSide, ArmRest> = { left: T_POSE_REST, right: T_POSE_REST };

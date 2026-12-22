@@ -142,3 +142,44 @@ describe("a character that loads in photo mode", () => {
     expect(next.bone("hips").position.y).toBeCloseTo(0.9);
   });
 });
+
+describe("a pose struck while a clip has moved the whole body", () => {
+  function moved() {
+    const { avatar, bone, vrm } = loaded();
+    run(avatar, 1);
+    bone("hips").position.set(0.3, 0.4, -0.2);
+    bone("leftHand").rotation.x = 1;
+    const sent = () => [bone("hips").position.toArray(), bone("leftHand").quaternion.toArray()];
+    vrm.springBoneManager.reset.mockClear();
+    return { avatar, bone, vrm, sent };
+  }
+
+  it("starts from the model's rest, not from where the clip left it", () => {
+    const { avatar, sent } = moved();
+    const clip = sent();
+    avatar.holdForPhoto({ pose: "relaxed", expression: "current" });
+    expect(sent()).toEqual([[0, 0.9, 0], [0, 0, 0, 1]]);
+    avatar.holdForPhoto({ pose: "current", expression: "current" });
+    expect(sent()).toEqual(clip);
+  });
+
+  it("settles hair and cloth once for each new pose, not on every frame or face", () => {
+    const { avatar, vrm } = moved();
+    const settled = () => vrm.springBoneManager.reset.mock.calls.length;
+    avatar.holdForPhoto({ pose: "current", expression: "current" });
+    expect(settled()).toBe(0);
+    avatar.holdForPhoto({ pose: "relaxed", expression: "current" });
+    avatar.holdForPhoto({ pose: "relaxed", expression: "happy" });
+    run(avatar, 1);
+    expect(settled()).toBe(1);
+    avatar.holdForPhoto({ pose: "current", expression: "happy" });
+    expect(settled()).toBe(2);
+  });
+
+  it("keeps the rest height of the hips when a clip played before the first pose", () => {
+    const { avatar, bone } = loaded();
+    bone("hips").position.y = 0.4;
+    avatar.holdForPhoto({ pose: "relaxed", expression: "current" });
+    expect(bone("hips").position.y).toBe(0.9);
+  });
+});
