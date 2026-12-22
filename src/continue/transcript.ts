@@ -36,6 +36,11 @@ export class Transcript {
     document.addEventListener("focusin", ({ target }) => {
       if (this.isHiding(target as Element)) this.close();
     });
+    document.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || this.panel.hidden) return;
+      event.stopPropagation();
+      this.close();
+    });
   }
 
   show(note: string): void {
