@@ -107,3 +107,19 @@ describe("camera buttons", () => {
     expect(mobileBlock()).toMatch(/\.camera-controls\s*\{[^}]*flex-direction:\s*row/);
   });
 });
+
+describe("status badge, touch buttons and photo mode", () => {
+  it("lets a tap on the badge reach the character", () => {
+    expect(ruleBody(".status-badge")).toMatch(/pointer-events:\s*none/);
+  });
+
+  it("hides the touch buttons only while none of them has focus", () => {
+    expect(ruleBody(".touch-keys:not(:focus-within)")).toMatch(/clip-path:\s*inset\(50%\)/);
+    expect(CSS).not.toMatch(/\n\.touch-keys\s*\{/);
+  });
+
+  it("hides the whole interface in photo mode", () => {
+    const hidden = /body\[data-photo="on"\] :is\(([^)]*)\)\s*\{\s*display:\s*none !important/.exec(CSS)?.[1].split(", ");
+    expect(hidden).toEqual([".bar", ".addons", ".status-badge", ".notice", ".captions", ".composer", ".touch-keys"]);
+  });
+});

@@ -49,3 +49,13 @@ describe("tap or drag", () => {
     expect(tracker.up(at(3, 0, 0, 60, "touch"))).not.toBeNull();
   });
 });
+
+describe("pointers the tracker does not hold", () => {
+  it("ignores a release or a cancel for a pointer that never pressed", () => {
+    const tracker = new TapTracker();
+    expect(tracker.up(at(9, 0, 0, 0))).toBeNull();
+    tracker.down(at(1, 0, 0, 0));
+    tracker.cancel(9);
+    expect(tracker.up(at(1, 0, 0, 10))).not.toBeNull();
+  });
+});

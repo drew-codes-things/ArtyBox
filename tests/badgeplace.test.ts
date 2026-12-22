@@ -45,3 +45,16 @@ describe("badge placement", () => {
     expect(spot.x).toBeGreaterThan(300);
   });
 });
+
+describe("badge placement at the edges of the view", () => {
+  const view = { width: 400, height: 600, topAt: () => 0 };
+
+  it.each([
+    ["holds it inside the right edge above a head that is off to the right", { x: 500, y: 200, radius: 20 }, { x: 356, y: 136 }],
+    ["holds it above the bottom edge when the head is below the view", { x: 200, y: 900, radius: 20 }, { x: 182, y: 556 }],
+    ["holds it inside the left edge beside a head that is off to the left", { x: -100, y: 10, radius: 20 }, { x: 8, y: 0 }],
+    ["holds it inside the right edge beside a head that is off to the right", { x: 600, y: 10, radius: 20 }, { x: 356, y: 0 }],
+  ])("%s", (_label, head, spot) => {
+    expect(placeBadge(head, SIZE, view)).toEqual(spot);
+  });
+});

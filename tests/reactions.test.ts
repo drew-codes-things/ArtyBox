@@ -47,3 +47,24 @@ describe("touch reactions", () => {
     expect(Math.abs(track.frame(true)!.bones.head!.z)).toBeLessThan(Math.abs(track.frame(false)!.bones.head!.z) / 2);
   });
 });
+
+describe("the tapped arm", () => {
+  function frameFor(side: "left" | "right" | null) {
+    const track = new ReactionTrack();
+    track.start("arm", side);
+    track.advance(REACTION_SECONDS / 2);
+    return track.frame(false)!.bones;
+  }
+
+  it("is the right one when no side is given", () => {
+    expect(frameFor(null)).toEqual(frameFor("right"));
+  });
+
+  it("moves as a mirror image of the other", () => {
+    const right = frameFor("right");
+    const left = frameFor("left");
+    expect(left.leftUpperArm!.z).toBeCloseTo(-right.rightUpperArm!.z);
+    expect(left.leftLowerArm!.y).toBeCloseTo(-right.rightLowerArm!.y);
+    expect(left.head!.y).toBeCloseTo(-right.head!.y);
+  });
+});

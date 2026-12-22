@@ -30,6 +30,8 @@ describe("tool names", () => {
     ["made_up_tool", "working"],
     ["", "working"],
     ["__proto__", "working"],
+    ["research__weather", "reading"],
+    ["desktop-tools__note_save", "writing"],
   ])("shows %s as %s", (name, activity) => {
     expect(categoryForTool(name)).toBe(activity);
   });
@@ -91,6 +93,16 @@ describe("activity tracker", () => {
   });
 });
 
+describe("a change nobody has polled for", () => {
+  it("still takes effect before the next request replaces it", () => {
+    const tracker = new ActivityTracker();
+    const turn = tracker.begin(0);
+    tracker.observe(turn, { type: "tool", name: "web_search" }, 10);
+    tracker.observe(turn, { type: "text", text: "a" }, 2000);
+    expect(tracker.current(2000)).toBe("searching");
+  });
+});
+
 async function* events(list: StreamEvent[], failure?: Error): AsyncGenerator<StreamEvent> {
   yield* list;
   if (failure) throw failure;
@@ -105,6 +117,31 @@ describe("watching a reply stream", () => {
     const source: StreamEvent[] = [{ type: "tool", name: "web_search" }, { type: "done", steps: 1 }];
     for await (const event of watchActivity(events(source), tracker, new AbortController().signal, clock)) seen.push(event);
     expect(seen).toEqual(source);
+    expect(tracker.current(MIN_SHOW_MS)).toBeNull();
+  });
+
+  it("shows nothing for a stream that was already cancelled but passes it through", async () => {
+    const tracker = new ActivityTracker();
+    const controller = new AbortController();
+    controller.abort();
+    const seen: (string | null)[] = [];
+    for await (const event of watchActivity(events([{ type: "tool", name: "web_search" }]), tracker, controller.signal, clock)) {
+      seen.push(event.type, tracker.current(0));
+    }
+    expect(seen).toEqual(["tool", null]);
+  });
+
+  it("lets the minimum time run when cancelled after the stream ended", async () => {
+    const tracker = new ActivityTracker();
+    const controller = new AbortController();
+    for await (const event of watchActivity(events([]), tracker, controller.signal, clock)) void event;
+    controller.abort();
+    expect(tracker.current(1)).toBe("thinking");
+  });
+
+  it("goes idle when the stream just ends", async () => {
+    const tracker = new ActivityTracker();
+    for await (const event of watchActivity(events([{ type: "tool", name: "web_search" }]), tracker, new AbortController().signal, clock)) void event;
     expect(tracker.current(MIN_SHOW_MS)).toBeNull();
   });
 

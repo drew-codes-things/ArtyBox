@@ -50,6 +50,7 @@ import { ActivityTracker, watchActivity, watchOffline } from "./activity";
 import { StatusBadge } from "./statusbadge";
 import { wireTouch } from "./touch";
 import { PhotoMode } from "./photomode";
+import { mayTouch, photoStageFor } from "./stagerules";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
 import type { VisibilityRules } from "./addons/outfit";
@@ -195,7 +196,7 @@ const photo = new PhotoMode(
     status: element("photo-status"),
   },
   {
-    stage: () => (portraitOnly.value ? null : stage),
+    stage: () => photoStageFor(portraitOnly.value, stage),
     restoreOrbit: (orbit) => changeOrbit(() => orbit),
     notice: showNotice,
   },
@@ -745,7 +746,7 @@ function wireControls(): void {
     keys: element("touch-keys"),
     announcer: element("touch-announcer"),
     stage: () => stage,
-    allowed: () => presence.inRoom && !photo.active && !portraitOnly.value,
+    allowed: () => mayTouch({ inRoom: presence.inRoom, photoActive: photo.active, portraitOnly: portraitOnly.value }),
   });
   watchOffline(window, activity, () => config?.baseUrl);
   dom.composer.addEventListener("submit", (event) => {

@@ -45,7 +45,7 @@ function project(world: THREE.Vector3, camera: THREE.Camera, box: ScreenBox): Sc
   return { x: box.left + ((point.x + 1) / 2) * box.width, y: box.top + ((1 - point.y) / 2) * box.height };
 }
 
-function screenRadius(world: THREE.Vector3, radius: number, camera: THREE.Camera, box: ScreenBox): number {
+export function screenRadius(world: THREE.Vector3, radius: number, camera: THREE.Camera, box: ScreenBox): number {
   const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
   const centre = project(world, camera, box);
   const edge = project(world.clone().addScaledVector(up, radius), camera, box);
