@@ -61,7 +61,9 @@ ArtyBox tells the sender nothing else: no reason, no settings, no model, no repl
 - An offer counts only when it comes from the opener window and from an `http` or `https` origin. A page opened from a file or a sandboxed page has the origin `null` and is ignored, without an answer.
 - Everything in the offer is untrusted. Only `version`, `title` and `messages` are read, and of each message only `role` and `content`. Addresses, keys, settings and every other field are ignored.
 - Only the roles `user` and `assistant`, and only text. Other entries, including system text and content given as a list of parts, are skipped.
-- Control characters (new lines and tabs stay), hidden direction and zero width characters and unpaired surrogates are removed. `\r\n` becomes `\n`.
+- Control characters (new lines and tabs stay) and unpaired surrogates are removed. `\r\n` becomes `\n`.
+- Hidden direction and zero width characters are removed: U+061C, U+200B to U+200F, U+202A to U+202E, U+2060 to U+2064, U+2066 to U+2069 and U+FEFF. An emoji joined with U+200D falls apart into its parts.
+- The invisible tag characters U+E0000 to U+E007F are removed, because they can hide words. They stay only in the three flags that need them: England, Scotland and Wales. Any other flag made with them becomes a plain black flag.
 - Feeling, gesture and outfit tags such as `[[emotion:happy]]` are removed, the same way as from a live reply, so old text asks for nothing. Tags inside code are left as text.
 - Links inside the message text stay as text. ArtyBox does not open or fetch them.
 - The title is shown as plain text on one line.

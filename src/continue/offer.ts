@@ -32,20 +32,24 @@ function refused(reason: string): ParsedOffer {
   return { kind: "refused", reason };
 }
 
+function withoutHidden(text: string): string {
+  return stripHiddenFormatting(text.replace(LONE_SURROGATES, ""));
+}
+
 function withoutTags(text: string): string {
   const tags = new TagStripper();
   return tags.push(text).text + tags.finish().text;
 }
 
 function cleanContent(raw: string): string {
-  const plain = stripHiddenFormatting(raw.replace(LINE_ENDS, "\n")).replace(UNWANTED_CONTROLS, "").replace(LONE_SURROGATES, "");
+  const plain = withoutHidden(raw.replace(LINE_ENDS, "\n")).replace(UNWANTED_CONTROLS, "");
   return withoutTags(plain).trim();
 }
 
 function cleanTitle(raw: unknown): string {
   if (typeof raw !== "string") return "";
-  const line = stripHiddenFormatting(raw.slice(0, RAW_TITLE_CHARACTERS)).replace(LONE_SURROGATES, "").replace(BLANKS_AND_CONTROLS, " ").trim();
-  return [...line].slice(0, CONTINUE_LIMITS.titleCharacters).join("");
+  const line = withoutHidden(raw.slice(0, RAW_TITLE_CHARACTERS)).replace(BLANKS_AND_CONTROLS, " ").trim();
+  return withoutHidden([...line].slice(0, CONTINUE_LIMITS.titleCharacters).join(""));
 }
 
 function readMessage(item: unknown): ChatMessage | null {

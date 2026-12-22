@@ -41,6 +41,13 @@ const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const DRIVE_LETTER = /^[a-z]:/i;
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 const HIDDEN_FORMATTING = /[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
+const TAG_BLOCK_START = 0xe0000;
+const EMOJI_FLAGS_WITH_TAGS = ["gbeng", "gbsct", "gbwls"].map((region) => `\u{1f3f4}${tagCharacters(region)}\u{e007f}`);
+const FLAG_OR_HIDDEN = new RegExp(`(${EMOJI_FLAGS_WITH_TAGS.join("|")})|[\\u061c\\u{e0000}-\\u{e007f}]|${HIDDEN_FORMATTING.source}`, "gu");
+
+function tagCharacters(text: string): string {
+  return [...text].map((letter) => String.fromCodePoint(TAG_BLOCK_START + letter.charCodeAt(0))).join("");
+}
 
 export function codePointLength(text: string): number {
   return [...text].length;
@@ -51,7 +58,7 @@ export function hasHiddenFormatting(text: string): boolean {
 }
 
 export function stripHiddenFormatting(text: string): string {
-  return text.replace(new RegExp(HIDDEN_FORMATTING.source, "g"), "");
+  return text.replace(FLAG_OR_HIDDEN, (_match, flag: string | undefined) => flag ?? "");
 }
 
 export function pathKey(path: string): string {
