@@ -257,6 +257,30 @@ describe("the room view on the page", () => {
     expect(seen.lights!()).toBeDefined();
   });
 
+  it("leaves a headset when the outfit card is open", async () => {
+    session = new FakeSession({ hitTest: false });
+    await boot();
+    await enter();
+    dom.element("outfit-ask").hidden = false;
+    manager.loop?.(performance.now(), frame);
+    await expectPageBack();
+  });
+
+  it("can go in again after Exit and coming back", async () => {
+    await boot();
+    await enter();
+    dom.element("exit").click();
+    await expectPageBack();
+    dom.element("reenter").click();
+    session = new FakeSession({ overlay: true, hitTest: false });
+    await enter();
+    const before = seen.draws;
+    manager.loop?.(performance.now(), frame);
+    expect(seen.draws).toBe(before + 1);
+    await session.end();
+    await expectPageBack();
+  });
+
   it("keeps focus on a control going in and out", async () => {
     await boot();
     await enter();

@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PANEL_BUTTONS, PANEL_METRES, PANEL_PIXELS, buttonAt, wrapLines, type RoomAction } from "../src/mixed/panel";
+import { PANEL_BUTTONS, PANEL_METRES, PANEL_PIXELS, REDRAW_EVERY_MS, HeadsetPanel, buttonAt, wrapLines, type RoomAction } from "../src/mixed/panel";
 import { HEAD_TURN_LIMIT, MAX_SCALE, MIN_SCALE } from "../src/mixed/placement";
-import { BEAM_METRES } from "../src/mixed/beam";
+import { BEAM_METRES, PointerBeam } from "../src/mixed/beam";
 import { MixedReality, NEEDS_PAGE_NOTICE, NO_EARS_NOTICE, SESSION_FEATURES, SWAPPED_NOTICE, type MixedDeps } from "../src/mixed/session";
 import { INSECURE_NOTICE, IOS_NOTICE, keepFocus, offerRoomView, wireRoomView, wireTwoFingers } from "../src/mixed/setup";
 import { MAX_LIGHT_GAIN, MIN_LIGHT_GAIN, Surroundings } from "../src/mixed/surroundings";
@@ -749,6 +749,190 @@ describe("two controllers", () => {
   });
 });
 
+describe("work that arrives late or out of turn", () => {
+  const pointer = { targetRayMode: "tracked-pointer", targetRaySpace: {} };
+
+  function held() {
+    const waiting: ((source: { cancel: ReturnType<typeof vi.fn> }) => void)[] = [];
+    const test = rig();
+    test.session.requestHitTestSource.mockImplementation(() => new Promise((resolve) => waiting.push(resolve as never)));
+    const deliver = async () => {
+      const source = { cancel: vi.fn(), space: null };
+      waiting.shift()!(source);
+      await flush();
+      return source;
+    };
+    return { test, deliver };
+  }
+
+  it("cancels a viewer hit source that arrives after leaving", async () => {
+    const { test, deliver } = held();
+    await test.start();
+    test.mixed.leave();
+    expect((await deliver()).cancel).toHaveBeenCalled();
+  });
+
+  it("cancels a controller hit source that arrives after the controller went or after leaving", async () => {
+    for (const goes of ["controller", "page"]) {
+      const { test, deliver } = held();
+      test.session.inputSources = [pointer];
+      await test.start();
+      await deliver();
+      if (goes === "controller") {
+        test.session.inputSources = [];
+        test.session.dispatchEvent(new Event("inputsourceschange"));
+      } else test.mixed.leave();
+      expect((await deliver()).cancel).toHaveBeenCalled();
+    }
+  });
+
+  it("does not ask for hit sources once the viewer request resolves after leaving", async () => {
+    const test = rig();
+    test.session.inputSources = [pointer];
+    await test.mixed.start();
+    test.mixed.leave();
+    await flush();
+    expect(test.session.requestHitTestSource.mock.calls.length).toBeLessThanOrEqual(1);
+  });
+
+  it("ignores frames, taps, buttons, fingers and looks once leaving", async () => {
+    const test = rig({ overlay: true });
+    await test.start();
+    test.frame.surface = [1, 0, -1];
+    test.tick();
+    test.trigger("screen");
+    test.mixed.act("move");
+    test.frame.surface = [2, 0, -2];
+    test.tick();
+    const loop = test.manager.loop!;
+    const anchor = test.anchor();
+    const listened = test.session.end.getMockImplementation()!;
+    test.session.end.mockImplementation(async () => undefined);
+    test.mixed.leave();
+    const before = [anchor.scale.x, anchor.rotation.y, anchor.position.x];
+    const reads = vi.spyOn(test.frame, "getViewerPose");
+    loop(2000, test.frame);
+    test.mixed.act("bigger");
+    test.mixed.act("stop");
+    test.mixed.pinch(1.3, 1);
+    test.avatar.lookYaw = 0.4;
+    test.mixed.lookAtPerson(test.avatar as never);
+    test.trigger("screen");
+    test.session.dispatchEvent(new Event("squeeze"));
+    expect(reads).not.toHaveBeenCalled();
+    expect(test.deps.stop).not.toHaveBeenCalled();
+    expect(test.avatar.lookYaw).toBe(0.4);
+    expect([anchor.scale.x, anchor.rotation.y, anchor.position.x]).toEqual(before);
+    test.mixed.leave();
+    expect(test.session.end).toHaveBeenCalledTimes(1);
+    test.session.end.mockImplementation(listened);
+  });
+
+  it("removes every listener it added", async () => {
+    const test = rig();
+    const added = vi.spyOn(test.session, "addEventListener");
+    const removed = vi.spyOn(test.session, "removeEventListener");
+    const managerAdded = vi.spyOn(test.manager, "addEventListener");
+    const managerRemoved = vi.spyOn(test.manager, "removeEventListener");
+    await test.start();
+    test.mixed.leave();
+    await flush();
+    for (const type of ["select", "selectstart", "squeeze", "inputsourceschange"]) {
+      const listener = added.mock.calls.find((call) => call[0] === type)![1];
+      expect(removed).toHaveBeenCalledWith(type, listener);
+    }
+    expect(managerRemoved).toHaveBeenCalledWith("sessionend", managerAdded.mock.calls.find((call) => call[0] === "sessionend")![1]);
+  });
+
+  it("does not start a second session while in the room, or keep news for later", async () => {
+    const test = rig({ hitTest: false });
+    test.mixed.say("Old news.");
+    await test.start();
+    await test.mixed.start();
+    expect(test.requestSession).toHaveBeenCalledTimes(1);
+    test.tick();
+    expect(test.canvas.written.join(" ")).not.toContain("Old news");
+  });
+
+  it("does not enter when the session ends before the floor is known", async () => {
+    const test = rig();
+    test.session.requestReferenceSpace = async (type: string) => {
+      await test.session.end();
+      return { type };
+    };
+    await test.start();
+    expect(test.deps.entering).not.toHaveBeenCalled();
+    expect(test.mixed.active).toBe(false);
+  });
+
+  it("resets the springs when placing and when putting the character back", async () => {
+    const test = rig({ hitTest: false });
+    await test.start();
+    test.tick();
+    expect(test.springs).toHaveBeenCalledTimes(1);
+    test.mixed.leave();
+    expect(test.springs).toHaveBeenCalledTimes(2);
+  });
+
+  it("releases every geometry, material and texture it made", async () => {
+    const test = rig();
+    test.session.inputSources = [pointer];
+    const before = new Set(test.room.scene.children);
+    await test.start();
+    const spies: ReturnType<typeof vi.spyOn>[] = [];
+    for (const child of test.room.scene.children.filter((made) => !before.has(made))) {
+      child.traverse((object) => {
+        const { geometry, material } = object as THREE.Mesh;
+        if (!geometry) return;
+        const skin = material as THREE.MeshBasicMaterial;
+        spies.push(vi.spyOn(geometry, "dispose"), vi.spyOn(skin, "dispose"));
+        if (skin.map) spies.push(vi.spyOn(skin.map, "dispose"));
+      });
+    }
+    test.mixed.leave();
+    expect(spies.length).toBeGreaterThan(12);
+    for (const spy of spies) expect(spy).toHaveBeenCalled();
+  });
+
+  it("does not resize or move the character before it is placed", async () => {
+    const test = rig({ overlay: true });
+    await test.start();
+    test.session.inputSources = [{ gamepad: { axes: [0, 0, 1, -1] } }];
+    test.tick(100);
+    test.mixed.pinch(1.3, 1);
+    test.frame.surface = [1, 0, -1];
+    test.session.inputSources = [];
+    test.tick();
+    test.mixed.touchStarted();
+    test.trigger("screen");
+    expect(test.anchor().scale.x).toBe(1);
+    expect(test.anchor().rotation.y).toBeCloseTo(Math.atan2(-1, 1));
+  });
+
+  it("redraws the panel no more often than its limit", () => {
+    const drawn = fakeCanvas();
+    const panel = new HeadsetPanel(new THREE.Scene(), drawn.canvas);
+    const eye = new THREE.Vector3(0, 1.6, 0);
+    const ahead = new THREE.Vector3(0, 0, -1);
+    const update = (now: number, text: string) => {
+      panel.show("", text, "Mic");
+      panel.update(now, 0, eye, ahead);
+      return drawn.written.join(" ");
+    };
+    expect(update(1000, "first")).toContain("first");
+    expect(update(1000 + REDRAW_EVERY_MS - 1, "second")).not.toContain("second");
+    expect(update(1000 + REDRAW_EVERY_MS, "second")).toContain("second");
+    const count = drawn.written.length;
+    update(5000, "second");
+    expect(drawn.written).toHaveLength(count);
+  });
+
+  it("hides a beam until it is aimed", () => {
+    const beam = new PointerBeam(new THREE.Scene());
+    expect([beam.line.visible, beam.dot.visible]).toEqual([false, false]);
+  });
+});
+
 describe("the page around the room view", () => {
   const elements = () => ({ enter: new EventTarget(), secureNote: new EventTarget(), controls: new EventTarget(), body: new EventTarget() });
 
@@ -775,6 +959,36 @@ describe("the page around the room view", () => {
     expect(test.mixed.active).toBe(false);
   });
 
+  it("leaves on pagehide", async () => {
+    const test = rig();
+    const view = new EventTarget();
+    wireRoomView(elements() as never, test.mixed, new EventTarget(), view);
+    await test.start();
+    view.dispatchEvent(new Event("pagehide"));
+    await flush();
+    expect(test.mixed.active).toBe(false);
+    expect(test.session.end).toHaveBeenCalled();
+  });
+
+  const inside = (selector: string) => ({ closest: (list: string) => (list.split(", ").includes(selector) ? {} : null) });
+
+  it("treats the outfit card as a control, and a finger on a control as no gesture", () => {
+    const body = new EventTarget();
+    const mixed = { active: true, act: vi.fn(), start: vi.fn(), leave: vi.fn(), pinch: vi.fn(), touchStarted: vi.fn() };
+    wireRoomView({ ...elements(), body } as never, mixed as never, new EventTarget(), new EventTarget());
+    const onCard = Object.defineProperty(new Event("beforexrselect", { cancelable: true }), "target", { value: inside("#outfit-ask") });
+    body.dispatchEvent(onCard);
+    expect(onCard.defaultPrevented).toBe(true);
+    const finger = (type: string, pointerId: number, clientX: number, target: unknown) =>
+      Object.defineProperty(Object.assign(new Event(type), { pointerId, clientX, clientY: 0 }), "target", { value: target });
+    body.dispatchEvent(finger("pointerdown", 1, 0, inside("#outfit-ask")));
+    body.dispatchEvent(finger("pointerdown", 2, 100, inside("button")));
+    body.dispatchEvent(finger("pointermove", 2, 200, null));
+    expect(mixed.touchStarted).not.toHaveBeenCalled();
+    expect(mixed.pinch).not.toHaveBeenCalled();
+    body.dispatchEvent(finger("pointerdown", 3, 0, null));
+    expect(mixed.touchStarted).toHaveBeenCalledTimes(1);
+  });
 
   it("moves focus into the room controls and back out", () => {
     const page = { activeElement: null as unknown, body: {} };
