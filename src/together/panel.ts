@@ -80,6 +80,8 @@ export function setupTogether(options: TogetherOptions): Together {
   const glance = new PersonGlance(Math.random);
   let timer = 0;
   let settledAvatar = true;
+  let turned = 0;
+  let swayed = 0;
 
   const watch = new Watch({
     ...options,
@@ -199,9 +201,17 @@ export function setupTogether(options: TogetherOptions): Together {
     const share = open ? (beside.matches ? BESIDE_SHARE : BELOW_SHARE) : 0;
     room.setViewInset(beside.matches ? share : 0, beside.matches ? 0 : share);
     const turn = open ? (beside.matches ? FACE_PLAYER_BESIDE : FACE_PLAYER_BELOW) : 0;
+    if (avatar.bodyHeld) {
+      avatar.lookYaw = 0;
+      return;
+    }
     const blend = open && !reducedMotion ? 1 - Math.exp(-TURN_EASE * deltaSeconds) : 1;
-    avatar.root.rotation.y += (turn - avatar.root.rotation.y) * blend;
-    avatar.root.rotation.z = open ? watch.swayAngle(deltaSeconds, reducedMotion) : 0;
+    const nextTurn = turned + (turn - turned) * blend;
+    const nextSway = open ? watch.swayAngle(deltaSeconds, reducedMotion) : 0;
+    avatar.root.rotation.y += nextTurn - turned;
+    avatar.root.rotation.z += nextSway - swayed;
+    turned = nextTurn;
+    swayed = nextSway;
     avatar.lookYaw = open ? glance.step(deltaSeconds, turn, reducedMotion) : 0;
     settledAvatar = !open;
   }
