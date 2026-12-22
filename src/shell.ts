@@ -1,8 +1,15 @@
-import { STORED_API_KEY_KEY, type KeyValueStore, type RoomConfig } from "./config";
+import { ConfigError, STORED_API_KEY_KEY, type KeyValueStore, type RoomConfig } from "./config";
 
 export const SHELL_BRIDGE_NAME = "ArtyBoxShell";
 export const SHELL_KEY_PROMPT = "API key for that brain (kept in this computer's own secret store). Leave empty if it needs none.";
 export const KEY_NOT_KEPT_NOTICE = "This computer has no safe place for the key, so ArtyBox forgets it when you quit.";
+
+export class ServerNotAllowedError extends ConfigError {
+  constructor() {
+    super("ArtyBox may not use that address until you allow it. Use the Connection button to try again.");
+    this.name = "ServerNotAllowedError";
+  }
+}
 
 export interface ShellBridge {
   ask(message: string, initial: string): string | null;
@@ -20,12 +27,17 @@ export function shellBridge(scope: Record<string, unknown>): ShellBridge | null 
 
 export class ShellSession implements KeyValueStore {
   private readonly values = new Map<string, string>();
+  private notKept = false;
 
   constructor(
     private readonly bridge: ShellBridge,
     private readonly address: () => string,
     private readonly onKeyNotKept: () => void,
   ) {}
+
+  keyNotice(): string | null {
+    return this.notKept ? KEY_NOT_KEPT_NOTICE : null;
+  }
 
   getItem(key: string): string | null {
     return this.values.get(key) ?? null;
@@ -42,15 +54,20 @@ export class ShellSession implements KeyValueStore {
   }
 
   async open(config: RoomConfig): Promise<RoomConfig> {
-    const kept = await this.bridge.openServer(config.baseUrl);
+    const kept = await this.bridge.openServer(config.baseUrl).catch(() => {
+      throw new ServerNotAllowedError();
+    });
     if (kept !== null && this.getItem(STORED_API_KEY_KEY) === null) this.values.set(STORED_API_KEY_KEY, kept);
     return { ...config, apiKey: config.apiKey || (this.getItem(STORED_API_KEY_KEY) ?? "") };
   }
 
   private async keep(key: string | null): Promise<void> {
+    this.notKept = false;
     const address = this.address();
     if (key !== null && !WEB_ADDRESS.test(address)) return;
     const kept = await this.bridge.saveKey(address, key).catch(() => false);
-    if (!kept && key) this.onKeyNotKept();
+    if (kept || !key || this.getItem(STORED_API_KEY_KEY) !== key) return;
+    this.notKept = true;
+    this.onKeyNotKept();
   }
 }

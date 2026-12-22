@@ -1,4 +1,5 @@
 import { parseBounds } from "./place.mjs";
+import { serverOrigin } from "./rules.mjs";
 import { readIfPresent, writeWhole } from "./storage.mjs";
 
 function parseObject(text) {
@@ -10,11 +11,23 @@ function parseObject(text) {
   }
 }
 
+function parseServers(value) {
+  return Array.isArray(value) ? value.filter((server) => typeof server === "string" && serverOrigin(server) === server) : [];
+}
+
 export function readSettings(file) {
   const raw = parseObject(readIfPresent(file)?.toString("utf8") ?? "{}");
-  return { startHidden: raw.startHidden === true, bounds: parseBounds(raw.bounds) };
+  return { startHidden: raw.startHidden === true, bounds: parseBounds(raw.bounds), servers: parseServers(raw.servers) };
+}
+
+function saveSettings(file, changes) {
+  writeWhole(file, `${JSON.stringify({ ...readSettings(file), ...changes }, null, 2)}\n`);
 }
 
 export function saveBounds(file, bounds) {
-  writeWhole(file, `${JSON.stringify({ ...readSettings(file), bounds }, null, 2)}\n`);
+  saveSettings(file, { bounds });
+}
+
+export function allowServer(file, origin) {
+  saveSettings(file, { servers: [...new Set([...readSettings(file).servers, origin])] });
 }

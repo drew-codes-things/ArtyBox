@@ -13,5 +13,11 @@ window.addEventListener("keydown", (event) => {
 const question = await bridge.question();
 document.getElementById("message").textContent = question.message;
 answer.value = question.initial;
-answer.select();
-answer.focus();
+if (question.accept) {
+  answer.hidden = true;
+  document.getElementById("accept").textContent = question.accept;
+  document.getElementById("cancel").focus();
+} else {
+  answer.select();
+  answer.focus();
+}

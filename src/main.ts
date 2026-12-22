@@ -11,7 +11,7 @@ import { TurnReporter } from "./turnreport";
 import { fetchModels, ModelSelection, type BrainModel } from "./models";
 import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, saveServerChoice, SERVER_CHECK_WAIT_MS, STORED_MODEL_KEY } from "./server";
 import { SettleGate, streamAfterSettle } from "./session";
-import { KEY_NOT_KEPT_NOTICE, SHELL_KEY_PROMPT, ShellSession, shellBridge } from "./shell";
+import { SHELL_KEY_PROMPT, ServerNotAllowedError, ShellSession, shellBridge } from "./shell";
 import { SentenceAnnouncer } from "./announcer";
 import { showCaption } from "./captions";
 import {
@@ -196,8 +196,14 @@ let modelListVersion = 0;
 let characterChanged = (): void => undefined;
 let addons: AddonBrowser | null = null;
 
-const shellSession = SHELL ? new ShellSession(SHELL, () => localStorage.getItem(STORED_BASE_URL_KEY) ?? config?.baseUrl ?? "", () => showNotice(KEY_NOT_KEPT_NOTICE)) : null;
+const shellSession = SHELL ? new ShellSession(SHELL, () => localStorage.getItem(STORED_BASE_URL_KEY) ?? config?.baseUrl ?? "", () => showConnectionNotice(dom.notice.textContent)) : null;
 const sessionKeys = shellSession ?? sessionStorage;
+
+function showConnectionNotice(...parts: (string | null)[]): void {
+  const text = parts.filter(Boolean).join(" ");
+  const keyNotice = shellSession?.keyNotice() ?? "";
+  showNotice(text.includes(keyNotice) ? text : `${text} ${keyNotice}`.trim());
+}
 
 function ask(message: string, initial = ""): string | null {
   return SHELL ? SHELL.ask(message, initial) : window.prompt(message, initial);
@@ -1043,6 +1049,7 @@ async function readConfig(): Promise<RoomConfig> {
 
 function canFixByAsking(error: unknown): boolean {
   if (error instanceof MissingBaseUrlError) return true;
+  if (error instanceof ServerNotAllowedError) return false;
   return error instanceof ConfigError && localStorage.getItem(STORED_BASE_URL_KEY) !== null;
 }
 
@@ -1060,8 +1067,8 @@ let connectVersion = 0;
 function showConnected(active: RoomConfig, models: BrainModel[] | null): void {
   dom.aiModel.replaceChildren(new Option(active.model || assistantName(active), active.model));
   showAssistantName(assistantName(active));
-  const notices = [active.plain ? PLAIN_NOTICE : null, active.plain && !active.model ? NO_MODEL_NOTICE : null, insecureKeyWarning(active)].filter((notice) => notice !== null);
-  if (notices.length > 0) showNotice(notices.join(" "));
+  const notices = [active.plain ? PLAIN_NOTICE : null, active.plain && !active.model ? NO_MODEL_NOTICE : null, insecureKeyWarning(active)];
+  if (notices.some((notice) => notice !== null)) showConnectionNotice(...notices);
   if (active.plain && dom.captions.textContent === GREETING) showCaption(dom.captions, PLAIN_GREETING);
   void fillModelChoices(models);
 }
@@ -1074,7 +1081,7 @@ async function settleServerKind(base: RoomConfig, version: number): Promise<void
     showConnected(config, adapted.models);
   } catch (error) {
     if (version !== connectVersion) return;
-    showNotice(`Server check failed: ${(error as Error).message}`);
+    showConnectionNotice(`Server check failed: ${(error as Error).message}`);
     void fillModelChoices();
   }
 }
@@ -1096,9 +1103,10 @@ async function connect(): Promise<void> {
     dom.aiModel.replaceChildren(new Option(config.model, config.model));
     showAssistantName("Arty");
     const warning = insecureKeyWarning(config);
-    if (warning) showNotice(warning);
+    if (warning) showConnectionNotice(warning);
     serverGate.hold(settleServerKind(config, version).then(() => void light.check()));
   } catch (error) {
+    if (error instanceof ServerNotAllowedError) localStorage.removeItem(STORED_BASE_URL_KEY);
     showNotice(error instanceof ConfigError ? error.message : `Config failed: ${(error as Error).message}`);
     void light.check();
   }

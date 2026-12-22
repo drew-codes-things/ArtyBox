@@ -25,6 +25,12 @@ export function contentPolicy(host) {
   return POLICIES[host];
 }
 
+export function fileInside(folder, segments) {
+  const root = resolve(folder);
+  const file = join(root, ...segments);
+  return file.startsWith(root + sep) ? file : null;
+}
+
 export function fileFor(address, roots) {
   const host = Object.keys(roots).find((candidate) => isShellPage(address, candidate));
   if (host === undefined) return null;
@@ -36,9 +42,8 @@ export function fileFor(address, roots) {
   }
   const segments = (path === "/" ? INDEX : path.slice(1)).split("/");
   if (!segments.every((segment) => PLAIN_SEGMENT.test(segment) && !/^\.+$/.test(segment))) return null;
-  const root = resolve(roots[host]);
-  const file = join(root, ...segments);
-  return file.startsWith(root + sep) ? { host, file } : null;
+  const file = fileInside(roots[host], segments);
+  return file === null ? null : { host, file };
 }
 
 async function readIfPresent(file) {
