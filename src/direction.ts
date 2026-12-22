@@ -37,6 +37,7 @@ export interface DirectedStage {
     currentState(): AvatarState;
     needsWholeBody(): boolean;
     bodyHeld: boolean;
+    releasePose?(): void;
   };
 }
 
@@ -226,6 +227,7 @@ export class Direction {
     stage.avatar.root.position.z = z;
     stage.avatar.root.rotation.y = this.walker.heading;
     stage.room.setSpot({ x, z });
+    stage.avatar.releasePose?.();
     if (stage.avatar.vrm) this.poseLegs(stage.avatar.vrm, legs ?? STANDING);
     this.walked = this.walker.busy;
   }

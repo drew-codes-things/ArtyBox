@@ -16,6 +16,8 @@ import { GestureGate } from "./cues/gesturegate";
 import { SpeechMotion } from "./speechmotion";
 import { SpeechOverlay } from "./speechoverlay";
 import { PoseFade, PoseLayer } from "./poselayers";
+import type { Move } from "./moves/format";
+import { MovePlayer } from "./moves/player";
 
 const MAX_REST_UPPER_FOR_SPREAD = 0.35;
 const HAND_BAND_MARGIN = 0.1;
@@ -112,6 +114,7 @@ export class Avatar {
   private returnTo: THREE.AnimationClip | null = null;
   private readonly clipFade = new PoseFade();
   private readonly gestureLayer = new PoseLayer();
+  private readonly moves = new MovePlayer();
   private settledLoad = 0;
   private attachedItems = new Map<string, THREE.Object3D>();
   private activeAction: THREE.AnimationAction | null = null;
@@ -254,6 +257,7 @@ export class Avatar {
     this.restHipsY = null;
     this.springsNeedReset = true;
     this.speechBody.attach(vrm, this.mirroredFrame);
+    this.moves.attach(vrm, this.mirroredFrame);
   }
 
   private humanoidJoints(vrm: VRM): THREE.Object3D[] {
@@ -263,6 +267,7 @@ export class Avatar {
 
   dispose(): void {
     if (!this.vrm) return;
+    this.moves.cancel();
     this.mixer?.stopAllAction();
     this.root.remove(this.vrm.scene);
     VRMUtils.deepDispose(this.vrm.scene);
@@ -375,6 +380,7 @@ export class Avatar {
   }
 
   needsWholeBody(): boolean {
+    if (this.moves.active) return this.moves.wholeBody;
     if (this.gesture) return BIG_GESTURES.has(this.gesture.name);
     if (!this.activeAction?.isRunning()) return false;
     const clip = this.activeAction.getClip();
@@ -400,7 +406,10 @@ export class Avatar {
     next.clampWhenFinished = false;
     next.play();
     this.activeAction = next;
-    if (!this.isCalmClip(clip)) this.gesture = null;
+    if (!this.isCalmClip(clip)) {
+      this.gesture = null;
+      this.moves.cancel();
+    }
     return true;
   }
 
@@ -412,8 +421,13 @@ export class Avatar {
     this.returnTo = null;
   }
 
+  releasePose(): void {
+    this.restoreLayers();
+  }
+
   private restoreLayers(): void {
     this.clipFade.restore();
+    this.moves.restore();
     this.speechBody.restore();
     this.gestureLayer.restore();
   }
@@ -552,7 +566,7 @@ export class Avatar {
   }
 
   triggerGesture(name: GestureName): boolean {
-    if (!this.vrm || this.gesture || this.keepsTheBody()) return false;
+    if (!this.vrm || this.isGesturing()) return false;
     if (this.reducedMotion && BIG_GESTURES.has(name)) return false;
     if (BIG_GESTURES.has(name) && this.clock - this.lastBigGestureAt < BIG_GESTURE_COOLDOWN_S) return false;
     if (name === "check" && this.clock - this.lastCheckAt < CHECK_COOLDOWN_S) return false;
@@ -579,8 +593,24 @@ export class Avatar {
     return true;
   }
 
-  private isGesturing(): boolean {
-    return this.gesture !== null || this.keepsTheBody();
+  playMove(move: Move): boolean {
+    if (!this.vrm || this.reducedMotion || this.bodyHeld || this.isGesturing()) return false;
+    return this.moves.play(move, this.armSpread);
+  }
+
+  playCuedMove(move: Move): boolean {
+    const name = JSON.stringify(move.steps);
+    if (!this.gate.allows(name, this.clock) || !this.playMove(move)) return false;
+    this.gate.noteCued(name, this.clock);
+    return true;
+  }
+
+  stopMove(): void {
+    this.moves.stop();
+  }
+
+  isGesturing(): boolean {
+    return this.gesture !== null || this.moves.active || this.keepsTheBody();
   }
 
   private markGesture(name: GestureName): void {
@@ -601,11 +631,18 @@ export class Avatar {
     if (this.clipIsDriving()) this.layerGestureOverClip();
     else this.updatePose(deltaSeconds);
     this.updateSpeechMotion(deltaSeconds);
+    this.updateMove(deltaSeconds);
     this.clipFade.apply(deltaSeconds);
     this.applyMouth();
     this.applyFace(deltaSeconds);
     this.resetSpringsAfterFirstPose(this.vrm);
     this.vrm.update(deltaSeconds);
+  }
+
+  private updateMove(deltaSeconds: number): void {
+    if (this.bodyHeld) this.moves.cancel();
+    else if (this.reducedMotion) this.moves.stop();
+    this.moves.apply(deltaSeconds);
   }
 
   private speechStrength(): number {
