@@ -252,7 +252,7 @@ const photo = new PhotoMode(
   },
   {
     stage: () => photoStageFor(portraitOnly.value, stage),
-    restoreOrbit: (orbit) => changeOrbit(() => orbit),
+    restoreOrbit: (orbit) => stage?.room.setOrbit(orbit),
     notice: showNotice,
   },
 );
@@ -461,8 +461,10 @@ function advance(now: number, draw: boolean): void {
   if (stage && presence.inRoom && !portraitOnly.value) {
     stage.avatar.setMouth(result.mouth);
     stage.avatar.setFeeling(result);
-    direction.tick(deltaSeconds);
-    together?.animate(stage.avatar, stage.room, deltaSeconds, reducedMotion.value);
+    if (!photo.active) {
+      direction.tick(deltaSeconds);
+      together?.animate(stage.avatar, stage.room, deltaSeconds, reducedMotion.value);
+    }
     mixed.lookAtPerson(stage.avatar);
     stage.avatar.setSpeech(result.level, lastSpoken);
     stage.avatar.update(deltaSeconds);
