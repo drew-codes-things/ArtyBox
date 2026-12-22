@@ -65,7 +65,6 @@ function rig() {
   const sent: string[] = [];
   const held: string[] = [];
   const muted: boolean[] = [];
-  const dropped = { count: 0 };
   const reply = { on: false, text: "" };
   const clock = { now: 0 };
   const talkOver = vi.fn(() => {
@@ -85,9 +84,6 @@ function rig() {
     talkOver,
     send: (text) => sent.push(text),
     hold: (text) => held.push(text),
-    drop: () => {
-      dropped.count += 1;
-    },
     onMuted: (is) => muted.push(is),
     onTranscript: () => undefined,
     onState: (state) => states.push(state),
@@ -108,7 +104,7 @@ function rig() {
   const speak = (milliseconds = 1000) => feed(syllables(VOICE, SILENCE, milliseconds));
   const hush = () => feed(frames(SILENCE, END_SILENCE_MS + 100));
   const finish = (text: string) => recognizer().handlers.onEnd(text);
-  return { handsFree, mics, recognizers, recognizer, states, problems, sent, held, muted, dropped, reply, clock, talkOver, feed, open, speak, hush, finish };
+  return { handsFree, mics, recognizers, recognizer, states, problems, sent, held, muted, reply, clock, talkOver, feed, open, speak, hush, finish };
 }
 
 describe("hands-free voice", () => {
@@ -270,12 +266,11 @@ describe("talking over the character", () => {
     expect(room.held).toEqual(["send the email now but not to Sam"]);
   });
 
-  it("drops a long run of the character's own words whole", async () => {
+  it("holds a long run of the character's own words where it can be seen", async () => {
     const room = await replying();
     await talkOverWith(room, "tomorrow will be dry with a light wind");
     expect(room.sent).toEqual([]);
-    expect(room.held).toEqual([]);
-    expect(room.dropped.count).toBe(1);
+    expect(room.held).toEqual(["tomorrow will be dry with a light wind"]);
   });
 
   it("does not send the character's words because one was misheard", async () => {
@@ -375,5 +370,96 @@ describe("when recognition or the mic goes quiet", () => {
     await starting;
     room.mics[0].listener?.onMuted(false);
     expect(room.muted).toEqual([true, true, false]);
+  });
+});
+
+const CHOICE = "Do you want the red one or the blue one?";
+const LIGHTS = "Should I turn off all the lights or only the kitchen?";
+
+describe("speech begun around the end of a reply", () => {
+  async function answered(reply: string, delayMs: number | "during", heard: string, spokenMs = 800) {
+    const room = rig();
+    await room.open();
+    room.reply.on = true;
+    room.reply.text = reply;
+    room.feed(frames(SILENCE, 400));
+    if (delayMs !== "during") {
+      room.reply.on = false;
+      room.feed(frames(SILENCE, delayMs));
+    }
+    room.speak(spokenMs);
+    room.hush();
+    room.finish(heard);
+    return { sent: room.sent, held: room.held };
+  }
+  const SENT = (words: string) => ({ sent: [words], held: [] });
+  const HELD = (words: string) => ({ sent: [], held: [words] });
+
+  it.each([0, 80, 200, 480])("sends a quick answer naming an earlier choice, %i ms after", async (delay) => {
+    expect(await answered(CHOICE, delay, "the red one")).toEqual(SENT("the red one"));
+    expect(await answered(LIGHTS, delay, "turn off all the lights")).toEqual(SENT("turn off all the lights"));
+  });
+
+  it.each([
+    [CHOICE, "the blue one"],
+    [CHOICE, "blue one"],
+    [LIGHTS, "only the kitchen"],
+    [CHOICE, "blue one yes please"],
+    [CHOICE, "do you want the red one or the blue one"],
+    [LIGHTS, "should I turn off all the lights or only the chicken"],
+  ])("holds what may be the end of %s heard again: %s", async (reply, heard) => {
+    expect(await answered(reply, 200, heard)).toEqual(HELD(heard));
+  });
+
+  it("sends the last words of the reply once the tail has passed", async () => {
+    expect(await answered(CHOICE, ECHO_TAIL_MS + 200, "the blue one")).toEqual(SENT("the blue one"));
+  });
+
+  it("holds, and never drops, a repeat of the reply begun while it played", async () => {
+    expect(await answered(LIGHTS, "during", "turn off all the lights")).toEqual(HELD("turn off all the lights"));
+  });
+
+  it.each([0, 100, 300])("does not lose a short answer begun %i ms after", async (delay) => {
+    expect(await answered(CHOICE, delay, "yes", 360)).toEqual(SENT("yes"));
+  });
+});
+
+describe("a reply starting while the person is already speaking", () => {
+  async function replyStartsAfter(before: (room: ReturnType<typeof rig>) => void) {
+    const room = rig();
+    await room.open();
+    before(room);
+    room.reply.on = true;
+    room.reply.text = "Here is the forecast.";
+    room.feed(frames(SILENCE, 80));
+    return room;
+  }
+
+  it("is talked over at once and what they said is sent", async () => {
+    const room = await replyStartsAfter((r) => r.speak(600));
+    expect(room.talkOver).toHaveBeenCalledTimes(1);
+    room.speak(400);
+    room.hush();
+    room.finish("hang on a moment");
+    expect(room.talkOver).toHaveBeenCalledTimes(1);
+    expect(room.sent).toEqual(["hang on a moment"]);
+  });
+
+  it("is talked over when they are pausing mid sentence", async () => {
+    const room = await replyStartsAfter((r) => {
+      r.speak(600);
+      r.feed(frames(SILENCE, 400));
+    });
+    expect(room.talkOver).toHaveBeenCalledTimes(1);
+  });
+
+  it("carries on over a faint sound or a sentence already finished", async () => {
+    const faint = await replyStartsAfter((r) => r.feed(syllables(0.035, SILENCE, 800)));
+    expect(faint.talkOver).not.toHaveBeenCalled();
+    const finished = await replyStartsAfter((r) => {
+      r.speak(600);
+      r.hush();
+    });
+    expect(finished.talkOver).not.toHaveBeenCalled();
   });
 });

@@ -11,7 +11,7 @@ export const HANDSFREE_LABELS: Record<HandsFreeState, string> = {
 
 export const NOTE_SEEN_KEY = "artybox.handsfree-note-seen";
 
-type PageHooks = Pick<HandsFreeDeps, "isReplying" | "replyText" | "talkOver" | "send" | "hold" | "drop" | "onMuted" | "onTranscript" | "onProblem" | "onWorking">;
+type PageHooks = Pick<HandsFreeDeps, "isReplying" | "replyText" | "talkOver" | "send" | "hold" | "onMuted" | "onTranscript" | "onProblem" | "onWorking">;
 
 export interface HandsFreeButtonDeps extends PageHooks {
   button: HTMLButtonElement;

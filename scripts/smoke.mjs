@@ -401,6 +401,13 @@ async function handsFreePhase(cdp, brain) {
   check("hands-free: mute switches it off and releases the mic", (await cdp.evaluate(handsFreeState)) === "off" && (await cdp.evaluate(micReleased)));
   await cdp.evaluate("document.getElementById('mute').click()");
   await cdp.evaluate(clickHandsFree);
+  await cdp.waitFor(`${handsFreeState} === 'listening'`, "listening before a refused key");
+  await cdp.evaluate(`window.__asked = 0; window.prompt = () => { window.__asked += 1; return null; }; window.__fetch = window.fetch; window.fetch = async () => new Response("{}", { status: 401 }); ${typeAndSend("refuse me")}`);
+  await cdp.waitFor("window.__asked > 0", "key prompt");
+  await sleep(200);
+  check("hands-free: a refused key with the prompt cancelled releases the mic", (await cdp.evaluate(handsFreeState)) === "off" && (await cdp.evaluate(micReleased)));
+  await cdp.evaluate("window.fetch = window.__fetch");
+  await cdp.evaluate(clickHandsFree);
   await cdp.waitFor(`${handsFreeState} === 'listening'`, "listening before forgetting");
   await cdp.evaluate("window.prompt = () => ''; document.getElementById('connection').click()");
   check("hands-free: forgetting the connection switches it off and releases the mic", (await cdp.evaluate(handsFreeState)) === "off" && (await cdp.evaluate(micReleased)));

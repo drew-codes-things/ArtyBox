@@ -1,24 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { judgeHeard } from "../src/echo";
+import { shouldHold } from "../src/echo";
 
 const SAID = "Tomorrow will be dry, with a light wind from the west.";
 
-describe("judging whether what was heard is the character's own voice", () => {
-  it("calls a long word for word run echo", () => {
-    expect(judgeHeard("will be dry with a light wind", SAID)).toBe("echo");
-  });
-
-  it("is unsure about a short repeat, a mix and a misheard word", () => {
-    expect(judgeHeard("tomorrow will be dry", SAID)).toBe("unsure");
-    expect(judgeHeard("light wind", SAID)).toBe("unsure");
-    expect(judgeHeard("with a light wind stop there please", SAID)).toBe("unsure");
-    expect(judgeHeard("tomorrow will bee dry with a light wind", SAID)).toBe("unsure");
+describe("deciding whether what was heard may be the character's own voice", () => {
+  it.each([
+    "will be dry with a light wind",
+    "light wind",
+    "with a light wind stop there please",
+    "tomorrow will bee dry with a light wind",
+    "will bee dry with",
+  ])("holds %s when it began while the reply played", (heard) => {
+    expect(shouldHold(heard, SAID, "during")).toBe(true);
   });
 
   it("leaves the person's own words alone", () => {
-    expect(judgeHeard("stop that please", SAID)).toBe("own");
-    expect(judgeHeard("the red one", "Red one or the blue one?")).toBe("own");
-    expect(judgeHeard("what time is it", "")).toBe("own");
-    expect(judgeHeard("", SAID)).toBe("own");
+    expect(shouldHold("stop that please", SAID, "during")).toBe(false);
+    expect(shouldHold("the red one", "Red one or the blue one?", "during")).toBe(false);
+    expect(shouldHold("what time is it", "", "during")).toBe(false);
+    expect(shouldHold("", SAID, "during")).toBe(false);
+  });
+
+  it("just after playback holds only the end of the reply", () => {
+    expect(shouldHold("from the west", SAID, "just-after")).toBe(true);
+    expect(shouldHold("the west thanks", SAID, "just-after")).toBe(true);
+    expect(shouldHold("a light wind", SAID, "just-after")).toBe(false);
+    expect(shouldHold("tomorrow will be dry", SAID, "just-after")).toBe(false);
+  });
+
+  it("holds nothing that began well clear of the reply", () => {
+    expect(shouldHold("from the west", SAID, "clear")).toBe(false);
   });
 });

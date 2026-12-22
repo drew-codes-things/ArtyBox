@@ -48,6 +48,11 @@ export class SpeechDetector {
   private voicedMs = 0;
   private silentMs = 0;
   private utteranceMs = 0;
+  private loudMs = 0;
+
+  isHearingClearly(): boolean {
+    return this.state === "speaking" && this.loudMs >= SPEECH_MS;
+  }
 
   isHearing(): boolean {
     return this.state === "speaking";
@@ -57,29 +62,33 @@ export class SpeechDetector {
     return this.state === "candidate";
   }
 
-  push(samples: ArrayLike<number>, frameMs: number, guarded: boolean): SpeechEvent {
+  push(samples: ArrayLike<number>, frameMs: number, guarded: boolean, overPlayback: boolean = guarded): SpeechEvent {
     const measured = rootMeanSquare(samples);
     const level = Number.isFinite(measured) ? measured : 0;
     this.clock += frameMs;
     this.noise.add(level, this.clock);
     if (this.clock <= CALIBRATION_MS) return null;
+    if (level >= TALK_OVER_MIN_LEVEL) this.loudMs += frameMs;
     if (this.state === "speaking") return this.sustain(level, frameMs);
-    return this.listen(level, frameMs, guarded);
+    return this.listen(level, frameMs, guarded, overPlayback ? TALK_OVER_SPEECH_MS : SPEECH_MS);
   }
 
-  private listen(level: number, frameMs: number, guarded: boolean): SpeechEvent {
+  private listen(level: number, frameMs: number, guarded: boolean, neededMs: number): SpeechEvent {
     if (level < onsetThreshold(this.noise.level(), guarded)) return this.pauseCandidate(frameMs);
     this.state = "candidate";
     this.voicedMs += frameMs;
     this.silentMs = 0;
-    if (this.voicedMs < (guarded ? TALK_OVER_SPEECH_MS : SPEECH_MS)) return null;
+    if (this.voicedMs < neededMs) return null;
     this.state = "speaking";
     this.utteranceMs = this.voicedMs;
     return "start";
   }
 
   private pauseCandidate(frameMs: number): SpeechEvent {
-    if (this.state !== "candidate") return null;
+    if (this.state !== "candidate") {
+      this.loudMs = 0;
+      return null;
+    }
     this.silentMs += frameMs;
     if (this.silentMs < CANDIDATE_GAP_MS) return null;
     this.rest();
@@ -100,5 +109,6 @@ export class SpeechDetector {
     this.voicedMs = 0;
     this.silentMs = 0;
     this.utteranceMs = 0;
+    this.loudMs = 0;
   }
 }

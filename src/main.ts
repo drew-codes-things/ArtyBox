@@ -208,6 +208,7 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
     yield* source;
   } catch (error) {
     if (isKeyRefusal(error) && !mayPromptForKey(AUTH_MODE)) {
+      handsFree?.off();
       window.setTimeout(() => showNotice(NATIVE_REFUSED_NOTICE), 0);
     } else if (isKeyRefusal(error)) {
       forgetKey(sessionStorage);
@@ -636,7 +637,6 @@ function setupVoiceSwitch(cancelHold: () => void): void {
       spoken.keep(text);
       showNotice(HELD_SPEECH_NOTICE);
     },
-    drop: () => spoken.clear(),
     onTranscript: (text) => spoken.show(text),
     onMuted: (muted) => {
       if (muted) light.health.setMic("muted");
@@ -894,7 +894,10 @@ type ConnectionEdit = "saved" | "forgotten" | "cancelled";
 
 function promptForKey(): boolean {
   const entered = window.prompt(API_KEY_PROMPT);
-  if (entered === null) return false;
+  if (entered === null) {
+    handsFree?.off();
+    return false;
+  }
   const apiKey = entered.trim();
   saveKey(sessionStorage, apiKey);
   if (config) config = { ...config, apiKey };

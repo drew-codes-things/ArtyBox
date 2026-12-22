@@ -1,4 +1,4 @@
-import { judgeHeard } from "./echo";
+import { shouldHold, type SpeechOnset } from "./echo";
 import { micProblem, type Mic, type MicProblem } from "./micinput";
 import type { PushToTalkHandlers } from "./recognition";
 import { SpeechDetector } from "./speechdetect";
@@ -26,7 +26,6 @@ export interface HandsFreeDeps {
   talkOver(): void;
   send(text: string): void;
   hold(text: string): void;
-  drop(): void;
   onMuted(muted: boolean): void;
   onTranscript(text: string): void;
   onState(state: HandsFreeState): void;
@@ -42,6 +41,7 @@ interface Session {
   finishing: boolean;
   carried: string;
   echo: string;
+  onset: SpeechOnset;
   latest: string;
   waitedMs: number;
 }
@@ -71,6 +71,8 @@ export class HandsFree {
   private quickEnds = 0;
   private stalls = 0;
   private muted = false;
+  private sinceReplyMs = Infinity;
+  private onset: SpeechOnset = "clear";
   private readonly now: () => number;
 
   constructor(private readonly deps: HandsFreeDeps) {
@@ -90,6 +92,8 @@ export class HandsFree {
     this.quickEnds = 0;
     this.stalls = 0;
     this.muted = false;
+    this.sinceReplyMs = Infinity;
+    this.onset = "clear";
     this.show("opening");
     try {
       await mic.open({
@@ -139,12 +143,22 @@ export class HandsFree {
     this.awaitEnd(frameMs);
     if (!this.isOn()) return;
     const replying = this.deps.isReplying();
+    const replyStarts = replying && this.sinceReplyMs > 0;
+    this.sinceReplyMs = replying ? 0 : this.sinceReplyMs + frameMs;
     this.tailMs = replying ? ECHO_TAIL_MS : Math.max(0, this.tailMs - frameMs);
     if (replying && this.session) this.session.echo = this.deps.replyText();
-    const event = this.detector.push(samples, frameMs, this.tailMs > 0);
+    if (replyStarts && this.detector.isHearingClearly()) this.deps.talkOver();
+    const wasQuiet = !this.detector.isHearing() && !this.detector.isCandidate();
+    const event = this.detector.push(samples, frameMs, this.tailMs > 0, replying);
+    if (wasQuiet && this.detector.isCandidate()) this.onset = this.onsetNow();
     if (event === "start") this.speechStarted(replying);
     else if (event === "end") this.speechEnded();
     else if (this.isEchoFilterStale()) this.discardSession();
+  }
+
+  private onsetNow(): SpeechOnset {
+    if (this.sinceReplyMs === 0) return "during";
+    return this.sinceReplyMs <= ECHO_TAIL_MS ? "just-after" : "clear";
   }
 
   private isEchoFilterStale(): boolean {
@@ -161,14 +175,16 @@ export class HandsFree {
     this.endSession();
     this.stalls += 1;
     const heard = joined(session.carried, session.latest);
-    if (heard && judgeHeard(heard, session.echo) === "echo") this.deps.drop();
-    else if (heard) this.deps.hold(heard);
+    if (heard) this.deps.hold(heard);
     if (this.stalls >= MAX_STALLS) return this.fail("service");
     this.beginSession();
   }
 
   private speechStarted(replying: boolean): void {
-    if (this.session) this.session.spoke = true;
+    if (this.session && !this.session.finishing) {
+      this.session.spoke = true;
+      this.session.onset = this.onset;
+    }
     this.show("hearing");
     if (replying) this.deps.talkOver();
   }
@@ -193,6 +209,7 @@ export class HandsFree {
       finishing: false,
       carried,
       echo,
+      onset: this.detector.isHearing() ? this.onset : "clear",
       latest: "",
       waitedMs: 0,
     };
@@ -230,7 +247,7 @@ export class HandsFree {
     if (this.quickEnds >= MAX_QUICK_ENDS) return this.fail("service");
     const heard = session.spoke ? joined(session.carried, text) : "";
     const stillSpeaking = !session.finishing && this.detector.isHearing();
-    if (heard && !stillSpeaking) this.deliver(heard, session.echo);
+    if (heard && !stillSpeaking) this.deliver(heard, session);
     if (!this.isOn()) return;
     const replyAudible = this.deps.isReplying() || this.tailMs > 0;
     const echo = replyAudible ? this.deps.replyText() : "";
@@ -238,11 +255,9 @@ export class HandsFree {
     else this.beginSession("", echo);
   }
 
-  private deliver(heard: string, echo: string): void {
-    const verdict = judgeHeard(heard, echo);
-    if (verdict === "own") this.deps.send(heard);
-    else if (verdict === "unsure") this.deps.hold(heard);
-    else this.deps.drop();
+  private deliver(heard: string, session: Session): void {
+    if (shouldHold(heard, session.echo, session.onset)) this.deps.hold(heard);
+    else this.deps.send(heard);
   }
 
   private countQuickEnd(session: Session, text: string): void {

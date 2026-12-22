@@ -1,9 +1,12 @@
 export const ECHO_RUN_WORDS = 3;
-export const CLEAR_ECHO_WORDS = 5;
 export const NEAR_ECHO_WORDS = 4;
 export const NEAR_ECHO_SHARE = 0.7;
+export const TAIL_WORDS = 4;
+export const TAIL_PREFIX_WORDS = 2;
+export const TAIL_PHRASE_WORDS = 3;
+export const WHOLE_ECHO_WORDS = 8;
 
-export type HeardVerdict = "own" | "unsure" | "echo";
+export type SpeechOnset = "during" | "just-after" | "clear";
 
 function plainWord(word: string): string {
   return word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -42,11 +45,33 @@ function isNearlyQuoted(heard: string[], said: string[]): boolean {
   return said.some((_word, start) => wordsInOrder(heard, said.slice(start, start + heard.length + 1)) >= heard.length * NEAR_ECHO_SHARE);
 }
 
-export function judgeHeard(transcript: string, characterSaid: string): HeardVerdict {
+function containsRun(words: string[], run: string[]): boolean {
+  return words.some((_word, start) => run.every((word, offset) => words[start + offset] === word));
+}
+
+function startsWithEndOf(heard: string[], said: string[]): boolean {
+  const longest = Math.min(heard.length, said.length);
+  for (let length = TAIL_PREFIX_WORDS; length <= longest; length += 1) {
+    if (said.slice(-length).every((word, offset) => heard[offset] === word)) return true;
+  }
+  return false;
+}
+
+function mayBeTheEnd(heard: string[], said: string[]): boolean {
+  const lastPhrase = said.slice(-TAIL_PHRASE_WORDS);
+  const saysLastPhrase = lastPhrase.length === TAIL_PHRASE_WORDS && containsRun(heard, lastPhrase);
+  return containsRun(said.slice(-TAIL_WORDS), heard) || startsWithEndOf(heard, said) || saysLastPhrase;
+}
+
+function repeatsReply(heard: string[], said: string[]): boolean {
+  const run = longestRun(heard, said);
+  return run === heard.length || run >= ECHO_RUN_WORDS || isNearlyQuoted(heard, said);
+}
+
+export function shouldHold(transcript: string, characterSaid: string, onset: SpeechOnset): boolean {
   const heard = plainWords(transcript);
   const said = plainWords(characterSaid);
-  if (heard.length === 0 || said.length === 0) return "own";
-  const run = longestRun(heard, said);
-  if (run === heard.length) return run >= CLEAR_ECHO_WORDS ? "echo" : "unsure";
-  return run >= ECHO_RUN_WORDS || isNearlyQuoted(heard, said) ? "unsure" : "own";
+  if (onset === "clear" || heard.length === 0 || said.length === 0) return false;
+  if (onset === "during") return repeatsReply(heard, said);
+  return mayBeTheEnd(heard, said) || (heard.length >= WHOLE_ECHO_WORDS && isNearlyQuoted(heard, said));
 }

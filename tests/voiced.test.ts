@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { AUDIO_END_GRACE_MS, FETCHES_AHEAD, VoicedSpeech, type SentencePlayer, type VoiceFallback } from "../src/voiced";
+import { ABSENT_RETRY_MS, AUDIO_END_GRACE_MS, FETCHES_AHEAD, VoicedSpeech, type SentencePlayer, type VoiceFallback } from "../src/voiced";
 import { SENTENCE_PAUSE_MS } from "../src/speech";
 import type { VoiceAnswer } from "../src/voice";
 import { Conversation } from "../src/conversation";
@@ -50,7 +50,7 @@ async function settle(): Promise<void> {
   for (let round = 0; round < 5; round += 1) await Promise.resolve();
 }
 
-function rig(key: string | null = "https://arty.example") {
+function rig(key: string | null = "https://arty.example", now?: () => number) {
   const { player, played, state } = fakePlayer();
   const voice = fakeVoice();
   const fallbacks: VoiceFallback[] = [];
@@ -61,6 +61,7 @@ function rig(key: string | null = "https://arty.example") {
     voiceKey: () => voiceKey.value,
     onFallback: (reason) => fallbacks.push(reason),
     msPerChar: MS_PER_CHAR,
+    now,
   });
   return { speech, player, played, state, voice, fallbacks, voiceKey };
 }
@@ -212,6 +213,22 @@ describe("VoicedSpeech fallbacks", () => {
     expect(voice.fetchVoice).toHaveBeenCalledTimes(2);
     expect(speech.isVoiced()).toBe(false);
     expect(fallbacks).toEqual(["absent"]);
+  });
+
+  it("tries a missing voice again after a while", async () => {
+    const clock = { now: 0 };
+    const { speech, voice } = rig("https://arty.example", () => clock.now);
+    speech.reset();
+    speech.append("One. Two. ");
+    speech.end();
+    for (const entry of voice.asked) entry.answer({ kind: "absent" });
+    await settle();
+    clock.now = ABSENT_RETRY_MS - 1;
+    speech.reset();
+    expect(speech.isVoiced()).toBe(false);
+    clock.now = ABSENT_RETRY_MS;
+    speech.reset();
+    expect(speech.isVoiced()).toBe(true);
   });
 
   it("asks again after the connection changes", async () => {
