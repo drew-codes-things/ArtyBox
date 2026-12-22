@@ -20,6 +20,10 @@ vi.mock("three", async (original) => ({
       this.domElement = canvas;
     }
     setPixelRatio(): void {}
+    getPixelRatio(): number {
+      return 1;
+    }
+    setAnimationLoop(): void {}
     setClearColor(): void {}
     setSize(): void {}
     render(): void {

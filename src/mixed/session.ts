@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Avatar } from "../avatar";
-import type { PassthroughView, Room } from "../room";
+import type { Room } from "../room";
 import { HeadsetPanel, type RoomAction } from "./panel";
 import { REAL_SCALE, clampScale, floorPoint, headTurn, pointAhead, readRay, yawTowards } from "./placement";
 import { Surroundings, type LightReading } from "./surroundings";
@@ -59,13 +59,22 @@ export interface MixedDeps {
 type LitSession = XRSession & { requestLightProbe?(): Promise<object> };
 type LitFrame = XRFrame & { getLightEstimate?(probe: object): LightReading | null | undefined };
 
+interface Undo {
+  scene: (() => void)[];
+  page: (() => void)[];
+}
+
+interface Home {
+  parent: THREE.Object3D | null;
+  position: THREE.Vector3;
+  rotation: THREE.Euler;
+}
+
 interface Live {
   session: XRSession;
   stage: MixedStage;
-  view: PassthroughView;
   surroundings: Surroundings;
   panel: HeadsetPanel | null;
-  home: { parent: THREE.Object3D | null; position: THREE.Vector3; rotation: THREE.Euler };
   footY: number;
   floorY: number;
   standingY: number;
@@ -82,16 +91,31 @@ interface Live {
   news: string;
   newsUntil: number;
   lastFrame: number;
-  cleanups: (() => void)[];
+  undo: Undo;
 }
 
 function ignore(): void {}
+
+function unwind(steps: (() => void)[]): void {
+  while (steps.length > 0) steps.pop()!();
+}
+
+function sendHome(avatar: Avatar, home: Home): void {
+  if (home.parent) home.parent.add(avatar.root);
+  else avatar.root.removeFromParent();
+  avatar.root.position.copy(home.position);
+  avatar.root.rotation.copy(home.rotation);
+  avatar.lookYaw = 0;
+  avatar.root.updateMatrixWorld(true);
+  avatar.vrm?.springBoneManager?.reset();
+}
 
 export class MixedReality {
   private live: Live | null = null;
   private starting = false;
   private attempt = 0;
   private gestured = false;
+  private latest: XRSession | null = null;
   private readonly viewer = new THREE.Vector3();
   private readonly forward = new THREE.Vector3(0, 0, -1);
   private readonly origin = new THREE.Vector3();
@@ -117,27 +141,33 @@ export class MixedReality {
     let session: XRSession | null = null;
     let ended = false;
     const abandoned = (): boolean => attempt !== this.attempt || ended;
+    const undo: Undo = { scene: [], page: [] };
     try {
       this.deps.unlockAudio();
       session = await xr.requestSession("immersive-ar", { optionalFeatures: [...SESSION_FEATURES], domOverlay: { root: this.deps.overlayRoot() } });
+      this.latest = session;
       session.addEventListener("end", () => {
         ended = true;
       });
       const floor = await session.requestReferenceSpace("local-floor").then(() => true, () => false);
       if (!abandoned()) {
-        const manager = stage.room.renderer.xr;
-        manager.enabled = true;
-        manager.setReferenceSpaceType(floor ? "local-floor" : "local");
-        await manager.setSession(session);
+        const { renderer } = stage.room;
+        const restore = stage.room.holdRenderer();
+        undo.page.push(restore);
+        renderer.xr.enabled = true;
+        renderer.xr.setReferenceSpaceType(floor ? "local-floor" : "local");
+        const presenting = renderer.xr.setSession(session);
+        session.addEventListener("end", () => {
+          if (this.latest === session) restore();
+        });
+        await presenting;
       }
-      if (abandoned()) {
-        stage.room.renderer.xr.enabled = false;
-        session.end().catch(ignore);
-      } else this.enter(session, stage, floor);
+      if (abandoned()) this.abandon(session, undo);
+      else this.enter(session, stage, floor, undo);
     } catch (error) {
-      stage.room.renderer.xr.enabled = false;
-      session?.end().catch(ignore);
-      this.deps.notify(`Your room could not be opened: ${(error as Error).message}`);
+      const wanted = !abandoned();
+      this.abandon(session, undo);
+      if (wanted) this.deps.notify(`Your room could not be opened: ${(error as Error).message}`);
     } finally {
       this.starting = false;
     }
@@ -202,23 +232,37 @@ export class MixedReality {
     avatar.lookYaw = this.deps.reducedMotion() ? 0 : headTurn(wanted);
   }
 
-  private enter(session: XRSession, stage: MixedStage, floor: boolean): void {
+  private abandon(session: XRSession | null, undo: Undo): void {
+    if (this.live) this.tearDown(this.live);
+    this.live = null;
+    unwind(undo.scene);
+    session?.end().catch(ignore);
+    unwind(undo.page);
+  }
+
+  private enter(session: XRSession, stage: MixedStage, floor: boolean, undo: Undo): void {
+    undo.page.push(() => this.deps.left());
     this.deps.entering();
     const { room, avatar } = stage;
     const manager = room.renderer.xr;
-    const home = { parent: avatar.root.parent, position: avatar.root.position.clone(), rotation: avatar.root.rotation.clone() };
+    const home: Home = { parent: avatar.root.parent, position: avatar.root.position.clone(), rotation: avatar.root.rotation.clone() };
     const footY = avatar.verticalExtent().bottom;
     const view = room.enterPassthrough();
+    undo.page.push(() => view.restoreView());
+    undo.scene.push(() => this.deps.changed({ active: false, overlay: false }));
+    undo.scene.push(() => view.restoreScene());
     const surroundings = new Surroundings(room.scene);
+    undo.scene.push(() => surroundings.dispose());
+    undo.scene.push(() => sendHome(avatar, home));
     surroundings.anchor.add(avatar.root);
     const overlay = Boolean(session.domOverlayState?.type);
+    const panel = overlay ? null : new HeadsetPanel(room.scene, this.deps.createCanvas());
+    if (panel) undo.scene.push(() => panel.dispose());
     const live: Live = {
       session,
       stage,
-      view,
       surroundings,
-      panel: overlay ? null : new HeadsetPanel(room.scene, this.deps.createCanvas()),
-      home,
+      panel,
       footY,
       floorY: floor ? 0 : -ASSUMED_EYE_HEIGHT,
       standingY: 0,
@@ -235,11 +279,16 @@ export class MixedReality {
       news: "",
       newsUntil: 0,
       lastFrame: this.now(),
-      cleanups: [],
+      undo,
     };
     this.live = live;
     this.gestured = false;
     this.listen(live);
+    undo.scene.push(() => {
+      live.viewerHits?.cancel();
+      live.pointerHits?.cancel();
+    });
+    undo.scene.push(() => manager.setAnimationLoop(null));
     manager.setAnimationLoop((_time: number, frame?: XRFrame) => {
       if (frame) this.step(live, frame);
       this.deps.frame();
@@ -252,14 +301,19 @@ export class MixedReality {
 
   private listen(live: Live): void {
     const manager = live.stage.room.renderer.xr;
+    const { session, undo } = live;
     const ended = (): void => this.finish();
     manager.addEventListener("sessionend", ended);
-    live.cleanups.push(() => manager.removeEventListener("sessionend", ended));
-    live.session.addEventListener("select", (event) => this.select(live, event));
-    live.session.addEventListener("squeeze", () => {
+    undo.page.push(() => manager.removeEventListener("sessionend", ended));
+    const on = (type: string, listener: (event: XRInputSourceEvent) => void): void => {
+      session.addEventListener(type, listener as EventListener);
+      undo.scene.push(() => session.removeEventListener(type, listener as EventListener));
+    };
+    on("select", (event) => this.select(live, event));
+    on("squeeze", () => {
       live.placing = true;
     });
-    live.session.addEventListener("inputsourceschange", () => this.followPointer(live));
+    on("inputsourceschange", () => this.followPointer(live));
   }
 
   private async askForHitTest(live: Live): Promise<void> {
@@ -355,7 +409,6 @@ export class MixedReality {
   }
 
   private select(live: Live, event: XRInputSourceEvent): void {
-    if (live.torn) return;
     const reference = live.stage.room.renderer.xr.getReferenceSpace();
     const pose = reference && event.frame.getPose(event.inputSource.targetRaySpace, reference);
     if (live.panel && pose) {
@@ -408,24 +461,8 @@ export class MixedReality {
   }
 
   private tearDown(live: Live): void {
-    if (live.torn) return;
     live.torn = true;
-    live.stage.room.renderer.xr.setAnimationLoop(null);
-    live.viewerHits?.cancel();
-    live.pointerHits?.cancel();
-    const { avatar } = live.stage;
-    const { home, surroundings } = live;
-    if (home.parent) home.parent.add(avatar.root);
-    else avatar.root.removeFromParent();
-    avatar.root.position.copy(home.position);
-    avatar.root.rotation.copy(home.rotation);
-    avatar.lookYaw = 0;
-    avatar.root.updateMatrixWorld(true);
-    avatar.vrm?.springBoneManager?.reset();
-    surroundings.dispose();
-    live.panel?.dispose();
-    live.view.restoreScene();
-    this.deps.changed({ active: false, overlay: false });
+    unwind(live.undo.scene);
   }
 
   private finish(): void {
@@ -433,10 +470,7 @@ export class MixedReality {
     if (!live) return;
     this.tearDown(live);
     this.live = null;
-    for (const cleanup of live.cleanups) cleanup();
-    live.stage.room.renderer.xr.enabled = false;
-    live.view.restoreView();
-    this.deps.left();
+    unwind(live.undo.page);
     if (live.reason) this.deps.notify(live.reason);
   }
 }

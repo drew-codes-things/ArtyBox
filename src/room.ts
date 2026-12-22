@@ -155,6 +155,17 @@ export class Room {
     };
   }
 
+  holdRenderer(): () => void {
+    const pixelRatio = this.renderer.getPixelRatio();
+    return () => {
+      this.renderer.xr.enabled = false;
+      this.renderer.xr.isPresenting = false;
+      this.renderer.setAnimationLoop(null);
+      this.renderer.setPixelRatio(pixelRatio);
+      this.resize();
+    };
+  }
+
   resize(): void {
     if (this.renderer.xr?.isPresenting) return;
     const { width, height, top, keyboardOpen } = visibleArea(window.innerWidth, window.innerHeight, window.visualViewport);
