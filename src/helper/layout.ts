@@ -9,8 +9,9 @@ export interface HelperPlacement {
   room: number;
 }
 
-export function placeHelper(headerBottom: number, stackTop: number): HelperPlacement {
+export function placeHelper(headerBottom: number, stackTop: number, heightOf: (size: HelperSize) => number = () => 0): HelperPlacement {
   const room = Math.max(0, Math.floor(stackTop - headerBottom - 2 * HELPER_GAP_PX));
-  if (room >= FULL_HELPER_PX) return { size: "full", room };
-  return { size: room >= SMALL_HELPER_PX ? "small" : "none", room };
+  const fits = (size: HelperSize, least: number): boolean => room >= least && heightOf(size) <= room;
+  if (fits("full", FULL_HELPER_PX)) return { size: "full", room };
+  return { size: fits("small", SMALL_HELPER_PX) ? "small" : "none", room };
 }

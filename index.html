@@ -15,6 +15,7 @@
         <strong>ArtyBox</strong>
         <span class="badge" id="ai-badge">Arty is an AI assistant, not a person</span>
         <button type="button" id="health" class="health" data-status="checking" aria-expanded="false" aria-controls="health-panel" aria-label="Status: checking"></button>
+        <button type="button" id="jobs-waiting" class="jobs-waiting" aria-expanded="false" aria-controls="jobs-panel" hidden></button>
       </div>
       <div class="tools">
         <button type="button" id="tools-toggle" class="tools-toggle" aria-expanded="false" aria-controls="tools-more">Menu</button>
@@ -40,6 +41,8 @@
     </header>
 
     <section id="health-panel" class="health-panel" role="status" hidden></section>
+
+    <section id="jobs-panel" class="jobs-panel" aria-label="Jobs" hidden></section>
 
     <section id="addons" class="addons" role="region" aria-label="Add-ons" hidden>
       <div class="addons-head">

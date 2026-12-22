@@ -4,7 +4,7 @@ import { Avatar, type AvatarState } from "./avatar";
 import { AudioQueue } from "./audio";
 import { setupHandsFree, type HandsFreeSwitch } from "./handsfreeui";
 import { setupHealthLight } from "./healthlight";
-import { setupJobHelper } from "./helper/setup";
+import { setupJobHelper, type JobHelper } from "./helper/setup";
 import { micTrouble } from "./health";
 import { recognitionProblem } from "./handsfree";
 import { SpokenBox } from "./spokenbox";
@@ -218,6 +218,7 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
     } else if (isKeyRefusal(error)) {
       forgetKey(sessionStorage);
       if (config) config = { ...config, apiKey: "" };
+      jobHelper?.connectionChanged();
       window.setTimeout(() => {
         if (promptForKey()) showNotice(KEY_SAVED_NOTICE);
       }, 0);
@@ -229,6 +230,7 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
 const serverGate = new SettleGate();
 const turns = new TurnReporter();
 let handsFree: HandsFreeSwitch | null = null;
+let jobHelper: JobHelper | null = null;
 const light = setupHealthLight({
   button: dom.health,
   panel: dom.healthPanel,
@@ -919,6 +921,7 @@ function promptForKey(): boolean {
   const apiKey = entered.trim();
   saveKey(sessionStorage, apiKey);
   if (config) config = { ...config, apiKey };
+  jobHelper?.connectionChanged();
   void light.check();
   return true;
 }
@@ -1014,6 +1017,7 @@ async function connect(): Promise<void> {
     showNotice(error instanceof ConfigError ? error.message : `Config failed: ${(error as Error).message}`);
     void light.check();
   }
+  jobHelper?.connectionChanged();
 }
 
 async function changeConnection(): Promise<void> {
@@ -1026,6 +1030,7 @@ async function changeConnection(): Promise<void> {
     modelSelection = null;
     dom.aiModel.disabled = true;
     showNotice(FORGOTTEN_NOTICE);
+    jobHelper?.connectionChanged();
     void light.check();
     return;
   }
@@ -1041,7 +1046,7 @@ async function boot(): Promise<void> {
   fillBackgroundChoices();
   wireControls();
   setupVoiceSwitch(setupPushToTalk());
-  setupJobHelper({ config: () => config, settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS), inRoom: () => presence.inRoom });
+  jobHelper = setupJobHelper({ config: () => config, settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS), inRoom: () => presence.inRoom });
   dom.reduced.checked = reducedMotion.value;
   dom.bodyMotion.value = parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY));
   showCaption(dom.captions, GREETING);

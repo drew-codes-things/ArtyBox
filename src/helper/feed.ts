@@ -1,4 +1,3 @@
-import { stripHiddenFormatting } from "../addons/format";
 import type { RoomConfig } from "../config";
 import { keyedInit } from "../hosted";
 
@@ -24,10 +23,11 @@ export type JobsFetch = (url: string, init: RequestInit) => Promise<{ ok: boolea
 
 const UNSUPPORTED_STATUSES: readonly number[] = [401, 403, 404, 405, 501];
 const UNPRINTABLE = /[\p{Cc}\p{Cs}\u2028\u2029]+/gu;
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]+/gu;
 
 export function cleanTitle(value: unknown): string {
   if (typeof value !== "string") return UNTITLED;
-  const plain = stripHiddenFormatting(value.replace(UNPRINTABLE, " ")).replace(/\s+/g, " ").trim();
+  const plain = value.replace(UNPRINTABLE, " ").replace(INVISIBLE, "").replace(/\s+/g, " ").trim();
   if (!plain) return UNTITLED;
   const points = [...plain];
   return points.length > MAX_TITLE_LENGTH ? `${points.slice(0, MAX_TITLE_LENGTH - 1).join("").trimEnd()}\u2026` : plain;
@@ -50,13 +50,20 @@ export function parseJobs(raw: unknown): Job[] | null {
   return [...jobs.values()];
 }
 
-export async function fetchJobs(config: RoomConfig, fetchImpl: JobsFetch = (url, init) => fetch(url, init)): Promise<Feed> {
+export async function fetchJobs(config: RoomConfig, fetchImpl: JobsFetch = (url, init) => fetch(url, init), stop?: AbortSignal): Promise<Feed> {
+  const request = new AbortController();
+  const abandon = (): void => request.abort();
+  const timeout = setTimeout(abandon, JOBS_TIMEOUT_MS);
+  stop?.addEventListener("abort", abandon);
   try {
-    const response = await fetchImpl(config.baseUrl + JOBS_PATH, { ...keyedInit(config), signal: AbortSignal.timeout(JOBS_TIMEOUT_MS) });
+    const response = await fetchImpl(config.baseUrl + JOBS_PATH, { ...keyedInit(config), signal: request.signal });
     if (!response.ok) return UNSUPPORTED_STATUSES.includes(response.status) ? { kind: "absent" } : { kind: "failed" };
     const jobs = parseJobs(await response.json());
     return jobs ? { kind: "jobs", jobs } : { kind: "failed" };
   } catch {
     return { kind: "failed" };
+  } finally {
+    clearTimeout(timeout);
+    stop?.removeEventListener("abort", abandon);
   }
 }

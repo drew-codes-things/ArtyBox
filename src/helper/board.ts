@@ -1,13 +1,15 @@
 import type { Job, JobState } from "./feed";
 
 export const LINGER_MS = 8000;
+export const REMEMBERED_JOBS = 500;
 
 export type Mood = "thinking" | "happy" | "worried" | "surprised";
 
 export interface HelperView {
   mood: Mood;
   bubbles: string[];
-  announcement: string;
+  waiting: number;
+  jobs: string[];
 }
 
 export const PHRASES = {
@@ -23,6 +25,7 @@ const MOODS: Record<JobState, Mood> = { running: "thinking", done: "happy", fail
 const URGENCY: readonly JobState[] = ["approval", "question", "failed", "done", "running"];
 const SETTLED: readonly JobState[] = ["done", "failed"];
 const WAITING: readonly JobState[] = ["question", "approval"];
+const ANNOUNCED: readonly JobState[] = ["approval", ...SETTLED];
 const NEVER_SHOWN = Number.NEGATIVE_INFINITY;
 
 interface Entry extends Job {
@@ -30,8 +33,8 @@ interface Entry extends Job {
   resumed: boolean;
 }
 
-function isSettled(state: JobState): boolean {
-  return SETTLED.includes(state);
+function isSettled(state: JobState | undefined): boolean {
+  return state !== undefined && SETTLED.includes(state);
 }
 
 function isVisible(entry: Entry, now: number): boolean {
@@ -40,6 +43,10 @@ function isVisible(entry: Entry, now: number): boolean {
 
 function phraseFor(entry: Entry): string {
   return entry.resumed ? PHRASES.resumed : PHRASES[entry.state];
+}
+
+function describe(entry: Entry): string {
+  return `${entry.title}: ${phraseFor(entry)}`;
 }
 
 function summarise(entries: readonly Entry[]): string {
@@ -56,21 +63,33 @@ function summarise(entries: readonly Entry[]): string {
 
 export class JobBoard {
   private readonly entries = new Map<string, Entry>();
+  private readonly told = new Map<string, JobState>();
   private primed = false;
 
   clear(): void {
-    this.entries.clear();
+    this.drop();
+    this.told.clear();
     this.primed = false;
   }
 
-  update(jobs: readonly Job[], now: number): void {
+  drop(): void {
+    this.entries.clear();
+  }
+
+  update(jobs: readonly Job[], now: number): string {
     const listed = new Set(jobs.map((job) => job.id));
     for (const [id, entry] of this.entries) {
       const lingering = isSettled(entry.state) && isVisible(entry, now);
       if (!listed.has(id) && !lingering) this.entries.delete(id);
     }
-    for (const job of jobs) this.entries.set(job.id, this.advance(job, this.entries.get(job.id), now));
+    const news: string[] = [];
+    for (const job of jobs) {
+      const entry = this.advance(job, this.entries.get(job.id), now);
+      this.entries.set(job.id, entry);
+      if (this.tell(entry)) news.push(`${describe(entry)}.`);
+    }
     this.primed = true;
+    return news.join(" ");
   }
 
   view(now: number): HelperView | null {
@@ -79,9 +98,9 @@ export class JobBoard {
     const focus = shown.sort((a, b) => URGENCY.indexOf(a.state) - URGENCY.indexOf(b.state) || b.since - a.since)[0];
     const phrase = phraseFor(focus);
     const single = shown.length === 1;
-    const bubbles = single ? [focus.title, phrase] : [summarise(shown), `${focus.title}: ${phrase}`];
-    const announcement = single ? `${focus.title}: ${phrase}.` : `${bubbles[0]}. ${bubbles[1]}.`;
-    return { mood: MOODS[focus.state], bubbles, announcement };
+    const bubbles = single ? [focus.title, phrase] : [summarise(shown), describe(focus)];
+    const waiting = shown.filter((entry) => WAITING.includes(entry.state)).length;
+    return { mood: MOODS[focus.state], bubbles, waiting, jobs: shown.map(describe) };
   }
 
   nextExpiry(now: number): number | null {
@@ -97,8 +116,17 @@ export class JobBoard {
 
   private advance(job: Job, known: Entry | undefined, now: number): Entry {
     if (known?.state === job.state) return { ...known, title: job.title };
-    const stale = !known && !this.primed && isSettled(job.state);
+    const stale = !known && isSettled(job.state) && (!this.primed || isSettled(this.told.get(job.id)));
     const resumed = job.state === "running" && known !== undefined && WAITING.includes(known.state);
     return { ...job, since: stale ? NEVER_SHOWN : now, resumed };
+  }
+
+  private tell({ id, state, since }: Entry): boolean {
+    const before = this.told.get(id);
+    this.told.delete(id);
+    if (!ANNOUNCED.includes(state)) return false;
+    this.told.set(id, state);
+    if (this.told.size > REMEMBERED_JOBS) this.told.delete(this.told.keys().next().value as string);
+    return before !== state && since !== NEVER_SHOWN;
   }
 }

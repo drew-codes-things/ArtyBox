@@ -5,19 +5,21 @@ import type { Feed } from "./feed";
 export const ACTIVE_POLL_MS = 2000;
 export const IDLE_POLL_MS = 5000;
 export const STARTING_POLL_MS = 1000;
+export const MAX_RETRY_MS = 300000;
 export const FAILURES_BEFORE_CLEARING = 3;
 
 export interface WatcherDeps {
   config(): RoomConfig | null;
   settled(): Promise<void>;
   watching(): boolean;
-  fetchJobs(config: RoomConfig): Promise<Feed>;
+  fetchJobs(config: RoomConfig, stop: AbortSignal): Promise<Feed>;
   show(view: HelperView | null): void;
+  announce(news: string): void;
   now(): number;
 }
 
-function connectionOf(config: RoomConfig): string {
-  return JSON.stringify([config.baseUrl, config.apiKey, config.plain ?? false]);
+function connectionOf(config: RoomConfig | null): string {
+  return config ? JSON.stringify([config.baseUrl, config.apiKey, config.accessHeaders ?? {}, config.plain ?? false]) : "";
 }
 
 export class JobWatcher {
@@ -26,7 +28,9 @@ export class JobWatcher {
   private run = 0;
   private connection = "";
   private unsupported = false;
+  private away = false;
   private failures = 0;
+  private request: AbortController | undefined;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private expiryTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -45,8 +49,21 @@ export class JobWatcher {
     if (this.enabled) void this.poll(this.run);
   }
 
+  pause(): void {
+    this.halt();
+    this.away = true;
+    this.deps.show(null);
+  }
+
+  reconnect(): void {
+    this.halt();
+    this.forget();
+    this.wake();
+  }
+
   private halt(): void {
     this.run += 1;
+    this.request?.abort();
     clearTimeout(this.pollTimer);
     clearTimeout(this.expiryTimer);
   }
@@ -60,7 +77,8 @@ export class JobWatcher {
 
   private async poll(run: number): Promise<void> {
     await this.deps.settled();
-    if (run !== this.run || !this.deps.watching()) return this.schedule(run, IDLE_POLL_MS);
+    if (run !== this.run) return;
+    if (!this.deps.watching()) return this.schedule(run, IDLE_POLL_MS);
     const config = this.deps.config();
     if (!config) {
       this.forget();
@@ -72,31 +90,40 @@ export class JobWatcher {
       this.forget();
     }
     if (config.plain || this.unsupported) return this.schedule(run, IDLE_POLL_MS);
-    const feed = await this.deps.fetchJobs(config);
+    this.request = new AbortController();
+    const feed = await this.deps.fetchJobs(config, this.request.signal);
     if (run !== this.run) return;
-    this.take(feed);
-    this.schedule(run, this.render() ? ACTIVE_POLL_MS : IDLE_POLL_MS);
+    if (connectionOf(this.deps.config()) !== connection) return this.schedule(run, 0);
+    const news = this.take(feed);
+    const shown = this.render();
+    if (news) this.deps.announce(news);
+    this.schedule(run, shown ? ACTIVE_POLL_MS : this.quietDelay());
   }
 
-  private take(feed: Feed): void {
+  private take(feed: Feed): string {
     if (feed.kind === "jobs") {
       this.failures = 0;
-      this.board.update(feed.jobs, this.deps.now());
-      return;
+      this.away = false;
+      return this.board.update(feed.jobs, this.deps.now());
     }
     if (feed.kind === "absent") {
       this.unsupported = true;
-      this.board.clear();
-      return;
+      this.board.drop();
+      return "";
     }
     this.failures += 1;
-    if (this.failures >= FAILURES_BEFORE_CLEARING) this.board.clear();
+    if (this.failures >= FAILURES_BEFORE_CLEARING) this.board.drop();
+    return "";
+  }
+
+  private quietDelay(): number {
+    return Math.min(IDLE_POLL_MS * 2 ** Math.max(0, this.failures - 1), MAX_RETRY_MS);
   }
 
   private render(): boolean {
     clearTimeout(this.expiryTimer);
     const now = this.deps.now();
-    const view = this.board.view(now);
+    const view = this.away ? null : this.board.view(now);
     this.deps.show(view);
     const expiry = this.board.nextExpiry(now);
     if (expiry !== null) this.expiryTimer = setTimeout(() => this.render(), expiry - now);

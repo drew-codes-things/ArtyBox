@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { JobBoard, LINGER_MS, PHRASES } from "../src/helper/board";
+import { JobBoard, LINGER_MS, PHRASES, REMEMBERED_JOBS } from "../src/helper/board";
 import type { Job, JobState } from "../src/helper/feed";
 import { FACES } from "../src/helper/figure";
 import { FULL_HELPER_PX, HELPER_GAP_PX, placeHelper, SMALL_HELPER_PX } from "../src/helper/layout";
@@ -19,7 +19,7 @@ describe("job board", () => {
       board.update([job("a", state, "Sort photos")], at);
       return board.view(at)!;
     };
-    expect(seen("running", 0)).toEqual({ mood: "thinking", bubbles: ["Sort photos", PHRASES.running], announcement: `Sort photos: ${PHRASES.running}.` });
+    expect(seen("running", 0)).toEqual({ mood: "thinking", bubbles: ["Sort photos", PHRASES.running], waiting: 0, jobs: [`Sort photos: ${PHRASES.running}`] });
     expect(seen("question", 1).mood).toBe("surprised");
     expect(seen("running", 2).bubbles[1]).toBe(PHRASES.resumed);
     expect(seen("running", 3).bubbles[1]).toBe(PHRASES.resumed);
@@ -71,7 +71,53 @@ describe("job board", () => {
     const view = board.view(1)!;
     expect(view.bubbles).toEqual(["43 jobs: 2 waiting for you, 1 with a problem, 40 running", `Send it: ${PHRASES.approval}`]);
     expect(view.mood).toBe("surprised");
-    expect(view.announcement).toBe(`${view.bubbles[0]}. ${view.bubbles[1]}.`);
+    expect(view.waiting).toBe(2);
+    expect(view.jobs).toHaveLength(43);
+    expect(view.jobs[0]).toBe(`Send it: ${PHRASES.approval}`);
+  });
+});
+
+describe("job announcements", () => {
+  it("speaks only a new approval and a finish, never a changed title", () => {
+    const board = new JobBoard();
+    expect(board.update([job("a", "running", "Step 1")], 0)).toBe("");
+    expect(board.update([job("a", "running", "Step 2")], 1)).toBe("");
+    expect(board.update([job("a", "question", "Step 2")], 2)).toBe("");
+    expect(board.update([job("a", "approval", "Send it")], 3)).toBe(`Send it: ${PHRASES.approval}.`);
+    expect(board.update([job("a", "approval", "Send it now")], 4)).toBe("");
+    expect(board.update([job("a", "running")], 5)).toBe("");
+    expect(board.update([job("a", "approval", "Again")], 6)).toBe(`Again: ${PHRASES.approval}.`);
+    expect(board.update([job("a", "done", "Mail")], 7)).toBe(`Mail: ${PHRASES.done}.`);
+    expect(board.update([job("a", "done", "Mail sent")], 8)).toBe("");
+  });
+
+  it("announces each finish once, even when the job leaves the list and comes back", () => {
+    const board = new JobBoard();
+    board.update([job("a", "running")], 0);
+    expect(board.update([job("a", "done")], 1)).not.toBe("");
+    board.update([], 2 + LINGER_MS);
+    expect(board.update([job("a", "done")], 3 + LINGER_MS)).toBe("");
+    expect(board.view(3 + LINGER_MS)).toBeNull();
+  });
+
+  it("does not repeat an approval or a finish after its entries are dropped", () => {
+    const board = new JobBoard();
+    board.update([job("a", "approval"), job("b", "failed")], 0);
+    expect(board.update([job("a", "approval"), job("b", "failed")], 1)).toBe("");
+    board.drop();
+    expect(board.update([job("a", "approval"), job("b", "failed")], 2)).toBe("");
+    expect(board.update([job("a", "done")], 3)).toBe(`Job a: ${PHRASES.done}.`);
+  });
+
+  it("keeps the memory of announced jobs bounded", () => {
+    const board = new JobBoard();
+    board.update([job("first", "running")], 0);
+    board.update([job("first", "done")], 1);
+    for (let index = 0; index < REMEMBERED_JOBS; index += 1) board.update([job(`n${index}`, "done")], 2 + index);
+    const later = LINGER_MS + 2 * REMEMBERED_JOBS;
+    board.update([], later);
+    expect(board.update([job("first", "done")], later + 1)).toBe(`Job first: ${PHRASES.done}.`);
+    expect(board.update([job(`n${REMEMBERED_JOBS - 1}`, "done")], later + 2)).toBe("");
   });
 });
 
@@ -87,5 +133,12 @@ describe("helper figure and room", () => {
     expect(at(SMALL_HELPER_PX).size).toBe("small");
     expect(at(SMALL_HELPER_PX - 1).size).toBe("none");
     expect(placeHelper(300, 200)).toEqual({ size: "none", room: 0 });
+  });
+
+  it("never picks a size whose drawing is taller than the room", () => {
+    const at = (room: number) => placeHelper(100, 100 + room + 2 * HELPER_GAP_PX, (size) => (size === "full" ? 260 : 150)).size;
+    expect(at(260)).toBe("full");
+    expect(at(259)).toBe("small");
+    expect(at(149)).toBe("none");
   });
 });
