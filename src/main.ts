@@ -305,6 +305,7 @@ const outfitAsk = new OutfitAsk(
     question: element("outfit-question"),
     accept: element<HTMLButtonElement>("outfit-accept"),
     decline: element<HTMLButtonElement>("outfit-decline"),
+    fallback: dom.message,
   },
   (id) => {
     if (!stage || portraitOnly.value) return null;

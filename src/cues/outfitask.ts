@@ -3,15 +3,19 @@ export interface WearableOutfit {
   wear(): void;
 }
 
+type Focusable = Pick<HTMLElement, "focus">;
+
 export interface OutfitAskElements {
-  box: Pick<HTMLElement, "hidden">;
+  box: Pick<HTMLElement, "hidden" | "contains" | "addEventListener"> & { ownerDocument: { readonly activeElement: Element | null } };
   question: { textContent: string | null };
   accept: Pick<HTMLButtonElement, "addEventListener">;
   decline: Pick<HTMLButtonElement, "addEventListener">;
+  fallback: Focusable;
 }
 
 export class OutfitAsk {
   private asked: { id: string; name: string } | null = null;
+  private cameFrom: (EventTarget & Partial<Focusable>) | null = null;
 
   constructor(
     private readonly elements: OutfitAskElements,
@@ -19,6 +23,9 @@ export class OutfitAsk {
   ) {
     elements.accept.addEventListener("click", () => this.accept());
     elements.decline.addEventListener("click", () => this.dismiss());
+    elements.box.addEventListener("focusin", ({ relatedTarget }) => {
+      if (!elements.box.contains(relatedTarget as Node | null)) this.cameFrom = relatedTarget;
+    });
   }
 
   ask(id: string): boolean {
@@ -31,9 +38,18 @@ export class OutfitAsk {
   }
 
   dismiss(): void {
+    const { box } = this.elements;
+    const hadFocus = box.contains(box.ownerDocument.activeElement);
     this.asked = null;
-    this.elements.box.hidden = true;
+    box.hidden = true;
     this.elements.question.textContent = "";
+    if (hadFocus) this.giveFocusBack();
+  }
+
+  private giveFocusBack(): void {
+    const previous = this.cameFrom;
+    previous?.focus?.();
+    if (!previous || this.elements.box.ownerDocument.activeElement !== previous) this.elements.fallback.focus();
   }
 
   private accept(): void {

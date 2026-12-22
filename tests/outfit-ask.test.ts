@@ -10,8 +10,31 @@ function button() {
   return { addEventListener: (_type: string, handler: () => void) => void handlers.push(handler), click: () => handlers.forEach((handler) => handler()) };
 }
 
-function askRig(find: (id: string) => WearableOutfit | null) {
-  const elements = { box: { hidden: true }, question: { textContent: "" as string | null }, accept: button(), decline: button() };
+function focusRig() {
+  const page = { activeElement: null as object | null };
+  const focusable = (canFocus = true) => {
+    const element = { focus: () => void (canFocus && (page.activeElement = element)) };
+    return element;
+  };
+  const accept = { ...button(), ...focusable() };
+  const decline = { ...button(), ...focusable() };
+  const entered: ((event: { relatedTarget: object | null }) => void)[] = [];
+  const box = {
+    hidden: true,
+    ownerDocument: page,
+    contains: (node: object | null) => node === accept || node === decline || node === box,
+    addEventListener: (_type: string, handler: (event: { relatedTarget: object | null }) => void) => void entered.push(handler),
+  };
+  const tabTo = (target: object) => {
+    const relatedTarget = page.activeElement;
+    page.activeElement = target;
+    entered.forEach((handler) => handler({ relatedTarget }));
+  };
+  return { page, focusable, accept, decline, box, tabTo, message: focusable() };
+}
+
+function askRig(find: (id: string) => WearableOutfit | null, focus = focusRig()) {
+  const elements = { box: focus.box, question: { textContent: "" as string | null }, accept: focus.accept, decline: focus.decline, fallback: focus.message };
   return { ask: new OutfitAsk(elements as unknown as OutfitAskElements, find), elements };
 }
 
@@ -30,6 +53,44 @@ describe("an outfit the server asks for", () => {
     ask.ask("red");
     expect(wear).toHaveBeenCalledTimes(1);
     expect(elements.box.hidden).toBe(false);
+  });
+
+  it("says whether it asked", () => {
+    const { ask } = askRig((id) => (id === "red" ? { name: "Red", wear: vi.fn() } : null));
+    expect([ask.ask("green"), ask.ask("red")]).toEqual([false, true]);
+  });
+
+  it.each(["accept", "decline"] as const)("gives the focus back where it was after %s", (answer) => {
+    const focus = focusRig();
+    const before = focus.focusable();
+    const { ask, elements } = askRig(() => ({ name: "Red", wear: vi.fn() }), focus);
+    ask.ask("red");
+    before.focus();
+    focus.tabTo(focus.decline);
+    focus.tabTo(focus.accept);
+    elements[answer].click();
+    expect(focus.page.activeElement).toBe(before);
+  });
+
+  it("moves the focus to the message box when the old place cannot take it", () => {
+    const focus = focusRig();
+    const gone = focus.focusable(false);
+    const { ask, elements } = askRig(() => ({ name: "Red", wear: vi.fn() }), focus);
+    ask.ask("red");
+    focus.page.activeElement = gone;
+    focus.tabTo(focus.accept);
+    elements.accept.click();
+    expect(focus.page.activeElement).toBe(focus.message);
+  });
+
+  it("leaves the focus alone when it is elsewhere", () => {
+    const focus = focusRig();
+    const elsewhere = focus.focusable();
+    const { ask } = askRig(() => ({ name: "Red", wear: vi.fn() }), focus);
+    ask.ask("red");
+    elsewhere.focus();
+    ask.dismiss();
+    expect(focus.page.activeElement).toBe(elsewhere);
   });
 
   it("is not worn after a no or a dismissal, and an unknown one is never asked about", () => {
