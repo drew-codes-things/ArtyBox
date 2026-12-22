@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { LOOKED_UP, WORKLET, WORKLET_FILE } from "./attacks.mjs";
 import { REPLY, startStrictServer } from "./server.mjs";
 
 const ELECTRON = createRequire(import.meta.url)("electron");
@@ -117,19 +118,18 @@ test("first start: connects to a server without CORS, draws the character and st
   assert.deepEqual(report.problems, []);
   assert.ok(report.caption.includes(REPLY));
   assert.ok(report.share > CHARACTER_SHARE, `character share ${report.share}`);
-  assert.equal(report.closedOnlyHides, true);
+  assert.equal(report.hasTray || process.platform === "linux", true);
+  assert.equal(report.staysOpen, true);
   assert.equal(report.everVisible, false);
   assert.equal(report.locks.stillAt, "artybox://app/");
   assert.equal(report.locks.windows, 1);
   assert.deepEqual(report.locks.withoutClick, { opened: [], windows: 1 });
   assert.deepEqual(report.locks.openedOutside, ["https://example.com/clicked?n=0"]);
-  const LIVE = Array(3).fill("live");
-  const ENDED = Array(3).fill("ended");
-  assert.deepEqual(report.locks.sound, { shown: LIVE, isOnWhileShown: true, hidden: ENDED, borrowed: "NotAllowedError" });
-  const { inlineCode, codeFromText, hiddenSound, hiddenSpeech, camera, place, elsewhere: other, popup, badAddress, bridge, node, folderWrites } = report.locks;
+  assert.equal(report.locks.borrowed, "NotAllowedError");
+  const { inlineCode, codeFromText, hiddenSound, hiddenSpeech, camera, place, elsewhere: other, popup, badAddress, bridge, node, folderWrites, oldCalls } = report.locks;
   assert.deepEqual(
-    { inlineCode, codeFromText, hiddenSound, hiddenSpeech, camera, place, other, popup, badAddress, bridge, node, folderWrites },
-    { inlineCode: "undefined", codeFromText: "EvalError", hiddenSound: "NotAllowedError", hiddenSpeech: "not-allowed", camera: "NotAllowedError", place: 1, other: "TypeError", popup: true, badAddress: "Error", bridge: ["ask", "openServer", "saveKey"], node: "undefinedundefined", folderWrites: "undefined" },
+    { inlineCode, codeFromText, hiddenSound, hiddenSpeech, camera, place, other, popup, badAddress, bridge, node, folderWrites, oldCalls },
+    { inlineCode: "undefined", codeFromText: "EvalError", hiddenSound: "NotAllowedError", hiddenSpeech: "not-allowed", camera: "NotAllowedError", place: 1, other: "TypeError", popup: true, badAddress: "Error", bridge: ["ask", "openServer", "saveKey"], node: "undefinedundefined", folderWrites: "undefined", oldCalls: "undefinedundefined" },
   );
   assert.deepEqual(elsewhere.seen, []);
   const secondRun = await second;
@@ -170,12 +170,77 @@ test("WebRTC and WebTransport: packets arrive from a plain window, and none from
   const answers = secretStore ? [] : [KEY];
   const plain = await listenForPackets();
   const page = await listenForPackets();
-  const control = await start({ answers, callOut: "plain", plainPage: `${strict.address}/v1/models`, plainKey: KEY, listeners: plain.listeners });
-  const locked = await start({ answers, callOut: "page", listeners: page.listeners });
+  const control = await start({ data: join(folder, "packet-data"), plainOnly: true, plainPage: `${strict.address}/v1/models`, plainKey: KEY, listeners: plain.listeners });
+  const locked = await start({ answers, callOut: true, listeners: page.listeners });
   plain.close();
   page.close();
   assert.equal(control.code, 0, control.output);
   assert.equal(locked.code, 0, locked.output);
   assert.deepEqual([...new Set(plain.arrived)].sort(), ["peer", "quic", "stun", "turn"]);
   assert.deepEqual(page.arrived, []);
+});
+
+test("the microphone: no copy of its sound outlives a hidden window, and the page works again", async () => {
+  const probed = join(folder, "probed");
+  cpSync(PAGE, probed, { recursive: true });
+  writeFileSync(join(probed, WORKLET_FILE), WORKLET);
+  const { code, output, report } = await start({ webRoot: probed, answers: secretStore ? [] : [KEY], microphone: true });
+  assert.equal(code, 0, output);
+  const { untouched, attack, isOnDuringAttack, afterAttack, isSilent, released, isOnAfterRelease, afterRelease, borrowed } = report.microphone;
+  const REPLACED = { isSameProcess: false, isOldProcessRunning: false };
+  assert.deepEqual(untouched, { isSameProcess: true, isOldProcessRunning: true, marker: "kept" });
+  assert.deepEqual([attack.original, attack.sending, isOnDuringAttack], ["ended", "live", true]);
+  for (const name of ["recorder", "worklet"]) assert.ok(attack.recording.includes(name), name);
+  assert.deepEqual([afterAttack, isSilent], [REPLACED, true]);
+  assert.deepEqual([released, isOnAfterRelease, afterRelease], [["live", "ended"], true, REPLACED]);
+  assert.equal(borrowed, "NotAllowedError");
+  assert.ok(report.captionAfterwards.includes(REPLY));
+});
+
+test("questions: the end of a host is always seen, and no press counts before that", async () => {
+  const longest = `https://brain.example.com.${"a".repeat(60)}.x.evil.test`;
+  const questions = {
+    tooLong: `https://brain.example.com.${`${"a".repeat(50)}.`.repeat(4)}bbbbbbbbbb.evil.test`,
+    longest: longest.replace("//brain", `//brain${"n".repeat(100 - new URL(longest).hostname.length)}`),
+    longLink: `https://ex\u0430mple.test/${"path/".repeat(400)}end`,
+  };
+  assert.equal(new URL(questions.longest).hostname.length, 100);
+  const { code, output, report } = await start({ answers: secretStore ? [] : [KEY], questions, shots: Boolean(process.env.SMOKE_SHOTS) });
+  assert.equal(code, 0, output);
+  const { server, png, ...rest } = report.questions;
+  if (png) saveShot("question", { png });
+  assert.deepEqual(rest, {
+    tooLong: "refused",
+    windowsAfterTooLong: 1,
+    longLink: { isDisabledUnread: true, isPartHidden: true, endText: "xn--exmple-4nf.test" },
+    covered: null,
+    windowsWhileCovered: 2,
+    samePlace: false,
+    early: { isOpen: true, isDisabled: true },
+    opened: "allowed",
+  });
+  assert.ok(server.text.endsWith(`\n${questions.longest}`));
+  assert.deepEqual({ ...server, text: "" }, { text: "", endText: "evil.test", isBold: true, isEndInside: true, hidden: 0, cutOff: 0, isDisabled: false });
+});
+
+function namesLookedUp(file) {
+  const { constants, events } = JSON.parse(readFileSync(file, "utf8"));
+  const lookups = Object.entries(constants.logEventTypes).filter(([name]) => name === "HOST_RESOLVER_MANAGER_JOB" || name.startsWith("HOST_RESOLVER_SYSTEM_TASK") || name.startsWith("DNS_TRANSACTION")).map(([, type]) => type);
+  return events.filter(({ type, params }) => lookups.includes(type) && params !== undefined).map(({ params }) => JSON.stringify(params));
+}
+
+test("names: a plain window looks up every one of them, the app's page none, and the server is still reached by name", async () => {
+  const logs = { plain: join(folder, "plain.json"), page: join(folder, "page.json") };
+  const control = await start({ data: join(folder, "plain-data"), plainOnly: true, lookUp: true, netLog: logs.plain, plainPage: `${strict.address}/v1/models`, plainKey: KEY });
+  assert.equal(control.code, 0, control.output);
+  const plain = namesLookedUp(logs.plain);
+  assert.deepEqual(LOOKED_UP.filter((name) => !plain.some((entry) => entry.includes(name))), []);
+  strict.seen.length = 0;
+  const byName = strict.address.replace("127.0.0.1", "localhost");
+  const { code, output, report } = await start({ data: join(folder, "named-data"), answers: [byName, KEY, ""], chat: true, lookUp: true, netLog: logs.page });
+  assert.equal(code, 0, output);
+  assert.ok(report.caption.includes(REPLY));
+  assert.ok(strict.seen.length > 0);
+  assert.deepEqual(namesLookedUp(logs.page), []);
+  if (process.env.SMOKE_SHOTS) console.log("speech", report.speech, plain.filter((entry) => !entry.includes("artybox-probe")).join("\n").slice(0, 3000));
 });

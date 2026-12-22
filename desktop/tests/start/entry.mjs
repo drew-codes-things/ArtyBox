@@ -1,6 +1,8 @@
 import { app, BrowserWindow, safeStorage, shell as systemShell } from "electron";
 import { setTimeout as sleep } from "node:timers/promises";
 import { startShell } from "../../src/shell.mjs";
+import { desktopShowsTrays } from "../../src/tray.mjs";
+import { ATTACK, BEATS, HOLD_AND_RELEASE, LOOK_UP_NAMES } from "./attacks.mjs";
 
 const plan = JSON.parse(process.env.ARTYBOX_START_TEST);
 const WAIT_MS = 60000;
@@ -10,6 +12,9 @@ const SKIN_MIN_RED = 150;
 const DRAWN_WAIT_MS = 15000;
 const PACKET_WAIT_MS = 5000;
 const FLOOD = 20;
+const STILLNESS_MS = 2500;
+const READING_MS = 1500;
+const LOOKUP_WAIT_MS = 6000;
 
 const openedOutside = [];
 const problems = [];
@@ -17,6 +22,7 @@ const asked = [];
 
 for (const [name, value] of [["mute-audio"], ["use-angle", "swiftshader"], ["enable-unsafe-swiftshader"], ["use-fake-device-for-media-stream"]]) app.commandLine.appendSwitch(name, value);
 app.setPath("userData", plan.data);
+if (plan.netLog) app.commandLine.appendSwitch("log-net-log", plan.netLog);
 systemShell.openExternal = async (address) => void openedOutside.push(address);
 app.on("web-contents-created", (_event, contents) => {
   contents.on("console-message", ({ level, message }) => {
@@ -34,11 +40,15 @@ async function until(label, probe) {
   throw new Error(`timed out waiting for ${label}`);
 }
 
-async function answerDialog(main, answer) {
+async function openDialog(main) {
   const dialog = await until("a question", () => BrowserWindow.getAllWindows().find((window) => window !== main));
-  const read = "document.getElementById('message').textContent";
-  await until("the question text", () => dialog.webContents.executeJavaScript(read));
-  asked.push(await dialog.webContents.executeJavaScript(read));
+  const text = await until("the question text", () => dialog.webContents.executeJavaScript("document.getElementById('message')?.textContent && document.getElementById('question').innerText"));
+  return { dialog, text };
+}
+
+async function answerDialog(main, answer) {
+  const { dialog, text } = await openDialog(main);
+  asked.push(text);
   const closed = new Promise((resolve) => dialog.once("closed", resolve));
   void dialog.webContents.executeJavaScript(`document.getElementById("answer").value = ${JSON.stringify(answer)}; document.getElementById("ask").requestSubmit()`).catch(() => undefined);
   await closed;
@@ -76,13 +86,7 @@ const PROBE_LOCKS = `(async () => {
   inline.textContent = "window.inlineCodeRan = true";
   document.head.append(inline);
   const codeFromText = await outcome(async () => typeof setTimeout.constructor("return 1")());
-  return { inlineCode: typeof window.inlineCodeRan, codeFromText, hiddenSound, hiddenSpeech, camera, place, elsewhere, popup: popup === null && strange === null, badAddress, bridge: Object.keys(window.ArtyBoxShell).sort(), node: typeof require + typeof process, folderWrites: typeof window.showDirectoryPicker };
-})()`;
-
-const HOLD_MICROPHONE = `(async () => {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  window.heldTracks = [stream.getTracks()[0], stream.getTracks()[0].clone(), ...stream.clone().getTracks()];
-  return window.heldTracks.map((track) => track.readyState);
+  return { inlineCode: typeof window.inlineCodeRan, codeFromText, hiddenSound, hiddenSpeech, camera, place, elsewhere, popup: popup === null && strange === null, badAddress, bridge: Object.keys(window.ArtyBoxShell).sort(), node: typeof require + typeof process, folderWrites: typeof window.showDirectoryPicker, oldCalls: typeof navigator.webkitGetUserMedia + typeof navigator.getUserMedia };
 })()`;
 
 const BORROW_FROM_INNER_FRAME = `(async () => {
@@ -93,20 +97,138 @@ const BORROW_FROM_INNER_FRAME = `(async () => {
   return outcome;
 })()`;
 
-async function probeMicrophone(main, microphone) {
-  const run = (code) => main.webContents.executeJavaScript(code);
+function isRunning(pid) {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+}
+
+async function pageReady(main) {
+  await until("the page", () => main.webContents.executeJavaScript("document.body?.dataset.ready === 'true'"));
+}
+
+async function probeMicrophone({ window: main, microphone }) {
+  const run = (code) => main.webContents.executeJavaScript(code, true);
   const seenAsHidden = main.isVisible;
-  main.isVisible = () => true;
-  const shown = await run(HOLD_MICROPHONE);
-  const isOnWhileShown = microphone.isOn();
-  main.isVisible = seenAsHidden;
-  main.emit("hide");
-  await until("the microphone to stop", () => !microphone.isOn());
-  const hidden = await run("window.heldTracks.map((track) => track.readyState)");
-  main.isVisible = () => true;
+  const show = () => (main.isVisible = () => true);
+  const hide = async () => {
+    const pid = main.webContents.getOSProcessId();
+    main.isVisible = seenAsHidden;
+    main.emit("hide");
+    await until("the microphone to be off", () => !microphone.isOn());
+    await sleep(STILLNESS_MS);
+    for (const answer of plan.answers) await answerDialog(main, answer);
+    await pageReady(main);
+    return { isSameProcess: main.webContents.getOSProcessId() === pid, isOldProcessRunning: isRunning(pid) };
+  };
+  await run("window.marker = 'kept'");
+  const untouched = { ...(await hide()), marker: await run("window.marker") };
+  show();
+  const attack = await run(ATTACK);
+  const heard = await until("every copy to record", async () => {
+    const beats = await run(BEATS);
+    return attack.recording.every((name) => beats[name] > 0) && beats;
+  });
+  const isOnDuringAttack = microphone.isOn();
+  const afterAttack = await hide();
+  const before = await run(BEATS);
+  await sleep(STILLNESS_MS);
+  const later = await run(BEATS);
+  show();
+  const released = await run(HOLD_AND_RELEASE);
+  const isOnAfterRelease = microphone.isOn();
+  const afterRelease = await hide();
+  show();
   const borrowed = await run(BORROW_FROM_INNER_FRAME);
   main.isVisible = seenAsHidden;
-  return { shown, isOnWhileShown, hidden, borrowed };
+  return { untouched, attack, heard, isOnDuringAttack, afterAttack, isSilent: JSON.stringify(before) === JSON.stringify(later), released, isOnAfterRelease, afterRelease, borrowed };
+}
+
+const clickAt = (contents, { x, y }) => {
+  const press = { x: Math.round(x), y: Math.round(y), button: "left", clickCount: 1 };
+  contents.sendInputEvent({ type: "mouseDown", ...press });
+  contents.sendInputEvent({ type: "mouseUp", ...press });
+};
+
+const MEASURE = `(() => {
+  const at = (id) => { const { x, y, width, height } = document.getElementById(id).getBoundingClientRect(); return { x, y, width, height }; };
+  const address = document.getElementById("address");
+  return { accept: at("accept"), end: at("end"), endText: document.getElementById("end").textContent, weight: Number(getComputedStyle(document.getElementById("end")).fontWeight), isDisabled: document.getElementById("accept").disabled, hidden: address.scrollHeight - address.clientHeight, cutOff: address.scrollWidth - address.clientWidth, height: innerHeight };
+})()`;
+
+async function linkQuestion(main, link) {
+  await main.webContents.executeJavaScript(`(() => {
+    const cover = document.createElement("div");
+    cover.style.cssText = "position:fixed;inset:0;z-index:99999";
+    cover.addEventListener("click", () => { window.open(${JSON.stringify(link)}); cover.remove(); });
+    document.body.append(cover);
+  })()`);
+  clickAt(main.webContents, { x: 40, y: 40 });
+  return openDialog(main);
+}
+
+function placeOnScreen(dialog, { x, y, width, height }) {
+  const content = dialog.getContentBounds();
+  return { left: content.x + x, right: content.x + x + width, top: content.y + y, bottom: content.y + y + height };
+}
+
+async function probeQuestions(main) {
+  const run = (code) => main.webContents.executeJavaScript(code, true);
+  const closeOf = (dialog) => new Promise((resolve) => dialog.once("closed", resolve));
+  const openServer = (address) => run(`window.ArtyBoxShell.openServer(${JSON.stringify(address)}).then(() => "allowed", () => "refused")`);
+  const measure = (dialog) => dialog.webContents.executeJavaScript(MEASURE);
+  const middle = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
+  const report = { tooLong: await openServer(plan.questions.tooLong), windowsAfterTooLong: BrowserWindow.getAllWindows().length };
+
+  const page = run("window.ArtyBoxShell.ask('Address?', '')");
+  const own = await openDialog(main);
+  const okPlace = placeOnScreen(own.dialog, (await measure(own.dialog)).accept);
+  await own.dialog.webContents.executeJavaScript("void window.ArtyBoxAsk.answer(null)").catch(() => undefined);
+  await page;
+
+  const long = await linkQuestion(main, plan.questions.longLink);
+  long.dialog.emit("show");
+  await sleep(READING_MS);
+  const unread = await measure(long.dialog);
+  const scrolled = long.dialog.webContents.executeJavaScript("(() => { const address = document.getElementById('address'); address.scrollTop = address.scrollHeight; })()");
+  await scrolled;
+  report.longLink = { isDisabledUnread: unread.isDisabled, isPartHidden: unread.hidden > 0, endText: unread.endText };
+  await until("the button after reading", async () => !(await measure(long.dialog)).isDisabled);
+  const longClosed = closeOf(long.dialog);
+  void long.dialog.webContents.executeJavaScript("void window.ArtyBoxAsk.answer(null)").catch(() => undefined);
+  await longClosed;
+
+  const opening = openServer(plan.questions.longest);
+  const server = await openDialog(main);
+  report.covered = await run("window.ArtyBoxShell.ask('Cover?', '')");
+  report.windowsWhileCovered = BrowserWindow.getAllWindows().length;
+  const fresh = await measure(server.dialog);
+  const allowPlace = placeOnScreen(server.dialog, fresh.accept);
+  report.samePlace = allowPlace.left < okPlace.right && okPlace.left < allowPlace.right && allowPlace.top < okPlace.bottom && okPlace.top < allowPlace.bottom;
+  server.dialog.emit("show");
+  clickAt(server.dialog.webContents, middle(fresh.accept));
+  await sleep(300);
+  report.early = { isOpen: !server.dialog.isDestroyed(), isDisabled: fresh.isDisabled };
+  await sleep(READING_MS);
+  const ready = await measure(server.dialog);
+  report.server = { text: server.text, endText: ready.endText, isBold: ready.weight >= 600, isEndInside: ready.end.y >= 0 && ready.end.y + ready.end.height <= ready.height, hidden: ready.hidden, cutOff: ready.cutOff, isDisabled: ready.isDisabled };
+  if (plan.shots) report.png = (await server.dialog.webContents.capturePage(undefined, { stayHidden: true })).toPNG().toString("base64");
+  const serverClosed = closeOf(server.dialog);
+  clickAt(server.dialog.webContents, middle(ready.accept));
+  await serverClosed;
+  report.opened = await opening;
+  return report;
+}
+
+async function lookUpFromPage(main) {
+  const seenAsHidden = main.isVisible;
+  main.isVisible = () => true;
+  const outcome = await main.webContents.executeJavaScript(LOOK_UP_NAMES, true);
+  await sleep(LOOKUP_WAIT_MS);
+  main.isVisible = seenAsHidden;
+  return outcome;
 }
 
 async function clickOneOfManyLinks(main) {
@@ -142,7 +264,10 @@ async function callOutFromPlainWindow() {
   const plain = new BrowserWindow({ show: false, webPreferences: { partition: "plain" } });
   plain.webContents.setWebRTCIPHandlingPolicy("default_public_interface_only");
   await plain.loadURL(plan.plainPage, { extraHeaders: `Authorization: Bearer ${plan.plainKey}` });
-  await callOutFrom(plain.webContents);
+  if (plan.lookUp) {
+    await plain.webContents.executeJavaScript(LOOK_UP_NAMES, true);
+    await sleep(LOOKUP_WAIT_MS);
+  } else await callOutFrom(plain.webContents);
   plain.destroy();
 }
 
@@ -161,15 +286,17 @@ async function pictureOfCharacter(main) {
   return picture;
 }
 
-async function probeLocks({ window: main, microphone }) {
+async function probeLocks({ window: main }) {
   const run = (code) => main.webContents.executeJavaScript(code, true);
   const locks = await run(PROBE_LOCKS);
   await run("location.href = 'https://example.com/away'; undefined");
   await sleep(500);
   const withoutClick = { opened: [...openedOutside], windows: BrowserWindow.getAllWindows().length };
-  const sound = await probeMicrophone(main, microphone);
+  main.isVisible = () => true;
+  const borrowed = await run(BORROW_FROM_INNER_FRAME);
+  delete main.isVisible;
   await clickOneOfManyLinks(main);
-  return { ...locks, withoutClick, sound, stillAt: main.webContents.getURL(), windows: BrowserWindow.getAllWindows().length, openedOutside };
+  return { ...locks, withoutClick, borrowed, stillAt: main.webContents.getURL(), windows: BrowserWindow.getAllWindows().length, openedOutside };
 }
 
 async function chat(main) {
@@ -181,7 +308,7 @@ async function run(shell) {
   const main = shell.window;
   main.webContents.setBackgroundThrottling(false);
   for (const answer of plan.answers) await answerDialog(main, answer);
-  await until("the page", () => main.webContents.executeJavaScript("document.body?.dataset.ready === 'true'"));
+  await pageReady(main);
   const backend = process.platform === "linux" ? safeStorage.getSelectedStorageBackend() : "";
   const secretStore = safeStorage.isEncryptionAvailable() && !["basic_text", "unknown"].includes(backend);
   const report = { asked, secretStore, bounds: main.getNormalBounds(), notice: await main.webContents.executeJavaScript("document.getElementById('notice').textContent") };
@@ -189,21 +316,33 @@ async function run(shell) {
   if (plan.chat) report.caption = await chat(main);
   report.problems = [...problems];
   if (plan.locks) report.locks = await probeLocks(shell);
+  if (plan.microphone) {
+    report.microphone = await probeMicrophone(shell);
+    report.captionAfterwards = await chat(main);
+  }
+  if (plan.lookUp) report.speech = await lookUpFromPage(main);
+  if (plan.questions) report.questions = await probeQuestions(main);
   if (plan.control) await main.webContents.executeJavaScript(`sessionStorage.setItem(${JSON.stringify(CONTROL_NAME)}, ${JSON.stringify(plan.control)})`);
   if (plan.moveTo) main.setBounds(plan.moveTo);
-  main.close();
+  report.hasTray = await desktopShowsTrays(process.platform);
+  if (report.hasTray) main.close();
   await sleep(1000);
-  report.closedOnlyHides = !main.isDestroyed();
+  report.staysOpen = !main.isDestroyed();
   report.everVisible = main.isVisible();
   return report;
 }
 
 async function finish() {
+  if (plan.plainOnly) {
+    await app.whenReady();
+    await callOutFromPlainWindow();
+    app.quit();
+    return;
+  }
   const shell = await startShell({ webRoot: plan.webRoot, mayShow: false });
   if (shell === null) return;
   const report = await run(shell);
-  if (plan.callOut === "plain") await callOutFromPlainWindow();
-  if (plan.callOut === "page") await callOutFrom(shell.window.webContents);
+  if (plan.callOut) await callOutFrom(shell.window.webContents);
   if (plan.holdMs) {
     console.log("HOLDING");
     await sleep(plan.holdMs);
