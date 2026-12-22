@@ -320,7 +320,7 @@ const streamOutput = setupStream(
   { toggle: element<HTMLButtonElement>("stream-toggle"), pause: element<HTMLButtonElement>("stream-pause"), panel: element("stream-panel") },
   {
     avatar: () => (portraitOnly.value ? null : (stage?.avatar ?? null)),
-    lights: () => (stage ? sampleLights(stage.room.scene) : undefined),
+    lights: () => (stage && !mixed.active ? sampleLights(stage.room.scene) : undefined),
     advanceUnseen: () => advance(performance.now(), false),
     notify: showNotice,
   },

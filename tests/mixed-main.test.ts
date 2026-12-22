@@ -8,6 +8,14 @@ const seen = vi.hoisted(() => ({
   goneHome: 0,
   halted: 0,
   helper: null as null | { announced?(news: string): void },
+  lights: null as null | (() => unknown),
+}));
+
+vi.mock("../src/mirror/controls", () => ({
+  setupStream: (_elements: unknown, host: { lights(): unknown }) => {
+    seen.lights = () => host.lights();
+    return { tick: vi.fn(), switchOff: vi.fn(), closePanel: vi.fn(), characterHidden: vi.fn(), spoke: vi.fn(), replyStarted: vi.fn(), clearCaption: vi.fn() };
+  },
 }));
 
 vi.mock("three", async (original) => ({
@@ -227,6 +235,16 @@ describe("the room view on the page", () => {
     await vi.advanceTimersByTimeAsync(50);
     expect(dom.element("notice").textContent).toBe("Turn portrait mode off first.");
     expect(dom.document.body.dataset.room).toBe("page");
+  });
+
+  it("sends no lighting from the room to the stream output", async () => {
+    await boot();
+    expect(seen.lights!()).toBeDefined();
+    await enter();
+    expect(seen.lights!()).toBeUndefined();
+    await session.end();
+    await expectPageBack();
+    expect(seen.lights!()).toBeDefined();
   });
 
   it("shows job news on the headset panel", async () => {
