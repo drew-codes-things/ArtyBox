@@ -104,7 +104,7 @@ If a conversation is already open in the tab, ArtyBox asks before replacing it, 
 
 After accepting, the conversation is shown under **Transcript** and goes along as earlier messages in the next request to the server the person already uses. Nothing is sent or read aloud until the person says or types something. The conversation is kept in memory only, like every ArtyBox conversation: a reload, a new connection or another model drops it.
 
-The transcript stays below the top bar, so Exit, Mute and the AI badge are never behind it, and beside the Together panel. It closes with **Close**, with Escape and when the talking goes on. That Escape only closes it: a reply that is running goes on, and the next Escape stops it. Where the controls sit behind **Menu**, only one of the menu and the transcript is open at a time.
+The transcript stays below the top bar, so Exit, Mute and the AI badge are never behind it. With the Together panel open it sits beside that panel, or in front of it on a phone. It closes with **Close**, with Escape and when the talking goes on. That Escape only closes it: a reply that is running goes on, and the next Escape stops it. Where the controls sit behind **Menu**, only one of the menu and the transcript is open at a time.
 
 ## What Arty is told about it
 
