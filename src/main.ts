@@ -341,6 +341,7 @@ function startLoops(): void {
       const now = performance.now();
       conversation.tick(now - lastFrame);
       lastFrame = now;
+      streamOutput.tick();
     }, LITE_TICK_MS);
     return;
   }
@@ -508,6 +509,7 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
 
 function setPortraitMode(on: boolean): void {
   portraitOnly.value = on;
+  if (on) streamOutput.characterHidden();
   localStorage.setItem(PORTRAIT_KEY, on ? "1" : "0");
   dom.portraitMode.checked = on;
   dom.portrait.hidden = !on;
@@ -754,6 +756,7 @@ function setupPushToTalk(): () => void {
 
 function leaveRoom(): void {
   streamOutput.switchOff();
+  streamOutput.closePanel();
   handsFree?.off();
   stopReply("exit");
   presence.leave();

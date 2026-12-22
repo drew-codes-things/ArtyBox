@@ -2,11 +2,14 @@ import type { Avatar } from "../avatar";
 import { StreamGate } from "./gate";
 import type { StreamLights } from "./message";
 import { samplePose } from "./pose";
-import { Publisher, type LostReason, type Snapshot } from "./publisher";
+import { Publisher, type Delivery, type LostReason, type Snapshot } from "./publisher";
 import { RANGES, readSettings, saveSettings, type OutputSettings, type Range } from "./settings";
 
 const OUTPUT_PAGE = "output.html";
 const UNAVAILABLE = "Stream output needs ArtyBox opened on this computer at 127.0.0.1 or localhost, run with npm run dev or npm run preview.";
+const NOTHING_TO_SHOW = "Nothing to show, so the output view is blank: load a character and turn portrait mode off.";
+const RECONNECTING = "Reconnecting to the local server. The output view is blank until it answers.";
+const ID_BYTES = 16;
 const LOST: Record<LostReason, string> = {
   replaced: "Stream output was switched off: another ArtyBox window took it over, or the local server restarted.",
   unreachable: "Stream output was switched off: the local server stopped answering.",
@@ -32,6 +35,7 @@ export interface StreamControls {
   clearCaption(): void;
   switchOff(): void;
   closePanel(): void;
+  characterHidden(): void;
 }
 
 function labelled(text: string, control: HTMLElement): HTMLLabelElement {
@@ -62,6 +66,10 @@ function select<Value extends string>(options: [Value, string][], value: Value, 
   made.value = value;
   made.addEventListener("change", () => onChange(made.value as Value));
   return made;
+}
+
+function unguessableId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(ID_BYTES)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 export function setupStream(elements: StreamElements, host: StreamHost): StreamControls {
@@ -115,13 +123,20 @@ export function setupStream(elements: StreamElements, host: StreamHost): StreamC
     say("Off. Nothing is sent to the output view.");
   }
 
-  async function switchOn(): Promise<void> {
-    starting = true;
-    const thisAttempt = ++attempt;
+  function describe(viewers: number, delivery: Delivery): string {
+    if (gate.paused) return "Hidden. The output view shows nothing.";
+    if (viewers === 0) return "On. No output view is connected yet.";
+    if (!host.avatar()?.hasModel) return NOTHING_TO_SHOW;
+    if (delivery.kind === "failed") return `The character could not be copied to the output view: ${delivery.reason}. Trying again.`;
+    if (delivery.kind === "preparing") return "Copying the character to the output view.";
+    return "Live. The output view shows the character.";
+  }
+
+  function createPublisher(): Publisher {
     const next: Publisher = new Publisher({
       fetch: (url, init) => fetch(url, init),
       base: import.meta.env.BASE_URL,
-      id: crypto.randomUUID(),
+      id: unguessableId(),
       now: () => performance.now(),
       onLost: (reason) => {
         if (publisher !== next) return;
@@ -129,29 +144,40 @@ export function setupStream(elements: StreamElements, host: StreamHost): StreamC
         say(LOST[reason]);
         host.notify(LOST[reason]);
       },
-      onViewers: (count) => {
-        if (publisher !== next) return;
-        if (gate.paused) say("Hidden. The output view shows nothing.");
-        else if (count === 0) say("On. No output view is connected yet.");
-        else say(host.avatar()?.hasModel ? "Live. The output view shows the character." : "Nothing to show: load a character and turn portrait mode off.");
+      onViewers: (count, delivery) => {
+        if (publisher === next) say(describe(count, delivery));
       },
-      onAssetProblem: say,
+      onReconnecting: () => {
+        if (publisher === next) say(RECONNECTING);
+      },
     });
-    const claimed = await next.claim();
-    if (thisAttempt !== attempt) {
-      if (claimed) void next.close();
-      return;
+    return next;
+  }
+
+  async function switchOn(): Promise<void> {
+    starting = true;
+    const thisAttempt = ++attempt;
+    try {
+      const next = createPublisher();
+      const claimed = await next.claim();
+      if (thisAttempt !== attempt) {
+        if (claimed) void next.close();
+        return;
+      }
+      starting = false;
+      if (!claimed) {
+        say(UNAVAILABLE);
+        return;
+      }
+      publisher = next;
+      gate.switchOn();
+      say("On. Waiting for the character view.");
+      followVisibility();
+      showState();
+    } catch (error) {
+      switchOff();
+      say(`Stream output could not start: ${(error as Error).message}. You can try again.`);
     }
-    starting = false;
-    if (!claimed) {
-      say(UNAVAILABLE);
-      return;
-    }
-    publisher = next;
-    gate.switchOn();
-    say("On. Waiting for the character view.");
-    followVisibility();
-    showState();
   }
 
   function snapshot(): Snapshot | null {
@@ -224,5 +250,10 @@ export function setupStream(elements: StreamElements, host: StreamHost): StreamC
     clearCaption: () => gate.clearCaption(),
     switchOff,
     closePanel,
+    characterHidden: () => {
+      if (!gate.on) return;
+      void publisher?.hideNow();
+      say(NOTHING_TO_SHOW);
+    },
   };
 }

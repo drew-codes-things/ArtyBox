@@ -6,7 +6,10 @@ import type { OutputSettings } from "./settings";
 export const PUBLISHER_HEADER = "x-artybox-publisher";
 export const SEND_EVERY_MS = 30;
 export const IDLE_EVERY_MS = 500;
-const MAX_FAILURES = 20;
+export const GIVE_UP_AFTER_MS = 15000;
+export const REQUEST_TIMEOUT_MS = 5000;
+export const RETRY_ASSET_FIRST_MS = 1000;
+export const RETRY_ASSET_MAX_MS = 30000;
 const CONFLICT = 409;
 
 export interface Look {
@@ -23,6 +26,14 @@ export interface Snapshot {
   lights?: StreamLights;
 }
 
+export type Delivery = { kind: "shown" } | { kind: "preparing" } | { kind: "failed"; reason: string };
+
+interface Failure {
+  count: number;
+  retryAt: number;
+  reason: string;
+}
+
 export type LostReason = "replaced" | "unreachable";
 
 export interface PublisherDeps {
@@ -31,15 +42,15 @@ export interface PublisherDeps {
   id: string;
   now(): number;
   onLost(reason: LostReason): void;
-  onViewers(count: number): void;
-  onAssetProblem(message: string): void;
+  onViewers(count: number, delivery: Delivery): void;
+  onReconnecting?(): void;
 }
 
 export class Publisher {
   private sequence = 0;
   private busy = false;
   private sentAt = -Infinity;
-  private failures = 0;
+  private failingSince: number | null = null;
   private viewers = 0;
   private closed = false;
   private assetCount = 0;
@@ -47,6 +58,7 @@ export class Publisher {
   private readonly urlIds = new Map<string, string>();
   private readonly sources = new Map<string, string | Blob>();
   private readonly uploading = new Set<string>();
+  private readonly failed = new Map<string, Failure>();
 
   constructor(private readonly deps: PublisherDeps) {}
 
@@ -62,7 +74,7 @@ export class Publisher {
   publish(snapshot: Snapshot | null): void {
     if (this.closed || this.busy) return;
     const wanted = snapshot !== null && this.viewers > 0;
-    const gap = wanted ? SEND_EVERY_MS : IDLE_EVERY_MS;
+    const gap = wanted && this.failingSince === null ? SEND_EVERY_MS : IDLE_EVERY_MS;
     if (this.deps.now() - this.sentAt < gap) return;
     this.busy = true;
     void this.send(wanted ? this.sceneFrom(snapshot) : HIDDEN_SCENE).finally(() => {
@@ -78,7 +90,10 @@ export class Publisher {
     if (this.closed) return;
     const hidden = this.send(HIDDEN_SCENE);
     this.closed = true;
-    await hidden;
+    await Promise.all([hidden, this.release()]);
+  }
+
+  private async release(): Promise<void> {
     try {
       await this.request("release", { method: "POST", keepalive: true });
     } catch {
@@ -111,7 +126,8 @@ export class Publisher {
 
   private request(path: string, init: RequestInit): Promise<Response> {
     const headers = { ...init.headers, [PUBLISHER_HEADER]: this.deps.id };
-    return this.deps.fetch(`${this.deps.base}${STREAM_ROUTE}${path}`, { ...init, headers, cache: "no-store" });
+    const signal = init.method === "PUT" ? undefined : AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    return this.deps.fetch(`${this.deps.base}${STREAM_ROUTE}${path}`, { ...init, headers, signal, cache: "no-store" });
   }
 
   private async send(scene: Scene): Promise<void> {
@@ -120,21 +136,36 @@ export class Publisher {
     const body = JSON.stringify({ seq: this.sequence, scene });
     try {
       const response = await this.request("frame", { method: "POST", body, keepalive: !scene.visible });
-      if (response.status === CONFLICT) return this.lose("replaced");
+      if (response.status === CONFLICT) return await this.takeBackOrLose(response);
       if (!response.ok) return this.countFailure();
       const answer = (await response.json()) as { viewers: number; missing: string[] };
-      this.failures = 0;
+      this.failingSince = null;
       this.viewers = answer.viewers;
-      this.deps.onViewers(answer.viewers);
+      if (!this.closed) this.deps.onViewers(answer.viewers, this.deliveryOf(scene, answer.missing));
       for (const id of answer.missing) void this.upload(id);
     } catch {
       this.countFailure();
     }
   }
 
+  private deliveryOf(scene: Scene, missing: string[]): Delivery {
+    const failure = missing.map((id) => this.failed.get(id)).find((found) => found !== undefined);
+    if (failure) return { kind: "failed", reason: failure.reason };
+    return scene.visible && !missing.includes(scene.model) ? { kind: "shown" } : { kind: "preparing" };
+  }
+
+  private async takeBackOrLose(response: Response): Promise<void> {
+    const { held } = (await response.json()) as { held?: boolean };
+    if (held !== false || this.closed) return this.lose("replaced");
+    if (!(await this.claim())) return this.countFailure();
+    if (this.closed) await this.release();
+  }
+
   private countFailure(): void {
-    this.failures += 1;
-    if (this.failures >= MAX_FAILURES) this.lose("unreachable");
+    if (this.closed) return;
+    this.failingSince ??= this.deps.now();
+    if (this.deps.now() - this.failingSince >= GIVE_UP_AFTER_MS) return this.lose("unreachable");
+    this.deps.onReconnecting?.();
   }
 
   private lose(reason: LostReason): void {
@@ -146,6 +177,7 @@ export class Publisher {
   private async upload(id: string): Promise<void> {
     const source = this.sources.get(id);
     if (source === undefined || this.uploading.has(id) || this.closed) return;
+    if (this.deps.now() < (this.failed.get(id)?.retryAt ?? 0)) return;
     this.uploading.add(id);
     try {
       let blob: Blob;
@@ -156,9 +188,17 @@ export class Publisher {
       } else blob = source;
       const response = await this.request(`asset/${id}`, { method: "PUT", body: blob });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      this.uploading.delete(id);
+      this.failed.delete(id);
     } catch (error) {
-      this.deps.onAssetProblem(`The character could not be copied to the output view: ${(error as Error).message}`);
+      this.noteFailure(id, (error as Error).message);
+    } finally {
+      this.uploading.delete(id);
     }
+  }
+
+  private noteFailure(id: string, reason: string): void {
+    const count = (this.failed.get(id)?.count ?? 0) + 1;
+    const pause = Math.min(RETRY_ASSET_MAX_MS, RETRY_ASSET_FIRST_MS * 2 ** (count - 1));
+    this.failed.set(id, { count, retryAt: this.deps.now() + pause, reason });
   }
 }

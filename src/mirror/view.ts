@@ -13,10 +13,16 @@ import "./output.css";
 const FOV = 28;
 const MAX_FRAME_SECONDS = 0.1;
 const RETRY_ASSET_MS = 1000;
+const RECONNECT_MS = 10000;
+const HOSTED = import.meta.env.VITE_ARTYBOX_HOSTED === "1";
+const HOSTED_HELP = "No picture: a hosted copy of ArtyBox cannot stream. Run ArtyBox with npm run dev or npm run preview on this computer and use the address shown in its Stream panel.";
+const UNREACHABLE_HELP = "No picture: this page gets it from ArtyBox run with npm run dev or npm run preview on this computer, opened at 127.0.0.1 or localhost. A hosted copy cannot stream. Trying again.";
+const FULL_HELP = "No picture: too many output views are open. Use one browser source per scene and close the others. Trying again.";
 const RIM = { color: 0x8fa8ff, intensity: 0.8, position: [-1, 1, -1] as [number, number, number] };
 
 const canvas = document.getElementById("character") as HTMLCanvasElement;
 const captions = document.getElementById("caption") as HTMLElement;
+const help = document.getElementById("help") as HTMLElement;
 const base = import.meta.env.BASE_URL;
 
 const scene = new THREE.Scene();
@@ -193,11 +199,44 @@ function readEvent(data: string): Scene {
   }
 }
 
-const events = new EventSource(`${base}${STREAM_ROUTE}events`);
-events.onmessage = (event: MessageEvent<string>) => show(readEvent(event.data));
-events.onerror = () => show(HIDDEN_SCENE);
-window.addEventListener("pagehide", () => {
-  events.close();
+let events: EventSource | null = null;
+let reconnectTimer = 0;
+
+function explain(message: string): void {
+  help.textContent = message;
+  help.hidden = message === "";
+}
+
+function disconnect(): void {
+  window.clearTimeout(reconnectTimer);
+  events?.close();
+  events = null;
   show(HIDDEN_SCENE);
+}
+
+function reconnectSlowly(why: string): void {
+  disconnect();
+  explain(why);
+  reconnectTimer = window.setTimeout(connect, RECONNECT_MS);
+}
+
+function connect(): void {
+  const source = new EventSource(`${base}${STREAM_ROUTE}events`);
+  events = source;
+  source.onmessage = (event: MessageEvent<string>) => {
+    explain("");
+    show(readEvent(event.data));
+  };
+  source.onerror = () => {
+    if (source.readyState === EventSource.CLOSED) reconnectSlowly(UNREACHABLE_HELP);
+    else show(HIDDEN_SCENE);
+  };
+  source.addEventListener("full", () => reconnectSlowly(FULL_HELP));
+}
+
+if (HOSTED) explain(HOSTED_HELP);
+else connect();
+window.addEventListener("pagehide", () => {
+  disconnect();
   avatar.dispose();
 });

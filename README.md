@@ -140,14 +140,14 @@ To point at a real brain instead, set the config and run `npm run dev`.
 ArtyBox can show just the character, on a see-through background with optional captions, as a source in OBS on the same computer.
 
 1. Start ArtyBox with `npm run dev`, or `npm run build` and then `npm run preview`. Open it in your browser at the address it prints.
-2. In OBS, add a **Browser** source. Set the URL to `http://127.0.0.1:5173/output.html` (preview uses port 4173), the width to 1920 and the height to 1080.
+2. In OBS, add a **Browser** source. Set the URL to `http://127.0.0.1:5173/output.html` (preview uses port 4173), the width to 1920 and the height to 1080. Use one browser source per scene.
 3. In ArtyBox, open the menu if you see a Menu button, choose **Stream** and then **Switch stream output on**. The character appears in OBS a moment later.
 4. In the same panel, set the framing (close up or full length), the character's size and position, and turn captions on or off or move them.
 5. **Hide stream** in the top bar blanks the source at once. **Show stream** brings the character back; captions return with the next reply, so nothing said while hidden shows up later.
 
 What the source shows: the character (with the same outfit, items, expression, mouth, body movement and mood lighting as your window, including the lighting from the scenery setting) and, if captions are on, the reply as the character says it. It never shows the address, key, your messages, the chat history, buttons, notices or errors. The greeting on screen at start is not spoken, so it is not shown. A caption stays up until the next reply starts.
 
-It starts off every time the page loads, and Exit, reloading or closing the window switches it off. OBS plays no sound from this source: capture ArtyBox's voice from your browser or desktop audio.
+It starts off every time the page loads, and Exit, reloading or closing the window switches it off. If the local server stops answering, the panel says it is reconnecting, and it switches the stream off after about 15 seconds. OBS plays no sound from this source: capture ArtyBox's voice from your browser or desktop audio.
 
 Limits:
 
@@ -156,6 +156,7 @@ Limits:
 - Keep one ArtyBox window switched on. Switching on a second one takes over and switches the first one off.
 - It has its own camera. Turning or zooming your window does not move the stream, and the background scene and the scenery particles are left out.
 - Portrait mode has no 3D character, so the source is blank while it is on.
+- Each browser source, or `output.html` tab, holds one connection open. One browser gets at most four output views and ArtyBox serves eight in all. A view over the limit says so and tries again every few seconds.
 - OBS draws the character a second time, which needs some graphics power of its own. The picture updates up to 30 times a second.
 - A browser may slow down or suspend a window you have minimised or covered for a long time. ArtyBox keeps itself ticking while hidden, but check this with your browser before a long stream, and turn off any "sleeping tabs" setting for ArtyBox.
 

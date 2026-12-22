@@ -22,7 +22,6 @@ function rig(answer: (call: Call) => Response = () => Response.json({ viewers: 1
     now: () => time,
     onLost: vi.fn(),
     onViewers: vi.fn(),
-    onAssetProblem: vi.fn(),
   };
   const publisher = new Publisher(deps);
   const frames = () => calls.filter((call) => call.url.endsWith("frame")).map((call) => JSON.parse(call.body as string) as { seq: number; scene: Record<string, unknown> });
@@ -95,4 +94,37 @@ describe("Publisher", () => {
     const { publisher } = rig(() => new Response("<!doctype html>", { headers: { "content-type": "text/html" } }));
     expect(await publisher.claim()).toBe(false);
   });
+
+  it("claims the relay again when a restarted server has forgotten it", async () => {
+    let restarted = true;
+    const { deps, calls, step } = rig((call) => {
+      if (!call.url.endsWith("frame") || !restarted) return Response.json({ viewers: 1, missing: [] });
+      restarted = false;
+      return Response.json({ held: false }, { status: 409 });
+    });
+    await step(snapshot);
+    await step(snapshot);
+    expect(calls.map((call) => call.url)).toEqual(["/__stream/frame", "/__stream/claim", "/__stream/frame"]);
+    expect(deps.onLost).not.toHaveBeenCalled();
+  });
+
+  it("does not take the relay back from another window", async () => {
+    const { deps, calls, step } = rig(() => Response.json({ held: true }, { status: 409 }));
+    await step(snapshot);
+    expect(deps.onLost).toHaveBeenCalledExactlyOnceWith("replaced");
+    expect(calls.map((call) => call.url)).toEqual(["/__stream/frame"]);
+  });
+
+  it("caps the pause between upload attempts", async () => {
+    const { calls, step } = rig((call) => {
+      if (call.method === "PUT") return new Response("{}", { status: 500 });
+      return Response.json({ viewers: 1, missing: call.url.endsWith("frame") ? ["pub-1"] : [] });
+    });
+    const tries = (): number => calls.filter((call) => call.method === "PUT").length;
+    for (let second = 0; second < 90; second += 1) await step(snapshot);
+    const before = tries();
+    for (let second = 0; second < 90; second += 1) await step(snapshot);
+    expect(tries() - before).toBe(3);
+  });
 });
+
