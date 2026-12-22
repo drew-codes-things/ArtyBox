@@ -3,6 +3,9 @@ import { BackgroundHost, applyBackground, type AppliedBackground, type Backgroun
 import { avatarClearDistance, closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "./framing";
 import { visibleArea } from "./visiblearea";
 import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type OrbitState } from "./orbit";
+import { SceneryLayer } from "./scenery/layer";
+import type { SceneryChoice } from "./scenery/mood";
+import type { Emotion } from "./speech";
 
 export type CameraMode = "close" | "full";
 
@@ -17,6 +20,7 @@ export class Room {
   reducedMotion: boolean;
 
   private readonly background = new BackgroundHost(this.scene);
+  private readonly scenery = new SceneryLayer(this.scene);
   private orbit: OrbitState = initialOrbit();
   private focusHeight = 1.4;
   private bodyHeight = 1.6;
@@ -45,7 +49,16 @@ export class Room {
     this.snapCamera();
   }
 
+  setScenery(choice: SceneryChoice): void {
+    this.scenery.setChoice(choice);
+  }
+
+  setMood(mood: Emotion): void {
+    this.scenery.setMood(mood);
+  }
+
   setBackground(id: BackgroundId): AppliedBackground {
+    this.scenery.relight();
     this.appliedBackground = applyBackground(this.background, id);
     this.renderer.setClearColor(this.appliedBackground.clearColor);
     return this.appliedBackground;
@@ -138,11 +151,13 @@ export class Room {
     frame.ambience = this.ambience;
     frame.reduced = this.reducedMotion;
     this.background.update(frame);
+    this.scenery.update(deltaSeconds, this.clock, this.reducedMotion, this.camera);
     this.renderer.render(this.scene, this.camera);
     this.background.afterRender();
   }
 
   dispose(): void {
+    this.scenery.dispose();
     this.background.dispose();
     this.renderer.dispose();
   }
