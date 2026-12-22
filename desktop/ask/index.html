@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>ArtyBox</title>
+    <link rel="stylesheet" href="/ask.css" />
+  </head>
+  <body>
+    <form id="ask">
+      <div id="question">
+        <label id="message" for="answer"></label>
+        <strong id="end" hidden></strong>
+        <div id="address" tabindex="0" hidden></div>
+      </div>
+      <p id="hint" hidden>Scroll to the end of the address first.</p>
+      <input id="answer" type="text" autocomplete="off" spellcheck="false" />
+      <div class="actions">
+        <button type="submit" id="accept" disabled>OK</button>
+        <button type="button" id="cancel" disabled>Cancel</button>
+      </div>
+    </form>
+    <script type="module" src="/ask.js"></script>
+  </body>
+</html>

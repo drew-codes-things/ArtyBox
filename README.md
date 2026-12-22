@@ -26,6 +26,7 @@
 - [Use with any chat server](#use-with-any-chat-server)
 - [Fake brain](#fake-brain)
 - [macOS](#macos)
+- [Desktop app](#desktop-app)
 - [Tests](#tests)
 - [Layout](#layout)
 - [License](#license)
@@ -55,6 +56,8 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
 - One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
 - Together mode: play a video or music file beside the character, with an occasional spoken remark (see [Together](#together)).
+
+The mouth follows sounds, not only loudness. While a voice plays, the vowel shape (aa, ih, ou, ee, oh) is worked out from the audio's formant bands, adjusted to that voice as it speaks, and blended with the words of the sentence; hiss keeps it narrow, silence shuts it, and when the sound is unclear and the words give no vowel it follows loudness alone. Text without sound uses English spelling rules (digraphs, silent letters, lips shut on m, b and p); text that does not look English keeps the one-letter-per-shape rule. Shapes move at a limited speed, a smile lowers how far the mouth opens, a model that lacks a shape uses the nearest one, and the audio is not analysed while the page is hidden (loudness still moves the mouth).
 
 ---
 
@@ -118,7 +121,7 @@ Speech recognition is the browser's, so your browser may send the audio to its o
 
 While background jobs or agents run, a small second character appears above the bottom left corner with two speech bubbles: the job's title and a short fixed phrase. It looks thoughtful while a job runs, happy on a result, worried on a problem and surprised on a question or approval. A question or approval only says to answer where the job was started: the helper has no buttons, makes no sound and grants nothing. Several jobs are summed up in one bubble, with the most urgent one below. A result stays for 8 seconds, then the helper goes away when nothing is left. On a narrow phone it keeps to the left third so the face stays free. On a short screen it shrinks to one bubble, and it hides when there is no room between the top bar and the bottom controls; if something is waiting for you then, a small count appears beside the status light and pressing it lists the jobs. Screen readers hear only a new approval and a finish. **Job helper** in the menu switches it off, which also stops the polling; reduced motion stops it bobbing.
 
-It needs a server that sends the job list described in [docs/jobs.md](docs/jobs.md). Today's Arty brain does not, so with it nothing is shown. Plain chat servers are never asked.
+It needs a server that sends the job list described in [docs/jobs.md](docs/jobs.md). The Arty brain sends it; one from before 22 December 2026 does not, so with it nothing is shown. Plain chat servers are never asked.
 
 ### Status light
 
@@ -236,11 +239,62 @@ ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefo
 
 ---
 
+## Desktop app
+
+`desktop/` holds a small Electron program that shows this page in its own window on Windows, macOS and Linux. It has its own `package.json`, so the web page needs nothing from it.
+
+```
+npm install
+npm run build
+cd desktop
+npm install
+npm start
+```
+
+The first `npm start` downloads Electron. The app asks for the brain address and key like the web page does, then asks once in its own window whether it may connect to that address. It works with any server you allow: it needs no CORS headers from it. It follows no redirects.
+
+| Command in `desktop/` | What it makes |
+|---|---|
+| `npm run pack:folder` | the program folder for this computer, in `desktop/dist/` |
+| `npm run pack:win` | a Windows installer and a portable exe |
+| `npm run pack:linux` | an AppImage and a deb (run it on Linux) |
+| `npm run pack:mac` | a dmg and a zip (run it on a Mac) |
+
+The packages are not signed, so Windows and macOS warn about an unknown publisher. They never update themselves. These commands build the page with your own `VITE_` settings left out, so your address is not packed.
+
+Closing the window hides it. The tray icon has Show, Mute (the sound only) and Quit, and starting ArtyBox a second time shows the running window. On a Linux desktop that shows no tray icons, such as GNOME without an extension, closing the window quits. Ctrl+Q (Cmd+Q on a Mac) quits everywhere. It never starts with the computer. To start it hidden, quit ArtyBox and set `"startHidden": true` in `settings.json` in its data folder (`%APPDATA%/ArtyBox`, `~/Library/Application Support/ArtyBox` or `~/.config/ArtyBox`). The same file lists the servers you allowed under `servers` (take one out to be asked again) and remembers the window's size and place, which are used only while that spot is on a connected screen.
+
+### Security rules
+
+- The page runs with context isolation and the sandbox on, Node integration off and web security on.
+- The page is served from the app's own files at `artybox://app/`. No port is opened. Only files inside the built page can be named.
+- The content policy allows no inline, foreign or evaluated code. The app also stops every request that does not go to its own files or to the one server in use. A server is used only after you allowed its address in the app's own question; one you allowed before is not asked about again, and one you refused stays closed and leaves the kept key of the older server alone.
+- The app itself, not the page's browser, sends the requests to that server, without the `Origin` header, and hands the page the answers. For https it trusts the authorities that Node and your system list.
+- The question shows the end of the host name, which tells who owns it, in bold on its own line, and the whole address below it. Look-alike letters appear as `xn--`. A host longer than 100 characters is refused. The buttons work only after a short wait, and Allow or Open only once the whole address was in view. One question is open at a time, and the server question closes any other.
+- WebRTC and WebTransport do not pass the request check, so all network traffic of the browser is led to a dead end, and WebRTC may not use UDP. The browser's own name lookup is switched off, so no name in a link hint, an image, a WebSocket, WebTransport, or a STUN, TURN or peer address is looked up.
+- A proxy with a fixed address in your system settings is used for the server. Automatic proxy scripts and proxy discovery do not work, and a SOCKS proxy makes the connection fail rather than go around it.
+- The page cannot open windows or leave the app. A link opens in the normal browser only after a real click, one for each click, and only after the app has shown you its full address and you said yes. Only `http` and `https` addresses open, and never one that contains your key.
+- Every permission request is refused except the microphone, for this page only and only while the window is shown. Once the page was given the microphone, the tray icon has a red dot and says it is on until that page's process is gone, also when you have stopped talking. Hiding or minimising the window then ends the process and loads the page again, so the chat starts afresh, as with any reload. A page that never got the microphone is left alone. The page does not use the camera, so the camera is refused.
+- The key is encrypted with the system's own secret store (Electron `safeStorage`), tied to its server, and saved as `connection.sealed`. If the system has no secret store, or Linux only offers a fixed password, nothing is saved: ArtyBox says so and forgets the key when you quit. The key is never put in a plain file, a log or an address.
+- The page gets three functions from the app, each with checked arguments: ask a question, open a server (and get its kept key back), save or forget a key.
+- Your own characters and add-on folders are picked in the system's file dialog and only read. The browser feature that can write to a chosen folder is off, so Reopen last folder is not offered.
+
+Programs that already run under your account are outside these rules. On Windows and macOS the packed program checks that its program archive (`app.asar`) is unchanged. Electron has no such check on Linux, so there an altered archive still starts.
+
+Hold-to-talk and hands-free need a speech recognition service. Whether they work in the desktop app has not been checked.
+
+### Desktop tests
+
+`npm test` in `desktop/` checks the rules without a window. `npm run test:start` starts the app several times with a hidden window, no sound, a made-up key and a test server, writes the browser's network log to check that no name is looked up, and `npm run test:packaged` does a shorter check on the program folder that `npm run pack:folder` made for this computer. Without a secret store, the check that the key is used again is skipped and says so. Build first.
+
+---
+
 ## Layout
 
 - `src/stream.ts` SSE parser. `src/brain.ts` request and streaming.
 - `src/conversation.ts` turn state, history, speech clock. `src/interrupt.ts` the interruption function.
 - `src/visemes.ts` text-timed fallback. `src/volume.ts` and `src/audio.ts` audio-driven mouth.
+- `src/phonetics.ts` and `src/mouthtrack.ts` shapes from spelling. `src/vowels.ts` shapes from sound. `src/mouthshape.ts` blending and limits.
 - `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
 - `src/cues/` feelings, gestures and outfits asked for by the reply: `protocol.ts` the names and limits, `tags.ts` removes the tags, `director.ts` times them by the spoken text, `gesturegate.ts` keeps gestures apart, `outfitask.ts` asks before an outfit change. `src/folderwardrobe.ts` the outfits of a character served by Arty.
 - `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.
@@ -251,6 +305,7 @@ ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefo
 - `output.html` and `src/mirror/` stream output: the view OBS loads, the checked message format, what may be shown and the panel. `build/mirror-relay.ts` passes it between the two, on this computer only.
 - `src/together/` together mode: `subtitles.ts`, `prompt.ts`, `commentary.ts` (when to speak), `duck.ts`, `motion.ts`, `watch.ts` (the open file), `listen.ts`, `panel.ts` (page wiring).
 - `build/dist-guard.ts` the Vite plugin that checks `dist/` and refuses unsafe output folders. `build/dev-local.ts` serves `local-assets/` and `config.local.json` in dev only. `src/connection.ts` key and address prompts logic.
+- `src/shell.ts` the page's side of the desktop app: questions and the key. `desktop/src/shell.mjs` starts the app, `desktop/src/window.mjs` makes every window, `desktop/src/carrier.mjs` sends the requests to the server, `desktop/src/rules.mjs` holds the address and permission rules.
 
 Add-ons (your own characters, animations, items and outfits) are described in [docs/addons.md](docs/addons.md).
 

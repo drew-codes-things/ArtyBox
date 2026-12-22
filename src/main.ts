@@ -12,6 +12,7 @@ import { TurnReporter } from "./turnreport";
 import { fetchModels, ModelSelection, type BrainModel } from "./models";
 import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, saveServerChoice, SERVER_CHECK_WAIT_MS, STORED_MODEL_KEY } from "./server";
 import { SettleGate, streamAfterSettle } from "./session";
+import { SHELL_KEY_PROMPT, ServerNotAllowedError, ShellSession, shellBridge } from "./shell";
 import { SentenceAnnouncer } from "./announcer";
 import { showCaption } from "./captions";
 import {
@@ -78,6 +79,7 @@ const BODY_MOTION_KEY = "artybox.body-motion";
 const FACE_GUESS_KEY = "artybox.face-guess";
 const HOSTED = import.meta.env.VITE_ARTYBOX_HOSTED === "1";
 const AUTH_MODE = authMode(HOSTED, window.location.search);
+const SHELL = HOSTED ? null : shellBridge(window as unknown as Record<string, unknown>);
 const OWN_AVATARS = ownAvatarAllowance(AUTH_MODE, window as unknown as Record<string, unknown>);
 const BYTES_PER_MB = 1024 * 1024;
 const HOSTED_REFUSED_NOTICE = "Arty refused the key, so the character was not loaded.";
@@ -92,7 +94,7 @@ const PLAIN_GREETING = "Hello, how can I help you today?";
 const PLAIN_ASSISTANT_NAME = "The assistant";
 const BASE_URL_PROMPT = "Where is Arty's brain? Enter its address, for example https://arty.example";
 const BASE_URL_PROMPT_EDIT = "Brain address. Leave empty to forget the saved address and key.";
-const API_KEY_PROMPT = "API key for that brain (kept for this browser session only). Leave empty if it needs none.";
+const API_KEY_PROMPT = SHELL ? SHELL_KEY_PROMPT : "API key for that brain (kept for this browser session only). Leave empty if it needs none.";
 const SERVER_PROMPT = "Server type: auto, arty or plain. Auto detects it. Plain turns off the Arty-only extras for any OpenAI-compatible chat server.";
 const MODEL_PROMPT = "Model name for this server (leave empty to choose from its list when it has one).";
 const MODEL_PROMPT_ASK = "This server did not list its models. Type the model name to chat with.";
@@ -212,6 +214,19 @@ let modelListVersion = 0;
 let characterChanged = (): void => undefined;
 let addons: AddonBrowser | null = null;
 
+const shellSession = SHELL ? new ShellSession(SHELL, () => localStorage.getItem(STORED_BASE_URL_KEY) ?? config?.baseUrl ?? "", () => showConnectionNotice(dom.notice.textContent)) : null;
+const sessionKeys = shellSession ?? sessionStorage;
+
+function showConnectionNotice(...parts: (string | null)[]): void {
+  const text = parts.filter(Boolean).join(" ");
+  const keyNotice = shellSession?.keyNotice() ?? "";
+  showNotice(text.includes(keyNotice) ? text : `${text} ${keyNotice}`.trim());
+}
+
+function ask(message: string, initial = ""): string | null {
+  return SHELL ? SHELL.ask(message, initial) : window.prompt(message, initial);
+}
+
 const presence = new Presence([dom.header, dom.main]);
 const announcer = new SentenceAnnouncer();
 let lastSpoken = "";
@@ -241,7 +256,7 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
       handsFree?.off();
       window.setTimeout(() => showNotice(NATIVE_REFUSED_NOTICE), 0);
     } else if (isKeyRefusal(error)) {
-      forgetKey(sessionStorage);
+      forgetKey(sessionKeys);
       if (config) config = { ...config, apiKey: "" };
       jobHelper?.connectionChanged();
       window.setTimeout(() => {
@@ -695,7 +710,7 @@ function assistantName(active: RoomConfig): string {
 }
 
 function askForModel(): string {
-  const typed = window.prompt(MODEL_PROMPT_ASK)?.trim() ?? "";
+  const typed = ask(MODEL_PROMPT_ASK)?.trim() ?? "";
   if (typed) localStorage.setItem(STORED_MODEL_KEY, typed);
   return typed;
 }
@@ -1161,13 +1176,13 @@ function wireControls(): void {
 type ConnectionEdit = "saved" | "forgotten" | "cancelled";
 
 function promptForKey(): boolean {
-  const entered = window.prompt(API_KEY_PROMPT);
+  const entered = ask(API_KEY_PROMPT);
   if (entered === null) {
     handsFree?.off();
     return false;
   }
   const apiKey = entered.trim();
-  saveKey(sessionStorage, apiKey);
+  saveKey(sessionKeys, apiKey);
   if (config) config = { ...config, apiKey };
   jobHelper?.connectionChanged();
   void light.check();
@@ -1176,23 +1191,23 @@ function promptForKey(): boolean {
 
 function askServerChoice(): { server: ReturnType<typeof parseServerSetting>; model: string } {
   const current = readServerChoice(localStorage);
-  const server = window.prompt(SERVER_PROMPT, current.server);
-  const model = window.prompt(MODEL_PROMPT, current.model);
+  const server = ask(SERVER_PROMPT, current.server);
+  const model = ask(MODEL_PROMPT, current.model);
   return { server: server === null ? current.server : parseServerSetting(server.trim().toLowerCase()), model: model === null ? current.model : model.trim() };
 }
 
 function editConnection(): ConnectionEdit {
   const current = localStorage.getItem(STORED_BASE_URL_KEY) ?? config?.baseUrl ?? "";
-  const entered = window.prompt(current ? BASE_URL_PROMPT_EDIT : BASE_URL_PROMPT, current);
+  const entered = ask(current ? BASE_URL_PROMPT_EDIT : BASE_URL_PROMPT, current);
   if (entered === null) return "cancelled";
   const baseUrl = entered.trim();
   if (!baseUrl) {
-    forgetConnection(localStorage, sessionStorage);
+    forgetConnection(localStorage, sessionKeys);
     return "forgotten";
   }
-  const typedKey = window.prompt(API_KEY_PROMPT);
-  const apiKey = typedKey === null ? keyToKeepWhenAddressChanges(current, baseUrl, sessionStorage.getItem(STORED_API_KEY_KEY)) : typedKey.trim();
-  saveConnection(localStorage, sessionStorage, { baseUrl, apiKey });
+  const typedKey = ask(API_KEY_PROMPT);
+  const apiKey = typedKey === null ? keyToKeepWhenAddressChanges(current, baseUrl, sessionKeys.getItem(STORED_API_KEY_KEY)) : typedKey.trim();
+  saveConnection(localStorage, sessionKeys, { baseUrl, apiKey });
   return "saved";
 }
 
@@ -1200,12 +1215,14 @@ async function readConfig(): Promise<RoomConfig> {
   if (AUTH_MODE === "native") {
     return nativeConfig(window.location.origin, nativeBridge(window as unknown as Record<string, unknown>), import.meta.env.VITE_ARTY_MODEL);
   }
-  if (HOSTED) return hostedConfig(window.location.origin, sessionStorage, import.meta.env.VITE_ARTY_MODEL);
-  return loadConfig(publicEnv, (url) => fetch(url), readStoredConnection(localStorage, sessionStorage));
+  if (HOSTED) return hostedConfig(window.location.origin, sessionKeys, import.meta.env.VITE_ARTY_MODEL);
+  const found = await loadConfig(publicEnv, (url) => fetch(url), readStoredConnection(localStorage, sessionKeys));
+  return shellSession ? shellSession.open(found) : found;
 }
 
 function canFixByAsking(error: unknown): boolean {
   if (error instanceof MissingBaseUrlError) return true;
+  if (error instanceof ServerNotAllowedError) return false;
   return error instanceof ConfigError && localStorage.getItem(STORED_BASE_URL_KEY) !== null;
 }
 
@@ -1223,8 +1240,8 @@ let connectVersion = 0;
 function showConnected(active: RoomConfig, models: BrainModel[] | null): void {
   dom.aiModel.replaceChildren(new Option(active.model || assistantName(active), active.model));
   showAssistantName(assistantName(active));
-  const notices = [active.plain ? PLAIN_NOTICE : null, active.plain && !active.model ? NO_MODEL_NOTICE : null, insecureKeyWarning(active)].filter((notice) => notice !== null);
-  if (notices.length > 0) showNotice(notices.join(" "));
+  const notices = [active.plain ? PLAIN_NOTICE : null, active.plain && !active.model ? NO_MODEL_NOTICE : null, insecureKeyWarning(active)];
+  if (notices.some((notice) => notice !== null)) showConnectionNotice(...notices);
   if (active.plain && dom.captions.textContent === GREETING) showCaption(dom.captions, PLAIN_GREETING);
   void fillModelChoices(models);
 }
@@ -1237,7 +1254,7 @@ async function settleServerKind(base: RoomConfig, version: number): Promise<void
     showConnected(config, adapted.models);
   } catch (error) {
     if (version !== connectVersion) return;
-    showNotice(`Server check failed: ${(error as Error).message}`);
+    showConnectionNotice(`Server check failed: ${(error as Error).message}`);
     void fillModelChoices();
   }
 }
@@ -1254,14 +1271,15 @@ async function connect(): Promise<void> {
     const base = await readConfigOrAsk();
     config = base;
     light.health.setVoice("ok");
-    const keyMissing = needsKeyPrompt(base, localStorage, sessionStorage) || (HOSTED && base.apiKey === "");
+    const keyMissing = needsKeyPrompt(base, localStorage, sessionKeys) || (HOSTED && base.apiKey === "");
     if (keyMissing && mayPromptForKey(AUTH_MODE)) promptForKey();
     dom.aiModel.replaceChildren(new Option(config.model, config.model));
     showAssistantName("Arty");
     const warning = insecureKeyWarning(config);
-    if (warning) showNotice(warning);
+    if (warning) showConnectionNotice(warning);
     serverGate.hold(settleServerKind(config, version).then(() => void light.check()));
   } catch (error) {
+    if (error instanceof ServerNotAllowedError) localStorage.removeItem(STORED_BASE_URL_KEY);
     showNotice(error instanceof ConfigError ? error.message : `Config failed: ${(error as Error).message}`);
     void light.check();
   }
@@ -1288,7 +1306,7 @@ async function changeConnection(): Promise<void> {
 
 async function boot(): Promise<void> {
   if (HOSTED) {
-    seedSession(window.location, localStorage, sessionStorage, (cleanUrl) => window.history.replaceState(null, "", cleanUrl));
+    seedSession(window.location, localStorage, sessionKeys, (cleanUrl) => window.history.replaceState(null, "", cleanUrl));
     dom.connection.hidden = true;
   }
   fillBackgroundChoices();

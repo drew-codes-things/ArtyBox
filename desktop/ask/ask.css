@@ -1,0 +1,73 @@
+:root {
+  color-scheme: dark;
+  font: 15px/1.45 system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: #05060f;
+  color: #eef0ff;
+}
+
+form {
+  box-sizing: border-box;
+  height: 100vh;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+#question {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+#message {
+  overflow-y: auto;
+  white-space: pre-line;
+}
+
+.confirm #message,
+#end,
+#hint {
+  flex: none;
+}
+
+#end {
+  font-size: 18px;
+}
+
+#address {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#hint {
+  margin: 0;
+}
+
+input,
+button {
+  font: inherit;
+  padding: 8px 12px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.confirm .actions {
+  justify-content: space-between;
+}

@@ -1,8 +1,9 @@
 import type { ChatMessage } from "./brain";
 import { interruptReply, type InterruptReason, type InterruptRecord, type Stoppable } from "./interrupt";
 import { MouthDriver, type VolumeSource } from "./mouth";
+import { smileOpening } from "./mouthshape";
 import type { StreamEvent } from "./stream";
-import { CLOSED_MOUTH, TextTimedSpeech, type MouthWeights } from "./visemes";
+import { TextTimedSpeech, type MouthWeights } from "./visemes";
 import { CueDirector, type CueActions } from "./cues/director";
 import type { Cue, Emotion } from "./cues/protocol";
 import { TagStripper, type CleanPiece } from "./cues/tags";
@@ -168,10 +169,9 @@ export class Conversation {
       this.deps.events.onCaption(spoken, this.speech.fullText());
     }
     this.settleIfFinished();
-    const mouth = this.mouth.frame();
-    const level = Math.max(mouth.aa, mouth.oh, mouth.ou, mouth.ee, mouth.ih);
     const feeling = this.cues.advance(deltaMs, spoken, this.streamDone && this.speech.isFinished(), this.speech.emotion());
-    return { mouth: level === 0 ? { ...CLOSED_MOUTH } : mouth, level, ...feeling };
+    const mouth = this.mouth.frame(deltaMs, smileOpening(feeling));
+    return { mouth, level: this.mouth.level(), ...feeling };
   }
 
   silence(): void {
