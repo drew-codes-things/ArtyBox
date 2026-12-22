@@ -18,6 +18,9 @@ const TURN_STOP_PATH = /^\/v1\/chat\/turns\/([^/]+)\/stop$/;
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 export const SPEECH_PATH = "/v1/speech";
+export const JOBS_PATH = "/v1/artybox/jobs";
+export const JOB_TRIGGER = /\bbackground job\b/i;
+export const JOB_KEEP_MS = 30000;
 const TONE_RATE = 8000;
 const TONE_HZ = 220;
 const TONE_LEVEL = 0.3;
@@ -50,6 +53,26 @@ function readBody(request) {
     });
     request.on("end", () => resolve(raw));
     request.on("error", reject);
+  });
+}
+
+function scriptedJob(id, asked, startedAt) {
+  const steps = [{ state: "running", until: 1 }];
+  const waitThenResume = (state) => {
+    const from = steps.at(-1).until;
+    steps.push({ state, until: from + 2 }, { state: "running", until: from + 3 });
+  };
+  if (/\bquestion\b/i.test(asked)) waitThenResume("question");
+  if (/\bapprov/i.test(asked)) waitThenResume("approval");
+  return { id, title: "Example background job", startedAt, steps, end: /\bfail/i.test(asked) ? "failed" : "done" };
+}
+
+export function listJobs(jobs, now, stepMs) {
+  return jobs.flatMap(({ id, title, startedAt, steps, end }) => {
+    const age = now - startedAt;
+    const finishedAt = steps.at(-1).until * stepMs;
+    if (age >= finishedAt + JOB_KEEP_MS) return [];
+    return [{ id, title, state: steps.find((step) => age < step.until * stepMs)?.state ?? end }];
   });
 }
 
@@ -125,10 +148,12 @@ export function createFakeBrain({
   reply = CANNED_REPLY,
   speakMsPerChar = Number(process.env.FAKE_BRAIN_SPEAK_MS_PER_CHAR ?? 0),
   toolHoldMs = 0,
+  jobStepMs = Number(process.env.FAKE_BRAIN_JOB_STEP_MS ?? 5000),
 } = {}) {
   const requests = [];
   const speeches = [];
   const stops = [];
+  const jobs = [];
   const stats = { aborted: 0 };
   const server = createServer(async (request, response) => {
     const cors = corsHeaders(request.headers.origin);
@@ -139,6 +164,15 @@ export function createFakeBrain({
     if (request.method === "GET" && request.url === "/v1/models") {
       response.writeHead(200, { ...cors, "Content-Type": "application/json" });
       response.end(JSON.stringify({ auto: { id: "auto", name: "Arty Auto" }, data: [{ id: "arty", name: "Arty" }] }));
+      return;
+    }
+    if (request.method === "GET" && request.url === JOBS_PATH) {
+      if (apiKey && request.headers.authorization !== `Bearer ${apiKey}`) {
+        response.writeHead(401, { ...cors, "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "bad key" } }));
+        return;
+      }
+      response.writeHead(200, { ...cors, "Content-Type": "application/json", "Cache-Control": "private, no-store" });
+      response.end(JSON.stringify({ jobs: listJobs(jobs, Date.now(), jobStepMs) }));
       return;
     }
     const speaks = speakMsPerChar > 0 && request.method === "POST" && request.url === SPEECH_PATH;
@@ -179,7 +213,9 @@ export function createFakeBrain({
     response.writeHead(200, { ...cors, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
     response.write(": working\n\n");
     const lastUser = [...(body.messages ?? [])].reverse().find((message) => message.role === "user");
-    const usesTool = TOOL_TRIGGER.test(String(lastUser?.content ?? ""));
+    const asked = String(lastUser?.content ?? "");
+    if (JOB_TRIGGER.test(asked)) jobs.push(scriptedJob(`job_${jobs.length + 1}`, asked, Date.now()));
+    const usesTool = TOOL_TRIGGER.test(asked);
     if (usesTool) {
       await pause(Math.max(delayMs * 3, toolHoldMs));
       if (hungUp) return;
@@ -202,7 +238,7 @@ export function createFakeBrain({
     response.write("data: [DONE]\n\n");
     response.end();
   });
-  return { server, requests, stats, speeches, stops };
+  return { server, requests, stats, speeches, stops, jobs };
 }
 
 const invokedDirectly = process.argv[1] === fileURLToPath(import.meta.url);

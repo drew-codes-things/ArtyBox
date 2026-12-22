@@ -1,21 +1,22 @@
 import type { ChatMessage } from "./brain";
 import { interruptReply, type InterruptReason, type InterruptRecord, type Stoppable } from "./interrupt";
 import { MouthDriver, type VolumeSource } from "./mouth";
+import { smileOpening } from "./mouthshape";
 import type { StreamEvent } from "./stream";
-import { CLOSED_MOUTH, TextTimedSpeech, type MouthWeights } from "./visemes";
+import { TextTimedSpeech, type MouthWeights } from "./visemes";
 import { CueDirector, type CueActions } from "./cues/director";
-import type { Emotion } from "./cues/protocol";
+import type { Cue, Emotion } from "./cues/protocol";
 import { TagStripper, type CleanPiece } from "./cues/tags";
 import type { Speech } from "./speech";
 import type { AvatarState } from "./avatar";
 
-export type StreamFactory = (messages: ChatMessage[], signal: AbortSignal) => AsyncIterable<StreamEvent>;
+export type StreamFactory = (messages: ChatMessage[], signal: AbortSignal, toolsOff: boolean) => AsyncIterable<StreamEvent>;
 
 export interface ConversationEvents {
   onState(state: AvatarState): void;
   onCaption(spoken: string, full: string): void;
   onTool(name: string): void;
-  onTurnStart(): void;
+  onTurnStart(aside: boolean): void;
   onError(message: string): void;
   onGesture?: CueActions["playGesture"];
   onOutfit?: CueActions["askOutfit"];
@@ -53,6 +54,7 @@ export class Conversation {
   private turn = 0;
   private lastCaption = "";
   private settled = true;
+  private aside = false;
 
   constructor(private readonly deps: ConversationDeps) {
     this.speech = deps.speech ?? new TextTimedSpeech();
@@ -67,38 +69,58 @@ export class Conversation {
     return this.controller !== null || !this.speech.isFinished();
   }
 
+  isSayingAside(): boolean {
+    return this.aside && this.isBusy();
+  }
+
+  say(text: string, cues: readonly Cue[] = []): boolean {
+    if (this.isBusy() || !text.trim()) return false;
+    this.startReply(true);
+    for (const cue of cues) this.cues.add({ cue, at: 0 });
+    this.streamDone = true;
+    this.speech.append(text);
+    this.speech.end();
+    this.deps.events.onState("speaking");
+    return true;
+  }
+
   mouthSource(): "audio" | "text" {
     return this.mouth.source();
   }
 
-  async send(text: string): Promise<void> {
+  async send(text: string, toolsOff = false): Promise<void> {
     const trimmed = text.trim();
     if (!trimmed) return;
     if (this.isBusy()) this.stop("barge-in");
     this.record({ role: "user", content: trimmed });
+    const controller = new AbortController();
+    this.controller = controller;
+    const turn = this.startReply(false);
+    this.deps.events.onState("thinking");
+    await this.consume(turn, controller, toolsOff);
+  }
+
+  private startReply(aside: boolean): number {
+    this.aside = aside;
     this.speech.reset();
     this.cues.clear();
     this.tags.reset();
     this.receivedLength = 0;
     this.mouth.resume();
     this.lastCaption = "";
-    const controller = new AbortController();
-    this.controller = controller;
     this.streamDone = false;
     this.settled = false;
     this.turn += 1;
-    const turn = this.turn;
-    this.deps.events.onTurnStart();
-    this.deps.events.onState("thinking");
-    await this.consume(turn, controller);
+    this.deps.events.onTurnStart(aside);
+    return this.turn;
   }
 
-  private async consume(turn: number, controller: AbortController): Promise<void> {
+  private async consume(turn: number, controller: AbortController, toolsOff: boolean): Promise<void> {
     let speaking = false;
     let heardText = false;
     let reportedError = false;
     try {
-      for await (const event of this.deps.stream(this.history, controller.signal)) {
+      for await (const event of this.deps.stream(this.history, controller.signal, toolsOff)) {
         if (turn !== this.turn) return;
         if (event.type === "text") {
           const isTextShown = this.receive(this.tags.push(event.text));
@@ -145,10 +167,9 @@ export class Conversation {
       this.deps.events.onCaption(spoken, this.speech.fullText());
     }
     this.settleIfFinished();
-    const mouth = this.mouth.frame();
-    const level = Math.max(mouth.aa, mouth.oh, mouth.ou, mouth.ee, mouth.ih);
     const feeling = this.cues.advance(deltaMs, spoken, this.streamDone && this.speech.isFinished(), this.speech.emotion());
-    return { mouth: level === 0 ? { ...CLOSED_MOUTH } : mouth, level, ...feeling };
+    const mouth = this.mouth.frame(deltaMs, smileOpening(feeling));
+    return { mouth, level: this.mouth.level(), ...feeling };
   }
 
   silence(): void {
@@ -159,7 +180,7 @@ export class Conversation {
     if (this.settled || !this.streamDone || !this.speech.isFinished()) return;
     this.settled = true;
     const full = this.speech.fullText();
-    if (full) this.record({ role: "assistant", content: full });
+    if (full && !this.aside) this.record({ role: "assistant", content: full });
     this.deps.events.onState("listening");
   }
 
@@ -190,7 +211,7 @@ export class Conversation {
     this.streamDone = true;
     this.speech.stop();
     this.settled = true;
-    if (record.spokenText) this.record({ role: "assistant", content: record.spokenText });
+    if (record.spokenText && !this.aside) this.record({ role: "assistant", content: record.spokenText });
     this.lastCaption = record.spokenText;
     this.deps.events.onCaption(record.spokenText, record.spokenText);
     this.deps.events.onState("listening");

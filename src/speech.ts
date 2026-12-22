@@ -1,11 +1,13 @@
 import type { Emotion } from "./cues/protocol";
-import type { MouthWeights } from "./visemes";
+import type { MouthWeights, TimedViseme } from "./visemes";
+import type { VowelShape } from "./vowels";
 
 export interface Speech {
   append(piece: string): void;
   end(): void;
   advance(deltaMs: number): void;
   mouth(): MouthWeights;
+  textSound?(heard: VowelShape | null): TimedViseme | null;
   emotion(): Emotion;
   spokenText(): string;
   fullText(): string;

@@ -51,6 +51,10 @@ export class TurnReporter {
     return { ...config, turnId: id };
   }
 
+  forget(): void {
+    this.turn = null;
+  }
+
   async reportTalkOver(heard: string): Promise<void> {
     const turn = this.turn;
     if (!turn) return;

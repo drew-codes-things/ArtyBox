@@ -10,6 +10,7 @@ import { ARM_DOWN_ANGLE, T_POSE_REST, armSpreadFor, inFrame, isMirroredFrame, me
 import { CROWN_ABOVE_HEAD_BONE, REFERENCE_BODY_HEIGHT } from "./framing";
 import { halfWidthInBand } from "./bodywidth";
 import { CLOSED_MOUTH, type MouthWeights } from "./visemes";
+import { nearestShapes } from "./mouthshape";
 import { ModelFaces, NEUTRAL_FACE, easeFace, type FaceWeights } from "./expression";
 import { NO_FEELING, type CueGesture, type Feeling } from "./cues/protocol";
 import { GestureGate } from "./cues/gesturegate";
@@ -102,10 +103,16 @@ export class Avatar {
   readonly root = new THREE.Group();
   vrm: VRM | null = null;
   modelGeneration = 0;
+  modelSource: string | Blob | null = null;
+  visibilityRules: VisibilityRules | null = null;
   reducedMotion: boolean;
+  lookYaw = 0;
   bodyMotionStrength = 1;
   bodyHeld = false;
   onReadyChange: () => void = () => undefined;
+
+  private readonly itemBlobs = new WeakMap<THREE.Object3D, Blob>();
+  private readonly itemLooks = new Map<string, { blob: Blob; attach: ItemAttach }>();
 
   private readonly speechBody = new SpeechOverlay(new SpeechMotion(Math.floor(Math.random() * 2 ** 32)));
   private speechLevel = 0;
@@ -197,7 +204,7 @@ export class Avatar {
     try {
       for (const candidate of [url, ...fallbacks]) {
         try {
-          return this.adoptLoaded(ticket, await this.loadOwnUrl(candidate), candidate);
+          return this.adoptLoaded(ticket, await this.loadOwnUrl(candidate), candidate, null, candidate);
         } catch (error) {
           firstError ??= error;
         }
@@ -215,13 +222,13 @@ export class Avatar {
     ticket: number = this.reserveLoad(),
   ): Promise<boolean> {
     try {
-      return this.adoptLoaded(ticket, await this.loadCheckedBlob(file, limits), file.name, rules);
+      return this.adoptLoaded(ticket, await this.loadCheckedBlob(file, limits), file.name, rules, file);
     } finally {
       this.settleLoad(ticket);
     }
   }
 
-  private adoptLoaded(ticket: number, gltf: GLTF, label: string, rules: VisibilityRules | null = null): boolean {
+  private adoptLoaded(ticket: number, gltf: GLTF, label: string, rules: VisibilityRules | null, source: string | Blob): boolean {
     const vrm = gltf.userData.vrm as VRM | undefined;
     if (!vrm) throw new Error(`${label} is not a VRM file`);
     if (!this.loads.claim(ticket)) {
@@ -229,6 +236,7 @@ export class Avatar {
       return false;
     }
     this.adopt(vrm);
+    this.modelSource = source;
     this.applyVisibilityRules(rules);
     return true;
   }
@@ -255,6 +263,7 @@ export class Avatar {
     this.clips.clear();
     this.userClips.clear();
     this.attachedItems.clear();
+    this.itemLooks.clear();
     this.activeAction = null;
     this.returnTo = null;
     this.clipFade.attach(this.humanoidJoints(vrm));
@@ -278,6 +287,8 @@ export class Avatar {
     VRMUtils.deepDispose(this.vrm.scene);
     this.vrm = null;
     this.mixer = null;
+    this.modelSource = null;
+    this.itemLooks.clear();
   }
 
   get hasModel(): boolean {
@@ -461,6 +472,14 @@ export class Avatar {
     return this.clipIsDriving() && this.activeAction?.getClip().name === "wave";
   }
 
+  needsWholeBody(): boolean {
+    if (this.gesture) return BIG_GESTURES.has(this.gesture.name);
+    if (!this.activeAction?.isRunning()) return false;
+    const clip = this.activeAction.getClip();
+    const bigGesture = [...BIG_GESTURES].some((name) => this.clips.get(name) === clip);
+    return bigGesture || [...this.userClips.values()].includes(clip);
+  }
+
   hasClip(name: string): boolean {
     return this.clips.has(name);
   }
@@ -525,7 +544,9 @@ export class Avatar {
   }
 
   async loadItemScene(blob: Blob): Promise<THREE.Object3D> {
-    return (await this.loadCheckedBlob(blob)).scene;
+    const { scene } = await this.loadCheckedBlob(blob);
+    this.itemBlobs.set(scene, blob);
+    return scene;
   }
 
   discardItemScene(scene: THREE.Object3D): void {
@@ -545,6 +566,8 @@ export class Avatar {
     });
     bone.add(scene);
     this.attachedItems.set(id, scene);
+    const blob = this.itemBlobs.get(scene);
+    if (blob) this.itemLooks.set(id, { blob, attach });
     return true;
   }
 
@@ -554,6 +577,11 @@ export class Avatar {
     scene.removeFromParent();
     VRMUtils.deepDispose(scene);
     this.attachedItems.delete(id);
+    this.itemLooks.delete(id);
+  }
+
+  attachedLooks(): { blob: Blob; attach: ItemAttach }[] {
+    return [...this.itemLooks.values()];
   }
 
   attachedItemIds(): string[] {
@@ -562,6 +590,7 @@ export class Avatar {
 
   applyVisibilityRules(rules: VisibilityRules | null): void {
     if (!this.vrm) return;
+    this.visibilityRules = rules;
     if (rules) applyVisibility(this.vrm.scene, rules);
     else restoreVisibility(this.vrm.scene);
     this.armSpread = this.measureArmSpread(this.vrm);
@@ -575,7 +604,28 @@ export class Avatar {
     const hips = vrm.humanoid.getNormalizedBoneNode("hips");
     if (!upper || !lower || !hand || !hips) return 0;
     if (this.armRests.right.upper > MAX_REST_UPPER_FOR_SPREAD) return 0;
-    vrm.scene.updateMatrixWorld(true);
+    return this.withStraightBody(() => this.spreadFromShape(vrm, upper, lower, hand, hips));
+  }
+
+  private withStraightBody<Result>(measure: () => Result): Result {
+    const position = this.root.position.clone();
+    const rotation = this.root.rotation.clone();
+    const parent = this.root.parent;
+    this.root.removeFromParent();
+    this.root.position.set(0, 0, 0);
+    this.root.rotation.set(0, 0, 0);
+    this.root.updateMatrixWorld(true);
+    try {
+      return measure();
+    } finally {
+      this.root.position.copy(position);
+      this.root.rotation.copy(rotation);
+      parent?.add(this.root);
+      this.root.updateMatrixWorld(true);
+    }
+  }
+
+  private spreadFromShape(vrm: VRM, upper: THREE.Object3D, lower: THREE.Object3D, hand: THREE.Object3D, hips: THREE.Object3D): number {
     const shoulder = upper.getWorldPosition(new THREE.Vector3());
     const armLength = lower.position.length() + hand.position.length();
     const centre = hips.getWorldPosition(new THREE.Vector3()).x;
@@ -767,7 +817,7 @@ export class Avatar {
 
   private addStateMotion(target: Pose): void {
     const head = target.rotations.get("head")!;
-    head.y += this.glance.x;
+    head.y += this.glance.x + this.lookYaw;
     head.x += this.glance.y;
     if (this.state === "thinking") {
       head.x += -0.05;
@@ -899,6 +949,7 @@ export class Avatar {
   private applyMouth(): void {
     const expressions = this.vrm?.expressionManager;
     if (!expressions) return;
-    for (const shape of MOUTH_SHAPES) expressions.setValue(shape, this.mouth[shape]);
+    const mouth = nearestShapes(this.mouth, expressions.expressionMap);
+    for (const shape of MOUTH_SHAPES) expressions.setValue(shape, mouth[shape]);
   }
 }

@@ -7,6 +7,8 @@ export interface RoomConfig {
   accessHeaders?: Record<string, string>;
   holdBody?: (body: string) => string;
   turnId?: string;
+  toolsOff?: boolean;
+  unremembered?: boolean;
   outfitIds?: readonly string[];
 }
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PhotoMode, type PhotoElements, type PhotoStage } from "../src/photomode";
-import { FakeElement, stubPage } from "./helpers/fake-dom";
+import { PageElement, stubPage } from "./helpers/photo-page";
 
 let page: ReturnType<typeof stubPage>;
 
@@ -17,7 +17,7 @@ afterEach(() => {
 const NAMES = ["open", "panel", "pose", "expression", "backdrop", "color", "colorField", "save", "close", "status"] as const;
 
 function rig(options: { hasModel?: boolean; noStage?: boolean } = {}) {
-  const elements = Object.fromEntries(NAMES.map((name) => [name, new FakeElement()])) as Record<(typeof NAMES)[number], FakeElement>;
+  const elements = Object.fromEntries(NAMES.map((name) => [name, new PageElement()])) as Record<(typeof NAMES)[number], PageElement>;
   elements.panel.hidden = true;
   elements.color.value = "#112233";
   const orbit = { yaw: 1, pitch: 0, zoom: 2 };
