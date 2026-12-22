@@ -33,6 +33,14 @@ describe("chatRequest", () => {
     expect(JSON.parse(init.body as string)).toEqual({ model: "arty", messages: [{ role: "user", content: "hi" }], stream: true });
   });
 
+  it("adds the tag marker and outfit ids only for an Arty server", () => {
+    const body = (extra: object) => JSON.parse(chatRequest({ ...config, ...extra }, [], new AbortController().signal)[1].body as string);
+    expect(body({ outfitIds: ["evening"] }).reply_tags).toEqual({ version: 1, outfits: ["evening"] });
+    expect(body({ outfitIds: [] }).reply_tags).toEqual({ version: 1, outfits: [] });
+    expect(body({ outfitIds: ["evening"], plain: true })).not.toHaveProperty("reply_tags");
+    expect(body({})).not.toHaveProperty("reply_tags");
+  });
+
   it("omits Authorization without a key", () => {
     const [, init] = chatRequest({ ...config, apiKey: "" }, [], new AbortController().signal);
     expect((init.headers as Record<string, string>).Authorization).toBeUndefined();

@@ -34,6 +34,7 @@
         <button type="button" id="addons-toggle" aria-expanded="false" aria-controls="addons">Add-ons</button>
         <button type="button" id="together-toggle" aria-expanded="false" aria-controls="together">Together</button>
         <button type="button" id="connection">Connection</button>
+        <label class="check"><input type="checkbox" id="face-guess" checked /> Guess feelings</label>
         <input type="file" id="vrm-file" accept=".vrm" hidden />
       </div>
       <p id="status" class="status" role="status" aria-live="polite">Listening</p>
@@ -64,6 +65,11 @@
 
     <main class="bottom" id="bottom">
       <p id="notice" class="notice" role="alert" hidden></p>
+      <div id="outfit-ask" class="outfit-ask" role="group" aria-label="Outfit change" hidden>
+        <p id="outfit-question" role="status"></p>
+        <button type="button" id="outfit-accept">Yes, change</button>
+        <button type="button" id="outfit-decline">No</button>
+      </div>
       <div id="camera-controls" class="camera-controls" role="group" aria-label="Camera view">
         <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
         <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
