@@ -30,6 +30,7 @@
         <button type="button" id="load-vrm">Load VRM</button>
         <button type="button" id="addons-toggle" aria-expanded="false" aria-controls="addons">Add-ons</button>
         <button type="button" id="connection">Connection</button>
+        <label class="check"><input type="checkbox" id="status-badge-setting" /> Status badge</label>
         <input type="file" id="vrm-file" accept=".vrm" hidden />
       </div>
       <p id="status" class="status" role="status" aria-live="polite">Listening</p>
@@ -55,6 +56,8 @@
       <p id="addons-status" class="addons-status" role="status" aria-live="polite"></p>
       <div id="addons-list"></div>
     </section>
+
+    <div id="status-badge" class="status-badge" aria-hidden="true" hidden></div>
 
     <main class="bottom" id="bottom">
       <p id="notice" class="notice" role="alert" hidden></p>

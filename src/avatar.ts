@@ -92,6 +92,7 @@ export class Avatar {
   private glanceTarget = new THREE.Vector2();
   private glance = new THREE.Vector2();
   private gesture: { name: GestureName; age: number } | null = null;
+  private cachedScale: number | null = null;
   private lastBigGestureAt = -Infinity;
   private lastCheckAt = -Infinity;
   private mouth: MouthWeights = { ...CLOSED_MOUTH };
@@ -194,6 +195,7 @@ export class Avatar {
     this.activeAction = null;
     this.restHipsY = null;
     this.springsNeedReset = true;
+    this.cachedScale = null;
   }
 
   dispose(): void {
@@ -243,6 +245,16 @@ export class Avatar {
     const bottom = new THREE.Box3().setFromObject(this.vrm.scene).min.y;
     const crown = CROWN_ABOVE_HEAD_BONE * Math.max(MIN_BODY_SCALE, bodyHeight / REFERENCE_BODY_HEIGHT);
     return { bottom, top: this.headHeight() + crown };
+  }
+
+  bodyScale(): number {
+    this.cachedScale ??= Math.max(MIN_BODY_SCALE, this.bodyHeight() / REFERENCE_BODY_HEIGHT);
+    return this.cachedScale;
+  }
+
+  bonePoint(name: VRMHumanBoneName): THREE.Vector3 | null {
+    const bone = this.vrm?.humanoid.getRawBoneNode(name);
+    return bone ? bone.getWorldPosition(new THREE.Vector3()) : null;
   }
 
   registerClip(name: string, vrma: VRMAnimation): void {
@@ -351,6 +363,7 @@ export class Avatar {
     if (rules) applyVisibility(this.vrm.scene, rules);
     else restoreVisibility(this.vrm.scene);
     this.armSpread = this.measureArmSpread(this.vrm);
+    this.cachedScale = null;
   }
 
   private measureArmSpread(vrm: VRM): number {

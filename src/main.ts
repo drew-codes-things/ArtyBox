@@ -46,6 +46,8 @@ import { STANDARD_MODEL_LIMITS, type ModelLimits } from "./addons/modelguard";
 import { vrmFileProblem } from "./vrmfile";
 import { HoldTracker, abandonHold } from "./hold";
 import { GestureTracker } from "./gestures";
+import { ActivityTracker, watchActivity } from "./activity";
+import { StatusBadge } from "./statusbadge";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
 import type { VisibilityRules } from "./addons/outfit";
@@ -175,6 +177,8 @@ const presence = new Presence([dom.header, dom.main]);
 const announcer = new SentenceAnnouncer();
 let lastSpoken = "";
 const audio = new AudioQueue();
+const activity = new ActivityTracker();
+const badge = new StatusBadge(element("status-badge"), dom.header, activity, element<HTMLInputElement>("status-badge-setting"), localStorage);
 const reducedMotion = { value: storedFlag(REDUCED_MOTION_KEY, prefersReducedMotion()) };
 const portraitOnly = { value: storedFlag(PORTRAIT_KEY, false) };
 const backgroundChoice: { value: BackgroundId } = { value: parseBackground(localStorage.getItem(BACKGROUND_KEY)) };
@@ -227,7 +231,7 @@ const speech = new VoicedSpeech({
 const conversation = new Conversation({
   audio,
   speech,
-  stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config, messages, signal, SERVER_CHECK_WAIT_MS)),
+  stream: (messages, signal) => watchActivity(recoverFromRefusedKey(streamAfterSettle(serverGate, () => config, messages, signal, SERVER_CHECK_WAIT_MS)), activity, signal),
   events: {
     onState: setState,
     onCaption: (spoken) => {
@@ -268,6 +272,7 @@ function frame(now: number): void {
     stage.room.setAmbience(result.level);
     stage.room.setWaving(stage.avatar.isWaving());
     stage.room.render(deltaSeconds);
+    badge.frame(now, stage.avatar, stage.room.camera, dom.canvas);
   }
   frameHandle = requestAnimationFrame(frame);
 }
@@ -293,6 +298,7 @@ function startLoops(): void {
 
 function stopLoops(): void {
   cancelAnimationFrame(frameHandle);
+  badge.hide();
   window.clearInterval(liteTimer);
 }
 
@@ -713,6 +719,7 @@ function wireCameraGestures(): void {
 
 function wireControls(): void {
   wireCameraGestures();
+  window.addEventListener("offline", () => activity.clear());
   dom.composer.addEventListener("submit", (event) => {
     event.preventDefault();
     if (presence.inRoom) audio.unlock();
