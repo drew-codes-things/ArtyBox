@@ -904,6 +904,7 @@ function wireControls(): void {
   dom.toolsToggle.addEventListener("click", () => {
     if (dom.header.dataset.menu !== "open") addons.close();
   });
+  dom.exit.addEventListener("click", () => addons.leaveRoom());
   dom.connection.addEventListener("click", () => void changeConnection());
   window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", (event) => {
     if (localStorage.getItem(REDUCED_MOTION_KEY) === null) applyReducedMotion(event.matches);

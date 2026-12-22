@@ -95,6 +95,21 @@ describe("the starter pack list", () => {
     expect(holding).toEqual(["dance-sway", "dance-step", "dance-twist"].map((id) => `starter:${id}`));
   });
 
+  it("marks only the idles as calm", () => {
+    const calm = STARTER_CLIPS.filter((clip) => clip.playback.calm).map((clip) => clip.id);
+    expect(calm).toEqual(["idle-breathe", "idle-shift", "idle-look"].map((id) => `starter:${id}`));
+  });
+
+  it("gives way to a person's own clip with the same id under another name", () => {
+    const ids = withStarterClips([{ id: "bow", name: "Curtsy", file: fakeFile("Animations/bow.vrma", "x") }]).map((entry) => entry.id);
+    expect(ids).not.toContain("starter:bow");
+  });
+
+  it("gives way to a person's own clip named after a starter clip's file", () => {
+    const ids = withStarterClips([{ id: "mine", name: "Idle breathe", file: fakeFile("Animations/mine.vrma", "x") }]).map((entry) => entry.id);
+    expect(ids).not.toContain("starter:idle-breathe");
+  });
+
   it("gives way to a person's own clip of the same name, however it is written", () => {
     const own = [
       { id: "wave", name: "wave", file: fakeFile("Animations/wave.vrma", "x") },
@@ -220,6 +235,17 @@ describe("the starter pack in the add-on panel", () => {
   });
 });
 
+function holdFetches(): () => void {
+  let release = () => {};
+  gate = new Promise((resolve) => (release = resolve));
+  return () => release();
+}
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+const isLoading = (id: string) => view().loadingAnimationIds.has(`starter:${id}`);
+const actionCount = (rig: Rig) => (rig.avatar as unknown as { mixer: THREE.AnimationMixer & { stats: { actions: { total: number } } } }).mixer.stats.actions.total;
+const playingName = (rig: Rig) => (rig.avatar as unknown as { activeAction: THREE.AnimationAction | null }).activeAction?.getClip().name ?? null;
+
 describe("the Play buttons while the character changes", () => {
   it("become usable once a character that was not there at opening is ready", async () => {
     const rig = makeRig();
@@ -241,19 +267,6 @@ describe("the Play buttons while the character changes", () => {
     expect(view().characterLoaded).toBe(true);
   });
 });
-
-function holdFetches(): () => void {
-  let release = () => {};
-  gate = new Promise((resolve) => (release = resolve));
-  return () => release();
-}
-
-const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
-
-const isLoading = (id: string) => view().loadingAnimationIds.has(`starter:${id}`);
-
-const actionCount = (rig: Rig) => (rig.avatar as unknown as { mixer: THREE.AnimationMixer & { stats: { actions: { total: number } } } }).mixer.stats.actions.total;
-
 
 describe("a clip that is slow to arrive", () => {
   it("is fetched once however often it is clicked, and says it is loading", async () => {
@@ -333,5 +346,110 @@ describe("reading the folder again", () => {
     }
     expect(requests).toEqual(["/animations/bow.vrma"]);
     expect(actionCount(rig)).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("leaving the room", () => {
+  it("comes back in idle instead of starting the dance again", async () => {
+    const rig = await rigWithCharacter();
+    run(rig, 0.5);
+    await play(rig, "dance-sway");
+    run(rig, 1);
+    rig.browser.leaveRoom();
+    expect(playingName(rig)).toBeNull();
+    run(rig, FRAME);
+    expect(rig.avatar.vrm!.humanoid.getNormalizedBoneNode("leftUpperLeg")!.quaternion.angleTo(new THREE.Quaternion())).toBeLessThan(0.01);
+  });
+
+  it("does not start a clip that was still loading", async () => {
+    const rig = await rigWithCharacter();
+    const played = vi.spyOn(rig.avatar, "playUserClip");
+    const release = holdFetches();
+    actions().playAnimation("starter:dance-sway");
+    await settled();
+    rig.browser.leaveRoom();
+    release();
+    await settled();
+    expect(played).not.toHaveBeenCalled();
+  });
+
+  it("leaves a calm idle playing", async () => {
+    const rig = await rigWithCharacter();
+    await play(rig, "idle-breathe");
+    const before = playingName(rig);
+    rig.browser.leaveRoom();
+    expect(playingName(rig)).toBe(before);
+  });
+});
+
+function speakingGap(moving: Rig, still: Rig): number {
+  let widest = 0;
+  for (let frame = 0; frame < 240; frame += 1) {
+    for (const rig of [moving, still]) {
+      rig.avatar.setState("speaking");
+      rig.avatar.setSpeech(frame % 12 < 5 ? 0.7 : 0, "");
+      rig.avatar.update(FRAME);
+    }
+    widest = Math.max(widest, furthest(pose(moving), pose(still)));
+  }
+  return widest;
+}
+
+async function pair(id: string): Promise<[Rig, Rig]> {
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  const rigs: Rig[] = [];
+  for (let count = 0; count < 2; count += 1) {
+    const rig = await rigWithCharacter();
+    await play(rig, id);
+    rigs.push(rig);
+  }
+  rigs[1].avatar.bodyMotionStrength = 0;
+  return [rigs[0], rigs[1]];
+}
+
+describe("the body over a starter clip", () => {
+  it("moves with speech over a calm idle", async () => {
+    const [moving, still] = await pair("idle-breathe");
+    expect(speakingGap(moving, still)).toBeGreaterThan(0.02);
+  });
+
+  it("belongs to a dance while one plays", async () => {
+    const [moving, still] = await pair("dance-sway");
+    expect(speakingGap(moving, still)).toBeLessThan(1e-6);
+  });
+
+  it.each(["wave", "tilt", "check", "bounce"] as const)("shows the %s gesture over a calm idle", async (name) => {
+    const [gesturing, plain] = await pair("idle-breathe");
+    for (const rig of [gesturing, plain]) run(rig, 0.5);
+    expect(gesturing.avatar.triggerGesture(name)).toBe(true);
+    let widest = 0;
+    for (let elapsed = 0; elapsed < 1.2; elapsed += FRAME) {
+      gesturing.avatar.update(FRAME);
+      plain.avatar.update(FRAME);
+      widest = Math.max(widest, furthest(pose(gesturing), pose(plain)));
+    }
+    expect(widest).toBeGreaterThan(0.01);
+    for (const rig of [gesturing, plain]) run(rig, 2);
+    expect(furthest(pose(gesturing), pose(plain))).toBeLessThan(1e-6);
+  });
+
+  it.each(["dance-sway", "bow"])("skips an automatic wave during %s", async (id) => {
+    const rig = await rigWithCharacter();
+    await play(rig, id);
+    run(rig, 0.2);
+    expect(rig.avatar.triggerGesture("wave")).toBe(false);
+    expect(rig.avatar.isWaving()).toBe(false);
+  });
+
+  it("returns to the calm idle after a gesture that has its own clip", async () => {
+    const rig = await rigWithCharacter();
+    await play(rig, "idle-breathe");
+    const idle = playingName(rig);
+    const clips = (rig.avatar as unknown as { clips: Map<string, THREE.AnimationClip> }).clips;
+    clips.set("tilt", new THREE.AnimationClip("tilt", 0.5, []));
+    expect(rig.avatar.triggerGesture("tilt")).toBe(true);
+    expect(playingName(rig)).toBe("tilt");
+    run(rig, 1);
+    expect(playingName(rig)).toBe(idle);
   });
 });

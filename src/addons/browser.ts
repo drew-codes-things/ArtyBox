@@ -114,6 +114,11 @@ export class AddonBrowser {
     hooks.watchCharacter(() => this.renderIfOpen());
   }
 
+  leaveRoom(): void {
+    this.plays.begin();
+    this.hooks.avatar()?.settleInIdle();
+  }
+
   private renderIfOpen(): void {
     if (!this.elements.panel.hidden) this.render();
   }

@@ -74,6 +74,7 @@ export interface BrowserInternals {
   applySetup(setup: SavedSetup, ignored: string[]): Promise<void>;
   saveSetup(): void;
   close(): void;
+  leaveRoom(): void;
   outfitId: string | null;
   avatarId: string | null;
 }

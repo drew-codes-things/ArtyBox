@@ -5,7 +5,7 @@ import { createVRMAnimationClip } from "@pixiv/three-vrm-animation";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { Avatar } from "../src/avatar";
+import { Avatar, type GestureName } from "../src/avatar";
 import { STARTER_CLIPS } from "../src/starterpack";
 import { installProgressEvent } from "./helpers/addon-rig";
 import { CHARACTERS, PUBLIC_DIR, loadAnimation, type CharacterName } from "./helpers/motion-rig";
@@ -79,6 +79,7 @@ async function stage(character: CharacterName, reducedMotion = false): Promise<S
 
 const IDS = STARTER_CLIPS.map((clip) => clip.id.slice("starter:".length));
 const ONE_SHOTS = STARTER_CLIPS.filter((clip) => !clip.playback.loop);
+const GESTURES: GestureName[] = ["wave", "tilt", "check", "bounce"];
 
 function widestDegrees(a: THREE.Quaternion[], b: THREE.Quaternion[]): number {
   return THREE.MathUtils.radToDeg(Math.max(...a.map((value, index) => value.angleTo(b[index]))));
@@ -132,6 +133,21 @@ describe.each(CHARACTERS)("clip changes on the %s character", (character) => {
         expect(widestDegrees(set.pose(), resting), clip.id).toBeLessThan(5);
       }
       expect(set.largest, set.worst).toBeLessThan(LARGEST_STEP_DEGREES);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "never step more than 10 degrees with automatic gestures over a calm idle",
+    async () => {
+      for (const name of GESTURES) {
+        const set = await stage(character);
+        set.play("idle-shift");
+        set.run(1);
+        expect(set.avatar.triggerGesture(name)).toBe(true);
+        set.run(3);
+        expect(set.largest, `${name} ${set.worst}`).toBeLessThan(LARGEST_STEP_DEGREES);
+      }
     },
     TEST_TIMEOUT_MS,
   );

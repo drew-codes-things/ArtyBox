@@ -7,9 +7,9 @@ export interface StarterClip extends AddonAnimation {
 
 const PACK_DIRECTORY = "animations";
 
-const GESTURE: ClipPlayback = { loop: false, holdsStill: false };
-const IDLE: ClipPlayback = { loop: true, holdsStill: false };
-const DANCE: ClipPlayback = { loop: true, holdsStill: true };
+const GESTURE: ClipPlayback = { loop: false, holdsStill: false, calm: false };
+const IDLE: ClipPlayback = { loop: true, holdsStill: false, calm: true };
+const DANCE: ClipPlayback = { loop: true, holdsStill: true, calm: false };
 
 async function fetchClip(path: string): Promise<Blob> {
   const response = await fetch(`${import.meta.env.BASE_URL}${path}`);
