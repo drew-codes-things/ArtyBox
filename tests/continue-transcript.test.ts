@@ -14,6 +14,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 function open(messages: ChatMessage[] = [{ role: "user", content: MARKUP }, { role: "assistant", content: MARKUP }]) {
+  const closeMenu = vi.fn(() => false);
   const bar = page.getElementById("bar");
   bar.box = BAR;
   const place = {
@@ -22,13 +23,14 @@ function open(messages: ChatMessage[] = [{ role: "user", content: MARKUP }, { ro
     panelBefore: page.getElementById("captions"),
     fallbackFocus: page.getElementById("message"),
     bar,
+    closeMenu,
   };
   const transcript = new Transcript(place as unknown as TranscriptPlace);
   transcript.show(`Continued from ${MARKUP}`);
   const panel = page.body.find((element) => element.id === "transcript");
   const list = panel.querySelector("ol") as SmallElement;
   const toggle = page.body.find(({ tag, textContent }) => tag === "button" && textContent === "Transcript");
-  return { transcript, panel, list, bar, toggle };
+  return { transcript, panel, list, closeMenu, bar, toggle };
 }
 
 describe("the transcript", () => {
@@ -67,6 +69,20 @@ describe("the transcript", () => {
     bar.box = { ...BAR, bottom: 90 };
     resized.forEach((changed) => changed());
     expect(page.body.styles.get("--bar-bottom")).toBe("90px");
+  });
+
+  it("puts an open menu away and takes the focus the menu had", () => {
+    const { panel, toggle, closeMenu, bar } = open();
+    panel.querySelector("button")!.click();
+    closeMenu.mockImplementation(() => {
+      bar.box = { ...BAR, bottom: 57 };
+      return true;
+    });
+    toggle.focus();
+    toggle.click();
+    expect(closeMenu).toHaveBeenCalledTimes(2);
+    expect(page.activeElement.textContent).toBe("Close");
+    expect(page.body.styles.get("--bar-bottom")).toBe("57px");
   });
 
   it("closes when the focus moves to something it covers", () => {

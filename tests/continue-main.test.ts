@@ -207,4 +207,17 @@ describe("a page opened by a chat on another address", () => {
     box.page.body.querySelector("dialog")!.fire("keydown", "Escape");
     expect(box.requests[0].signal.aborted).toBe(false);
   });
+
+  it("shows either the menu or the transcript, never one over the other", async () => {
+    const box = await openedByAChat();
+    await box.offerAndAccept();
+    const menu = box.page.getElementById("tools-toggle");
+    menu.click();
+    expect(box.page.getElementById("bar").dataset.menu).toBe("open");
+    expect(box.transcript().hidden).toBe(true);
+    box.buttonNamed("Transcript").click();
+    expect(box.transcript().hidden).toBe(false);
+    expect(box.page.getElementById("bar").dataset.menu).toBe("closed");
+    expect(menu.getAttribute("aria-expanded")).toBe("false");
+  });
 });

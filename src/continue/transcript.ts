@@ -9,6 +9,7 @@ export interface TranscriptPlace {
   panelBefore: Element;
   fallbackFocus: HTMLElement;
   bar: Element;
+  closeMenu(): boolean;
 }
 
 function isOverlapping(first: Element, second: Element): boolean {
@@ -84,8 +85,10 @@ export class Transcript {
     this.toggle.setAttribute("aria-expanded", String(open));
     if (open) {
       document.body.dataset.transcript = "open";
+      const hidMenu = this.place.closeMenu();
+      this.followBar();
       this.refresh();
-      if (this.isHiding(document.activeElement)) this.closer.focus();
+      if (hidMenu || this.isHiding(document.activeElement)) this.closer.focus();
       return;
     }
     delete document.body.dataset.transcript;

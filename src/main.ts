@@ -260,6 +260,11 @@ const continuing = setupContinue({
   panelBefore: dom.captions,
   fallbackFocus: dom.message,
   bar: dom.header,
+  closeMenu: () => {
+    const isOpen = dom.header.dataset.menu === "open";
+    if (isOpen) dom.toolsToggle.click();
+    return isOpen;
+  },
 });
 
 function announce(sentences: string[]): void {
@@ -1186,7 +1191,9 @@ function wireControls(): void {
     const open = dom.header.dataset.menu !== "open";
     dom.header.dataset.menu = open ? "open" : "closed";
     dom.toolsToggle.setAttribute("aria-expanded", String(open));
-    if (open) void fillModelChoices();
+    if (!open) return;
+    continuing.menuOpened();
+    void fillModelChoices();
   });
   dom.reduced.addEventListener("change", () => setReducedMotion(dom.reduced.checked));
   dom.portraitMode.addEventListener("change", () => setPortraitMode(dom.portraitMode.checked));

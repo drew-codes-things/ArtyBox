@@ -17,6 +17,7 @@ export interface Continuing {
   announce(): void;
   changed(): void;
   turnStarted(): void;
+  menuOpened(): void;
   cleared(): void;
 }
 
@@ -55,6 +56,7 @@ export function setupContinue(host: ContinueHost): Continuing {
     },
     changed: () => transcript?.refresh(),
     turnStarted: () => transcript?.close(),
+    menuOpened: () => transcript?.close(),
     cleared: () => transcript?.clear(),
   };
 }

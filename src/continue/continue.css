@@ -48,6 +48,12 @@ body[data-transcript="open"] .bottom > :not(.transcript) { flex-shrink: 0; }
   body[data-together="open"] .transcript { align-self: flex-start; width: calc(100% - 4.75rem); }
 }
 
+@media (max-width: 600px) {
+  body[data-transcript="open"] .camera-controls { display: none; }
+  body[data-transcript="open"][data-together="open"] .bottom { z-index: 5; pointer-events: none; }
+  body[data-transcript="open"][data-together="open"] .bottom > :not(.helper) { pointer-events: auto; }
+}
+
 @media (max-height: 620px) {
   .transcript {
     position: fixed;
