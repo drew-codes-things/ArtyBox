@@ -38,6 +38,6 @@ export class TapTracker {
   }
 
   cancel(id: number): void {
-    if (this.starts.delete(id)) this.spoiled = true;
+    this.starts.delete(id);
   }
 }

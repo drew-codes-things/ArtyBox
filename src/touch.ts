@@ -31,7 +31,9 @@ export function wireTouch(setup: TouchSetup): void {
   };
   setup.canvas.addEventListener("pointerdown", (event) => taps.down(sample(event)));
   setup.canvas.addEventListener("pointermove", (event) => taps.move(sample(event)));
-  setup.canvas.addEventListener("pointercancel", (event) => taps.cancel(event.pointerId));
+  for (const type of ["pointercancel", "lostpointercapture"] as const) {
+    setup.canvas.addEventListener(type, (event) => taps.cancel(event.pointerId));
+  }
   setup.canvas.addEventListener("pointerup", (event) => {
     const point = taps.up(sample(event));
     const stage = setup.stage();
