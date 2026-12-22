@@ -58,7 +58,7 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 
 The aim is that no part of the picture flashes more than three times in any second (WCAG 2.3.1). The built-in scenes, weather, feelings, the talking mouth and captions at speaking pace are measured from real pixels with `npm run flash`, in squares of a thirty-second of the width on a 16:9 window. Switching background, character, outfit or add-on item is held back so the 3D view draws at most three new looks in any second: the picture stands still for a moment and then shows the newest one.
 
-Not covered: what a character file, add-on item or animation draws by itself (blinking textures, fast clips, flashing expressions), and the page's own switches that you press yourself (Portrait mode, Reduce motion, camera steps with Reduce motion on). This is not a medical guarantee.
+Not covered: what a character file, add-on item or animation draws by itself (blinking textures, fast clips, flashing expressions), and the page's own switches that you press yourself (Portrait mode, Reduce motion, camera steps with Reduce motion on). The talking mouth covers only a few of the measured squares; in one long phone-shaped run one of them reached four a second, far below the area WCAG counts. This is not a medical guarantee.
 
 Sound starts only after a click or key press. If the system suspends it (a phone call, sleep, a changed output device, a hidden tab), ArtyBox asks for it back at once, when the tab is visible again and on your next tap or key press. A browser or system that refuses until then stays silent, and replies show as captions.
 
