@@ -47,6 +47,45 @@ describe("a move in a reply event", () => {
     expect(playMove).not.toHaveBeenCalled();
   });
 
+  it("is the only one the reply gets", () => {
+    const playMove = vi.fn(() => true);
+    const director = new CueDirector({ playGesture: () => true, askOutfit: () => true, playMove });
+    const second = { steps: [{ seconds: 1, knees: 1 }] };
+    for (const cue of cuesFromEvent([{ type: "move", steps: STEPS }, { type: "move", ...second }])) director.add({ cue, at: 0 });
+    director.advance(16, "One", false, "neutral");
+    director.add({ cue: cuesFromEvent([{ type: "move", ...second }])[0], at: 0 });
+    director.advance(16, "One two", false, "neutral");
+    expect(playMove.mock.calls).toEqual([[MOVE]]);
+    director.clear();
+    director.add({ cue: cuesFromEvent([{ type: "move", ...second }])[0], at: 0 });
+    director.advance(16, "One", false, "neutral");
+    expect(playMove).toHaveBeenLastCalledWith(second);
+  });
+
+  it("is dropped without a word when it is hostile, and the reply goes on", () => {
+    const steps = JSON.stringify(STEPS);
+    const hostile = [
+      `{"type":"move","steps":${steps},"__proto__":{"steps":[]}}`,
+      `{"type":"move","steps":${steps},"constructor":1}`,
+      `{"type":"move","steps":[{"seconds":1,"knees":1,"toString":1}]}`,
+      `{"type":"move","steps":[{"seconds":1,"__proto__":{"knees":1}}]}`,
+      `{"type":"move","steps":[{"seconds":1,"head":{"__proto__":1}}]}`,
+      `{"type":"move","steps":[{"seconds":1,"rightHand":"constructor"}]}`,
+      `{"type":"move","steps":[{"seconds":1e999,"knees":1}]}`,
+      `{"type":"move","steps":[{"seconds":1,"knees":-1e999}]}`,
+      `{"type":"move","steps":[{"seconds":"1","knees":1}]}`,
+      `{"type":"move","steps":[{"seconds":11,"knees":1}]}`,
+      `{"type":"move","steps":${JSON.stringify(Array.from({ length: 100_000 }, () => STEPS[0]))}}`,
+      `{"type":"move","steps":${"[".repeat(5000)}${"]".repeat(5000)}}`,
+      `{"type":"move","name":"${"a".repeat(100_000)}","steps":${steps}}`,
+      `{"type":"move","steps":{"length":1}}`,
+    ];
+    for (const entry of hostile) {
+      const events = new StreamParser().push(`data: {"choices":[{"delta":{"content":"Hi"}}],"arty":{"cues":[${entry}]}}\n\n`);
+      expect(events, entry.slice(0, 80)).toEqual([{ type: "text", text: "Hi" }]);
+    }
+  });
+
   it("reaches the character from the stream", async () => {
     const onMove = vi.fn(() => true);
     const chunk = { choices: [{ delta: { content: "Hello there." }, finish_reason: "stop" }], arty: { cues: [{ type: "move", steps: STEPS }] } };

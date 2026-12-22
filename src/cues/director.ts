@@ -23,6 +23,7 @@ export class CueDirector {
   private queue: PlacedCue[] = [];
   private accepted = 0;
   private outfitsAsked = 0;
+  private carriesMove = false;
   private carriesEmotion = false;
   private feeling: Timed<Feeling> | null = null;
   private gesture: Timed<CueGesture | Move> | null = null;
@@ -31,6 +32,8 @@ export class CueDirector {
 
   add({ cue, at }: PlacedCue): void {
     if (this.accepted >= CUE_LIMITS.maxCuesPerReply) return;
+    if (cue.type === "move" && this.carriesMove) return;
+    if (cue.type === "move") this.carriesMove = true;
     if (cue.type === "emotion") this.carriesEmotion = true;
     this.accepted += 1;
     this.queue.push({ cue, at });
@@ -40,6 +43,7 @@ export class CueDirector {
     this.queue = [];
     this.accepted = 0;
     this.outfitsAsked = 0;
+    this.carriesMove = false;
     this.carriesEmotion = false;
     this.feeling = null;
     this.gesture = null;
