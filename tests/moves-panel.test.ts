@@ -6,7 +6,7 @@ import { ANGLE_LIMITS, HAND_TARGETS, MOVE_LIMITS, type Move } from "../src/moves
 import { setupMoves } from "../src/moves/panel";
 import { MAX_SAVED_MOVES, MOVES_KEY, deleteMove, readSavedMoves, saveMove } from "../src/moves/store";
 import type { StreamEvent } from "../src/stream";
-import { installPage, type FakeElement } from "./helpers/fake-page";
+import { FakeElement, installPage } from "./helpers/fake-page";
 
 const MOVE: Move = { steps: [{ seconds: 0.5, rightHand: "chin" }] };
 const REPLY = JSON.stringify(MOVE);
@@ -24,7 +24,10 @@ function store(start: Record<string, string> = {}) {
   return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value) };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("saved moves", () => {
   it("are kept by name, replaced by the same name and deleted", () => {
@@ -164,6 +167,19 @@ describe("the moves panel", () => {
     view.button("Save").click();
     expect(view.status.textContent).toBe("Not saved: the storage of this browser is full or blocked.");
     expect(readSavedMoves(view.storage)).toEqual([]);
+  });
+
+  it.each([
+    ["the first of two", "First", "Play Second"],
+    ["the last saved one", "Second", `Play ${EXAMPLE_MOVES[0].name}`],
+  ])("moves the focus to the move that takes the place of %s", (_which, deleted, focused) => {
+    const view = rig();
+    saveMove(view.storage, "First", MOVE);
+    saveMove(view.storage, "Second", MOVE);
+    view.toggle.click();
+    const focus = vi.spyOn(FakeElement.prototype, "focus");
+    view.button(`Delete ${deleted}`).click();
+    expect(focus.mock.contexts.map((element) => (element as FakeElement).textContent)).toEqual([focused]);
   });
 
   it("drops the answer to a request that was called off", async () => {

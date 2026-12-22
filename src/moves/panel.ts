@@ -73,22 +73,25 @@ export function setupMoves(elements: MovesElements, host: MovesHost): MovesContr
 
   const play = (move: Move, success: string): void => say(host.play(move) ?? success);
 
-  function row(move: NamedMove, saved: boolean): HTMLLIElement {
+  function row(move: NamedMove, saved: boolean): { item: HTMLLIElement; playButton: HTMLButtonElement } {
     const item = document.createElement("li");
-    item.append(button(`Play ${move.name}`, () => play(move, `Playing ${move.name}.`)));
-    if (!saved) return item;
-    item.append(
-      button(`Delete ${move.name}`, () => {
-        deleteMove(host.storage, move.name);
-        showList();
-        say(`Deleted ${move.name}.`);
-      }),
-    );
-    return item;
+    const playButton = button(`Play ${move.name}`, () => play(move, `Playing ${move.name}.`));
+    item.append(playButton);
+    if (saved) item.append(button(`Delete ${move.name}`, () => remove(move.name)));
+    return { item, playButton };
   }
 
-  function showList(): void {
-    list.replaceChildren(...readSavedMoves(host.storage).map((move) => row(move, true)), ...EXAMPLE_MOVES.map((move) => row(move, false)));
+  function showList(): HTMLButtonElement[] {
+    const rows = [...readSavedMoves(host.storage).map((move) => row(move, true)), ...EXAMPLE_MOVES.map((move) => row(move, false))];
+    list.replaceChildren(...rows.map(({ item }) => item));
+    return rows.map(({ playButton }) => playButton);
+  }
+
+  function remove(removed: string): void {
+    const place = readSavedMoves(host.storage).findIndex((move) => move.name === removed);
+    deleteMove(host.storage, removed);
+    showList()[place]?.focus();
+    say(`Deleted ${removed}.`);
   }
 
   function cancel(): void {
