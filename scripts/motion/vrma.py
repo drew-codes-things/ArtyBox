@@ -9,7 +9,7 @@ FLOAT = 5126
 GLB_MAGIC = 0x46546C67
 JSON_CHUNK = 0x4E4F534A
 BIN_CHUNK = 0x004E4942
-COPYRIGHT = "Copyright 2026 Drew. Apache License 2.0."
+COPYRIGHT = "Copyright 2026 ArtyBox. Apache License 2.0."
 ROTATION_EPSILON = 1e-6
 
 

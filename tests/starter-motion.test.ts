@@ -117,7 +117,7 @@ describe("the starter pack files", () => {
     for (const name of NAMES) {
       const bytes = readFileSync(join(PACK_DIR, `${name}.vrma`));
       const json = JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12)));
-      expect(json.asset.copyright).toBe("Copyright 2026 Drew. Apache License 2.0.");
+      expect(json.asset.copyright).toBe("Copyright 2026 ArtyBox. Apache License 2.0.");
     }
     const notice = readFileSync(join(ROOT, "NOTICE"), "utf8").replace(/\s+/g, " ");
     expect(notice).toMatch(/public\/animations\/.*scripts\/motion\/.*Apache License 2\.0/);
