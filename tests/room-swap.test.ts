@@ -116,4 +116,13 @@ describe("what the room draws", () => {
     for (const look of [1, 2, 3, 4]) expect(room.render(FRAME, false, look)).toBe(false);
     for (const look of [5, 6, 7]) expect(room.render(FRAME, true, look)).toBe(true);
   });
+
+  it("keeps drawing every frame in the room view, but tells the page to hold its own parts back", () => {
+    const room = build();
+    room.enterPassthrough();
+    log.length = 0;
+    expect([1, 2, 3, 4].map((look) => room.render(FRAME, true, look))).toEqual([true, true, true, false]);
+    expect(log).toEqual(["draw", "draw", "draw", "draw"]);
+    expect(room.render(1, true, 5)).toBe(true);
+  });
 });

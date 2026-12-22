@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HeldDrawing } from "../src/swapgate";
 
 const seen = vi.hoisted(() => ({
   film: null as null | { onPanel(open: boolean): void },
@@ -6,6 +7,8 @@ const seen = vi.hoisted(() => ({
   sent: [] as string[],
   animated: 0,
   panels: [] as string[],
+  helper: null as null | HeldDrawing,
+  renders: 0,
   voice: null as null | { talkOver(): void; send(text: string): void; onWorking(): void },
 }));
 
@@ -19,7 +22,9 @@ vi.mock("three", async (original) => ({
     setPixelRatio(): void {}
     setClearColor(): void {}
     setSize(): void {}
-    render(): void {}
+    render(): void {
+      seen.renders += 1;
+    }
     dispose(): void {}
   },
 }));
@@ -33,6 +38,7 @@ vi.mock("../src/avatar", async () => {
       bodyHeld = false;
       bodyMotionStrength = 1;
       hasModel = false;
+      look = 0;
       vrm: unknown = null;
       private readonly bones = new Map<string, InstanceType<typeof THREE.Object3D>>();
       constructor() {
@@ -106,7 +112,8 @@ vi.mock("../src/audio", () => ({
 vi.mock("../src/figure", () => ({ measureFigure: () => ({ footY: 0, hipsY: 0.85, headY: 1.35, topY: 1.63, headHalfWidth: 0.13, bodyHeight: 1.6 }) }));
 vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} leaveRoom(): void {} } }));
 vi.mock("../src/helper/setup", () => ({
-  setupJobHelper: () => {
+  setupJobHelper: ({ drawing }: { drawing: HeldDrawing }) => {
+    seen.helper = drawing;
     seen.panels.push("job helper");
     return { connectionChanged: vi.fn() };
   },
@@ -278,6 +285,54 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+describe("the job helper on the page", () => {
+  const drawnTimes = (room: Awaited<ReturnType<typeof page>>, seconds: number, alsoEachFrame = (_frame: number): void => {}): number[] => {
+    const drawn: number[] = [];
+    for (let frame = 0; frame < seconds * 10; frame += 1) {
+      seen.helper!.want(() => drawn.push(frame / 10));
+      alsoEachFrame(frame);
+      room.run(FRAME_MS / 1000);
+    }
+    return drawn;
+  };
+  const expectThreeASecond = (times: number[]): void => {
+    expect(times.length).toBeGreaterThan(8);
+    for (let index = 3; index < times.length; index += 1) expect(times[index]! - times[index - 3]!).toBeGreaterThanOrEqual(1 - 1e-9);
+  };
+
+  it("changes at most three times a second beside the character", async () => {
+    expectThreeASecond(drawnTimes(await page(), 6));
+  });
+
+  it("shares that limit with the picture, so both together stay under it", async () => {
+    const room = await page();
+    room.run(2);
+    const pictures: number[] = [];
+    const drawn = drawnTimes(room, 6, (frame) => {
+      pictures.push(seen.renders);
+      room.element("background").value = frame % 2 === 0 ? "beach" : "starry";
+      room.fire("background", "change");
+    });
+    expectThreeASecond(drawn);
+    expect(seen.renders - pictures[0]!).toBe(drawn.length);
+  });
+
+  it("keeps the limit in portrait mode, where no room is drawn", async () => {
+    let tick = (): void => {};
+    const room = await page({ "artybox.portrait": "1" }, { setInterval: (callback: () => void) => ((tick = callback), 1), clearInterval: () => {} });
+    const clock = vi.spyOn(performance, "now");
+    const drawn: number[] = [];
+    for (let at = 0; at < 60; at += 1) {
+      clock.mockReturnValue(1e6 + at * FRAME_MS);
+      seen.helper!.want(() => drawn.push(at / 10));
+      tick();
+    }
+    clock.mockRestore();
+    expect(room.element("stage").hidden).toBe(true);
+    expectThreeASecond(drawn);
+  });
 });
 
 describe("the camera on the page", () => {

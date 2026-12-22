@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { Avatar } from "../src/avatar";
-import { SwapGate } from "../src/swapgate";
+import { HeldDrawing, SwapGate } from "../src/swapgate";
 
 const FRAME = 1 / 60;
 
@@ -48,6 +48,25 @@ describe("SwapGate", () => {
     gate.clear();
     expect(gate.allows(3, 1.4)).toBe(false);
     expect(gate.allows(3, 1.5)).toBe(true);
+  });
+});
+
+describe("a drawing that waits for the limit", () => {
+  it("draws only the newest wish, once, and nothing after it was dropped", () => {
+    const drawn: string[] = [];
+    const held = new HeldDrawing();
+    const before = held.look;
+    held.want(() => drawn.push("old"));
+    held.want(() => drawn.push("new"));
+    expect(held.look).not.toBe(before);
+    expect(drawn).toEqual([]);
+    held.show();
+    held.show();
+    expect(drawn).toEqual(["new"]);
+    held.want(() => drawn.push("late"));
+    held.drop();
+    held.show();
+    expect(drawn).toEqual(["new"]);
   });
 });
 
