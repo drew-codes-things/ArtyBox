@@ -92,6 +92,21 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
   overflow-y: auto;
 }
 
+.outfit-ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: center;
+  max-width: min(92vw, 44rem);
+  padding: 0.5rem 0.9rem;
+  background: var(--panel-solid);
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+}
+
+.outfit-ask p { margin: 0; overflow-wrap: anywhere; }
+
 .sr-only {
   position: absolute;
   width: 1px;

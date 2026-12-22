@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUNDLED_ANIMATIONS } from "../build/bundled-animations";
 import type { PanelActions, PanelView } from "../src/addons/panel";
+import { ModelFaces } from "../src/expression";
 import { STARTER_CLIPS, withStarterClips } from "../src/starterpack";
 import { fakeFile } from "./helpers/addon-files";
 import { exampleFile, makeRig, type Rig } from "./helpers/addon-rig";
@@ -218,13 +219,26 @@ describe("the starter pack in the add-on panel", () => {
     const rig = await rigWithCharacter();
     const values = new Map<string, number>();
     Object.defineProperty(rig.avatar.vrm!, "expressionManager", { value: { setValue: (name: string, value: number) => values.set(name, value), update: () => {} } });
+    const faces = new ModelFaces({ expressionMap: { sad: { binds: [{}], overrideMouth: "none" } } });
+    Object.defineProperty(rig.avatar, "faces", { value: faces });
     await play(rig, "laugh");
     rig.avatar.setState("speaking");
-    rig.avatar.setEmotion("sad");
+    rig.avatar.setFeeling({ emotion: "sad", strength: 1 });
     rig.avatar.setMouth({ aa: 0.7, ih: 0, ou: 0, ee: 0, oh: 0 });
     run(rig, 1.5);
     expect(values.get("aa")).toBe(0.7);
     expect(values.get("sad")).toBeGreaterThan(0);
+  });
+
+  it("lets the reply ask for a gesture over a calm idle, but not during a dance", async () => {
+    const calm = await rigWithCharacter();
+    await play(calm, "idle-breathe");
+    run(calm, 1);
+    expect(calm.avatar.playCuedGesture("nod")).toBe(true);
+    const dancing = await rigWithCharacter();
+    await play(dancing, "wave");
+    run(dancing, 0.2);
+    expect(dancing.avatar.playCuedGesture("nod")).toBe(false);
   });
 
   it("is never used by an automatic gesture", async () => {

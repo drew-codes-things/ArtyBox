@@ -14,5 +14,3 @@ public/local-assets/
 !/public/animations/*.vrma
 .test-dist/
 !examples/addons/**/*.vrma
-.claude/scratchpad.md
-.claude/scratch/

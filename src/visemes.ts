@@ -1,4 +1,5 @@
-import type { Emotion, Speech } from "./speech";
+import type { Emotion } from "./cues/protocol";
+import { emotionOf, sentenceAt, type Speech } from "./speech";
 
 export interface MouthWeights {
   aa: number;
@@ -108,7 +109,8 @@ export class TextTimedSpeech implements Speech {
   end(): void {}
 
   emotion(): Emotion {
-    return "neutral";
+    if (this.stopped || this.isFinished()) return "neutral";
+    return emotionOf(sentenceAt(this.text, this.spokenText().length));
   }
 
   silence(): void {}

@@ -1,6 +1,7 @@
 import type { Avatar } from "../avatar";
 import type { BackgroundId } from "../backgrounds";
 import type { OrbitState } from "../orbit";
+import type { WearableOutfit } from "../cues/outfitask";
 import type { AddonFile } from "./files";
 import {
   askForFolderAgain,
@@ -127,6 +128,13 @@ export class AddonBrowser {
     if (this.elements.panel.hidden) return;
     this.elements.panel.hidden = true;
     this.elements.toggle.setAttribute("aria-expanded", "false");
+  }
+
+  wearableOutfit(id: string): WearableOutfit | null {
+    this.forgetStaleCharacter();
+    const outfit = outfitsFor(this.library, this.avatarId).find((entry) => entry.id === id);
+    if (!outfit || id === this.outfitId) return null;
+    return { name: outfit.name, wear: () => void this.chooseOutfit(id) };
   }
 
   private async toggle(forceClose = false): Promise<void> {

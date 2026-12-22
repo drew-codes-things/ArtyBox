@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { LightRole } from "../scenes/kit";
-import type { Emotion } from "../speech";
-import { MoodDirector, WeatherFader, weatherForMood, type SceneryChoice, type Weather } from "./mood";
+import type { Emotion } from "../cues/protocol";
+import { MoodDirector, WeatherFader, sceneryMoodFor, weatherForMood, type SceneryChoice, type SceneryMood, type Weather } from "./mood";
 import { QualityGovernor, createField, particleCount, stepField, PARTICLE_LIMITS, type ParticleField } from "./particles";
 
 interface LightTint {
@@ -86,7 +86,7 @@ interface LitLight {
 
 export class SceneryLayer {
   private choice: SceneryChoice = "off";
-  private mood: Emotion = "neutral";
+  private mood: SceneryMood = "neutral";
   private readonly director = new MoodDirector();
   private readonly fader = new WeatherFader();
   private readonly quality = new QualityGovernor();
@@ -101,7 +101,7 @@ export class SceneryLayer {
   }
 
   setMood(mood: Emotion): void {
-    this.mood = mood;
+    this.mood = sceneryMoodFor(mood);
   }
 
   update(deltaSeconds: number, clock: number, reduced: boolean, camera: THREE.Camera): void {

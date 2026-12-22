@@ -78,6 +78,14 @@ describe("scenery layer", () => {
     expect(lights(scene)).toEqual(before);
   });
 
+  it.each([["laughing", "petals"], ["worried", "rain"], ["curious", "fireflies"]] as const)("gives a %s reply the %s weather", (emotion, weather) => {
+    const { scene, layer, run } = setup();
+    layer.setChoice("auto");
+    layer.setMood(emotion);
+    run(3);
+    expect(particlesIn(scene)[0]!.geometry.drawRange.count).toBe(PARTICLE_LIMITS[weather]);
+  });
+
   it("keeps the character clearly lit in every scene and weather", () => {
     for (const entry of BACKGROUNDS) {
       for (const kind of ["petals", "rain", "snow", "fireflies"] as const) {
