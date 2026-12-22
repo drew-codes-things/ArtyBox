@@ -426,6 +426,7 @@ export class Avatar {
     this.mixer?.update(deltaSeconds);
     this.updateBlink(deltaSeconds);
     this.updateGlance(deltaSeconds);
+    this.ageGesture(deltaSeconds);
     if (!this.clipIsDriving()) this.updatePose(deltaSeconds);
     this.updateSpeechMotion(deltaSeconds);
     this.applyMouth();
@@ -491,7 +492,7 @@ export class Avatar {
     this.addWeightShift(target);
     this.addArmsDown(target);
     this.addStateMotion(target);
-    this.addGesture(target, deltaSeconds);
+    this.addGesture(target);
     this.blendInto(target, deltaSeconds);
   }
 
@@ -542,15 +543,15 @@ export class Avatar {
     }
   }
 
-  private addGesture(target: Pose, deltaSeconds: number): void {
+  private ageGesture(deltaSeconds: number): void {
     if (!this.gesture) return;
     this.gesture.age += deltaSeconds;
-    const duration = GESTURE_DURATION_S[this.gesture.name];
-    const progress = this.gesture.age / duration;
-    if (progress >= 1) {
-      this.gesture = null;
-      return;
-    }
+    if (this.gesture.age >= GESTURE_DURATION_S[this.gesture.name]) this.gesture = null;
+  }
+
+  private addGesture(target: Pose): void {
+    if (!this.gesture) return;
+    const progress = this.gesture.age / GESTURE_DURATION_S[this.gesture.name];
     const weight = bell(progress);
     const head = target.rotations.get("head")!;
     switch (this.gesture.name) {

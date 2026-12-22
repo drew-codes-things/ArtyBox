@@ -52,6 +52,27 @@ function apart(first: number[], second: number[]): number {
   return first.reduce((widest, value, index) => Math.max(widest, Math.abs(value - second[index])), 0);
 }
 
+function holdIdle(avatar: Avatar): THREE.Object3D {
+  const arm = avatar.vrm!.humanoid.getNormalizedBoneNode("rightUpperArm")!;
+  const held = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 1.2)).toArray();
+  const clip = new THREE.AnimationClip("idle", 1, [new THREE.QuaternionKeyframeTrack(`${arm.name}.quaternion`, [0, 1], [...held, ...held])]);
+  (avatar as unknown as Internals).clips.set("idle", clip);
+  expect(avatar.playClip("idle", true)).toBe(true);
+  return arm;
+}
+
+function headTravel(avatar: Avatar): number {
+  const head = avatar.vrm!.humanoid.getNormalizedBoneNode("head")!;
+  let farthest = 0;
+  avatar.setState("speaking");
+  for (let frame = 0; frame < 300; frame += 1) {
+    avatar.setSpeech(0, "");
+    avatar.update(FRAME);
+    farthest = Math.max(farthest, Math.abs(head.rotation.x));
+  }
+  return farthest;
+}
+
 function widestGap(moving: Avatar, still: Avatar, frames: number): number {
   let widest = 0;
   const seen: number[][] = [];
@@ -116,8 +137,15 @@ describe("the body of a speaking character", () => {
     expect(widestGap(reduced, still, 300)).toBeLessThan(1e-9);
   });
 
-  it("gives way to a gesture and to a held body", async () => {
-    for (const giveWay of [(avatar: Avatar) => void avatar.triggerGesture("wave"), (avatar: Avatar) => void (avatar.bodyHeld = true)]) {
+  it("gives way to a gesture, to a clip and to a held body", async () => {
+    const playStillClip = (avatar: Avatar): void => {
+      const head = avatar.vrm!.humanoid.getNormalizedBoneNode("head")!;
+      const level = new THREE.Quaternion().toArray();
+      const clip = new THREE.AnimationClip("pose", 1, [new THREE.QuaternionKeyframeTrack(`${head.name}.quaternion`, [0, 1], [...level, ...level])]);
+      avatar.addUserClip("pose", clip);
+      expect(avatar.playUserClip("pose")).toBe(true);
+    };
+    for (const giveWay of [(avatar: Avatar) => void avatar.triggerGesture("wave"), playStillClip, (avatar: Avatar) => void (avatar.bodyHeld = true)]) {
       const moving = await loaded();
       const still = await loaded();
       still.bodyMotionStrength = 0;
@@ -145,13 +173,58 @@ describe("the body of a speaking character", () => {
     expect(apart(angles(moving), angles(still))).toBeLessThan(0.005);
   });
 
+  it("moves again after a gesture that has no clip while the idle clip plays", async () => {
+    const avatar = await loaded();
+    const arm = holdIdle(avatar);
+    expect(avatar.triggerGesture("tilt")).toBe(true);
+    talk(avatar, 120);
+    let farthest = 0;
+    talk(avatar, 600, () => (farthest = Math.max(farthest, Math.abs(arm.rotation.z - 1.2))));
+    expect(farthest).toBeGreaterThan(0.03);
+    expect(avatar.triggerGesture("tilt")).toBe(true);
+  });
+
+  it("keeps the slow nod only when body movement is off", async () => {
+    const off = await loaded();
+    const normal = await loaded();
+    off.bodyMotionStrength = 0;
+    expect(headTravel(off)).toBeGreaterThan(0.015);
+    expect(headTravel(normal)).toBeLessThan(0.005);
+  });
+
+  it("drops the current beat as soon as thinking starts", async () => {
+    const avatar = await loaded();
+    const { speechBody } = avatar as unknown as { speechBody: SpeechOverlay };
+    avatar.setState("speaking");
+    for (let frame = 0; frame < 300 && !speechBody.motion.beatName; frame += 1) {
+      avatar.setSpeech(frame % 24 < 9 ? 0.7 : 0, "");
+      avatar.update(FRAME);
+    }
+    expect(speechBody.motion.beatName).not.toBeNull();
+    avatar.setState("thinking");
+    avatar.update(FRAME);
+    expect(speechBody.motion.beatName).toBeNull();
+  });
+
+  it("turns the movement over for a model whose frame is mirrored", async () => {
+    const avatar = new Avatar({ reducedMotion: false });
+    const model = await placeholderVrm();
+    (avatar as unknown as Internals).loader.loadAsync = async () => {
+      const gltf = (await parse(model)) as { userData: { vrm: { humanoid: { getNormalizedBoneNode(bone: string): THREE.Object3D } } } };
+      gltf.userData.vrm.humanoid.getNormalizedBoneNode("rightLowerArm").position.x *= -1;
+      return gltf;
+    };
+    await avatar.loadFromUrl("model.vrm");
+    const { speechBody } = avatar as unknown as { speechBody: SpeechOverlay };
+    speechBody.motion.offsets[motionSlot("head", "x")] = 0.1;
+    speechBody.motion.moving = true;
+    speechBody.apply();
+    expect(avatar.vrm!.humanoid.getNormalizedBoneNode("head")!.rotation.x).toBeCloseTo(-0.1, 6);
+  });
+
   it("does not pile up over an idle clip that holds still", async () => {
     const avatar = await loaded();
-    const arm = avatar.vrm!.humanoid.getNormalizedBoneNode("rightUpperArm")!;
-    const held = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 1.2)).toArray();
-    const clip = new THREE.AnimationClip("idle", 1, [new THREE.QuaternionKeyframeTrack(`${arm.name}.quaternion`, [0, 1], [...held, ...held])]);
-    (avatar as unknown as Internals).clips.set("idle", clip);
-    expect(avatar.playClip("idle", true)).toBe(true);
+    const arm = holdIdle(avatar);
     let farthest = 0;
     talk(avatar, 1200, () => (farthest = Math.max(farthest, Math.abs(arm.rotation.z - 1.2))));
     expect(farthest).toBeGreaterThan(0.03);
