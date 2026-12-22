@@ -346,14 +346,19 @@ async function waitForRequest(brain, before) {
   }
 }
 
-async function handsFreePhase(cdp, brain) {
+async function openHandsFreePage(cdp) {
   const fake = await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: FAKE_MIC_SOURCE });
   await openPage(cdp, PHONE, true);
   await cdp.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: fake.identifier });
+}
+
+async function handsFreePhase(cdp, brain) {
+  await openHandsFreePage(cdp);
   const viewport = await cdp.evaluate("({ width: innerWidth, height: innerHeight })");
   await cdp.waitFor("document.getElementById('health').dataset.status === 'ok'", "green health light");
   check("health: the light is green when everything works", true);
   check("health: the light is visible and tappable", (await cdp.evaluate(visible("health"))) && (await cdp.evaluate(topmostIs("health"))));
+  check("hands-free: the page says where audio may go before it is first switched on", (await cdp.evaluate("document.body.innerText")).includes("speech service"));
   check("hands-free: off by default and no microphone asked for", (await cdp.evaluate(handsFreeState)) === "off" && (await cdp.evaluate("window.__mic.asked")) === 0);
   check("hands-free: the switch is inside the viewport", insideViewport(await cdp.evaluate(rectOf("handsfree")), viewport));
   await cdp.evaluate(clickHandsFree);
@@ -395,6 +400,11 @@ async function handsFreePhase(cdp, brain) {
   await cdp.evaluate("document.getElementById('mute').click()");
   check("hands-free: mute switches it off and releases the mic", (await cdp.evaluate(handsFreeState)) === "off" && (await cdp.evaluate(micReleased)));
   await cdp.evaluate("document.getElementById('mute').click()");
+  await cdp.evaluate(clickHandsFree);
+  await cdp.waitFor(`${handsFreeState} === 'listening'`, "listening before forgetting");
+  await cdp.evaluate("window.prompt = () => ''; document.getElementById('connection').click()");
+  check("hands-free: forgetting the connection switches it off and releases the mic", (await cdp.evaluate(handsFreeState)) === "off" && (await cdp.evaluate(micReleased)));
+  await openHandsFreePage(cdp);
   await cdp.evaluate(clickHandsFree);
   await cdp.waitFor(`${handsFreeState} === 'listening'`, "listening once more");
   await cdp.evaluate("document.getElementById('exit').click()");

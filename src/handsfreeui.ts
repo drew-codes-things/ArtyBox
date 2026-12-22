@@ -9,10 +9,13 @@ export const HANDSFREE_LABELS: Record<HandsFreeState, string> = {
   hearing: "Mic on: hearing you",
 };
 
-type PageHooks = Pick<HandsFreeDeps, "isReplying" | "replyText" | "talkOver" | "send" | "onTranscript" | "onProblem" | "onWorking">;
+export const NOTE_SEEN_KEY = "artybox.handsfree-note-seen";
+
+type PageHooks = Pick<HandsFreeDeps, "isReplying" | "replyText" | "talkOver" | "send" | "hold" | "drop" | "onMuted" | "onTranscript" | "onProblem" | "onWorking">;
 
 export interface HandsFreeButtonDeps extends PageHooks {
   button: HTMLButtonElement;
+  note: HTMLElement;
   unlockAudio(): void;
   onSwitch(on: boolean): void;
 }
@@ -38,10 +41,13 @@ export function setupHandsFree(deps: HandsFreeButtonDeps): HandsFreeSwitch {
   });
   const off = (): void => handsFree.stop();
   deps.button.hidden = false;
+  deps.note.hidden = localStorage.getItem(NOTE_SEEN_KEY) !== null;
   deps.button.addEventListener("click", () => {
     if (handsFree.isOn()) return off();
     if (document.hidden) return;
     deps.unlockAudio();
+    deps.note.hidden = true;
+    localStorage.setItem(NOTE_SEEN_KEY, "1");
     void handsFree.start();
   });
   document.addEventListener("visibilitychange", () => {

@@ -4,11 +4,15 @@ import { BrowserMic, FRAME_INTERVAL_MS, micProblem } from "../src/micinput";
 afterEach(() => vi.useRealTimers());
 
 function fakeTrack() {
-  const listeners: (() => void)[] = [];
+  const listeners: Record<string, (() => void)[]> = {};
+  const fire = (type: string) => listeners[type]?.forEach((listener) => listener());
   return {
+    muted: false,
     stop: vi.fn(),
-    addEventListener: (_type: string, listener: () => void) => listeners.push(listener),
-    end: () => listeners.forEach((listener) => listener()),
+    addEventListener: (type: string, listener: () => void) => (listeners[type] ??= []).push(listener),
+    end: () => fire("ended"),
+    mute: () => fire("mute"),
+    unmute: () => fire("unmute"),
   };
 }
 
@@ -28,7 +32,7 @@ function rig(getUserMedia?: () => Promise<MediaStream>) {
   const audio = fakeAudio();
   const ask = vi.fn(getUserMedia ?? (async () => audio.stream));
   const mic = new BrowserMic({ getUserMedia: ask }, () => audio.context as unknown as AudioContext);
-  const listener = { onFrame: vi.fn(), onLost: vi.fn() };
+  const listener = { onFrame: vi.fn(), onLost: vi.fn(), onMuted: vi.fn() };
   return { ...audio, ask, mic, listener };
 }
 
@@ -45,6 +49,17 @@ describe("microphone input", () => {
     expect(listener.onFrame).toHaveBeenCalledTimes(3);
     expect(track.stop).toHaveBeenCalled();
     expect(context.close).toHaveBeenCalled();
+  });
+
+  it("tells when the system mutes the track, including one muted from the start", async () => {
+    vi.useFakeTimers();
+    const { mic, listener, track } = rig();
+    track.muted = true;
+    await mic.open(listener);
+    track.unmute();
+    track.mute();
+    expect(listener.onMuted.mock.calls).toEqual([[true], [false], [true]]);
+    mic.close();
   });
 
   it("releases a stream that arrives after it was closed", async () => {

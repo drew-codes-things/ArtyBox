@@ -255,6 +255,8 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
 
 .health-panel p { margin: 0.3rem 0; }
 
+.handsfree-note { margin: 0; font-size: 0.75rem; text-align: center; color: var(--dim); text-shadow: 0 1px 3px #000; }
+
 .handsfree[data-state="listening"], .handsfree[data-state="hearing"] { border-color: var(--good); }
 .handsfree[data-state="listening"]::before, .handsfree[data-state="hearing"]::before { content: "\25CF  "; color: var(--good); }
 .handsfree[data-state="hearing"] { background: rgba(122, 224, 160, 0.3); }

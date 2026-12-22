@@ -5,6 +5,7 @@ import { setupHandsFree, type HandsFreeSwitch } from "./handsfreeui";
 import { setupHealthLight } from "./healthlight";
 import { micTrouble } from "./health";
 import { recognitionProblem } from "./handsfree";
+import { SpokenBox } from "./spokenbox";
 import { TurnReporter } from "./turnreport";
 import { fetchModels, ModelSelection, type BrainModel } from "./models";
 import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, saveServerChoice, SERVER_CHECK_WAIT_MS, STORED_MODEL_KEY } from "./server";
@@ -82,6 +83,7 @@ const MODEL_PROMPT_ASK = "This server did not list its models. Type the model na
 const PLAIN_NOTICE = "Plain chat server mode: the Arty-only extras are off.";
 const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type one if the server needs it.";
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
+const HELD_SPEECH_NOTICE = "Not sent yet: that may include the reply's own voice or be cut short. Check the message box, then press Send.";
 const FORGOTTEN_NOTICE = "Connection forgotten. Use the Connection button to set a new one.";
 const VOICE_FALLBACK_NOTICES: Partial<Record<VoiceFallback, string>> = {
   language: "Arty's voice does not speak this language, so this reply is shown as captions only.",
@@ -107,6 +109,7 @@ const dom = {
   stop: element<HTMLButtonElement>("stop"),
   ptt: element<HTMLButtonElement>("ptt"),
   handsFree: element<HTMLButtonElement>("handsfree"),
+  handsFreeNote: element<HTMLElement>("handsfree-note"),
   health: element<HTMLButtonElement>("health"),
   healthPanel: element<HTMLElement>("health-panel"),
   mute: element<HTMLButtonElement>("mute"),
@@ -620,19 +623,31 @@ function talkOver(): void {
 }
 
 function setupVoiceSwitch(cancelHold: () => void): void {
+  const spoken = new SpokenBox(dom.message);
   handsFree = setupHandsFree({
     button: dom.handsFree,
+    note: dom.handsFreeNote,
     unlockAudio: () => audio.unlock(),
     isReplying: () => conversation.isBusy() && document.body.dataset.state === "speaking",
     replyText: () => speech.fullText(),
     talkOver,
-    send: submit,
-    onTranscript: (text) => {
-      dom.message.value = text;
+    send: (text) => spoken.send(text, submit),
+    hold: (text) => {
+      spoken.keep(text);
+      showNotice(HELD_SPEECH_NOTICE);
+    },
+    drop: () => spoken.clear(),
+    onTranscript: (text) => spoken.show(text),
+    onMuted: (muted) => {
+      if (muted) light.health.setMic("muted");
+      else if (light.health.micProblem() === "muted") light.health.setMic(null);
     },
     onSwitch: (on) => {
       if (on) cancelHold();
       dom.ptt.disabled = on;
+      if (on) return;
+      spoken.settle();
+      if (light.health.micProblem() === "muted") light.health.setMic(null);
     },
     onWorking: () => light.health.setMic(null),
     onProblem: (problem) => {
@@ -984,6 +999,7 @@ async function changeConnection(): Promise<void> {
   const outcome = editConnection();
   if (outcome === "cancelled") return;
   if (outcome === "forgotten") {
+    handsFree?.off();
     resetModelConversation();
     config = null;
     modelSelection = null;

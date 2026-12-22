@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ECHO_TAIL_MS, HandsFree, MAX_QUICK_ENDS, type HandsFreeProblem, type HandsFreeState } from "../src/handsfree";
+import { ECHO_TAIL_MS, END_WAIT_MS, HandsFree, MAX_QUICK_ENDS, MAX_STALLS, type HandsFreeProblem, type HandsFreeState } from "../src/handsfree";
 import type { Mic, MicListener } from "../src/micinput";
 import type { PushToTalkHandlers } from "../src/recognition";
 import { END_SILENCE_MS, TALK_OVER_SPEECH_MS } from "../src/speechdetect";
@@ -63,6 +63,9 @@ function rig() {
   const states: HandsFreeState[] = [];
   const problems: HandsFreeProblem[] = [];
   const sent: string[] = [];
+  const held: string[] = [];
+  const muted: boolean[] = [];
+  const dropped = { count: 0 };
   const reply = { on: false, text: "" };
   const clock = { now: 0 };
   const talkOver = vi.fn(() => {
@@ -81,6 +84,11 @@ function rig() {
     replyText: () => reply.text,
     talkOver,
     send: (text) => sent.push(text),
+    hold: (text) => held.push(text),
+    drop: () => {
+      dropped.count += 1;
+    },
+    onMuted: (is) => muted.push(is),
     onTranscript: () => undefined,
     onState: (state) => states.push(state),
     onProblem: (problem) => problems.push(problem),
@@ -100,7 +108,7 @@ function rig() {
   const speak = (milliseconds = 1000) => feed(syllables(VOICE, SILENCE, milliseconds));
   const hush = () => feed(frames(SILENCE, END_SILENCE_MS + 100));
   const finish = (text: string) => recognizer().handlers.onEnd(text);
-  return { handsFree, mics, recognizers, recognizer, states, problems, sent, reply, clock, talkOver, feed, open, speak, hush, finish };
+  return { handsFree, mics, recognizers, recognizer, states, problems, sent, held, muted, dropped, reply, clock, talkOver, feed, open, speak, hush, finish };
 }
 
 describe("hands-free voice", () => {
@@ -227,13 +235,65 @@ describe("talking over the character", () => {
     return room;
   }
 
-  it("stops the reply once and sends what the person said without the echo", async () => {
-    const room = await replying();
+  async function talkOverWith(room: Awaited<ReturnType<typeof replying>>, heard: string) {
     room.speak(TALK_OVER_SPEECH_MS + 400);
-    expect(room.talkOver).toHaveBeenCalledTimes(1);
     room.hush();
-    room.finish("will be dry with stop that please");
+    room.finish(heard);
+  }
+
+  it("stops the reply once and sends clean words", async () => {
+    const room = await replying();
+    await talkOverWith(room, "stop that please");
+    expect(room.talkOver).toHaveBeenCalledTimes(1);
     expect(room.sent).toEqual(["stop that please"]);
+  });
+
+  it("sends an answer that borrows words from the reply", async () => {
+    const room = await replying("red one or the blue one?");
+    await talkOverWith(room, "the red one");
+    expect(room.sent).toEqual(["the red one"]);
+  });
+
+  it("keeps an answer that quotes the reply word for word, for the person to send", async () => {
+    const room = await replying("Do you want the red one?");
+    await talkOverWith(room, "the red one");
+    expect(room.sent).toEqual([]);
+    expect(room.held).toEqual(["the red one"]);
+  });
+
+  it("never cuts words out: a mixed utterance is kept whole and left for the person to send", async () => {
+    const room = await replying("Shall I send the email now?");
+    room.reply.on = false;
+    room.feed(frames(SILENCE, 200));
+    await talkOverWith(room, "send the email now but not to Sam");
+    expect(room.sent).toEqual([]);
+    expect(room.held).toEqual(["send the email now but not to Sam"]);
+  });
+
+  it("drops a long run of the character's own words whole", async () => {
+    const room = await replying();
+    await talkOverWith(room, "tomorrow will be dry with a light wind");
+    expect(room.sent).toEqual([]);
+    expect(room.held).toEqual([]);
+    expect(room.dropped.count).toBe(1);
+  });
+
+  it("does not send the character's words because one was misheard", async () => {
+    const room = await replying();
+    await talkOverWith(room, "tomorrow will bee dry with a light wind");
+    expect(room.sent).toEqual([]);
+    expect(room.held).toEqual(["tomorrow will bee dry with a light wind"]);
+  });
+
+  it("stops filtering after a noise blip as the reply ends", async () => {
+    const room = await replying();
+    room.feed(frames(SILENCE, 100));
+    room.reply.on = false;
+    room.feed(frames(SILENCE, ECHO_TAIL_MS - 80));
+    room.feed(frames(0.3, 160));
+    room.feed(frames(SILENCE, 1000));
+    await talkOverWith(room, "tomorrow will be dry with a light wind");
+    expect(room.sent).toEqual(["tomorrow will be dry with a light wind"]);
   });
 
   it("is not stopped by a cough, and the cough is not sent", async () => {
@@ -277,5 +337,43 @@ describe("talking over the character", () => {
     const session = room.recognizer();
     room.feed(frames(VOICE, ECHO_TAIL_MS + 200));
     expect(session.cancelled).toBe(false);
+  });
+});
+
+describe("when recognition or the mic goes quiet", () => {
+  it("restarts when recognition never ends after stop, keeping the words to send", async () => {
+    const room = rig();
+    await room.open();
+    room.speak();
+    const session = room.recognizer();
+    session.handlers.onTranscript("turn it down", false);
+    room.hush();
+    room.feed(frames(SILENCE, END_WAIT_MS));
+    expect(session.cancelled).toBe(true);
+    expect(room.recognizer()).not.toBe(session);
+    expect(room.held).toEqual(["turn it down"]);
+    expect(room.sent).toEqual([]);
+  });
+
+  it("says so when recognition keeps not ending", async () => {
+    const room = rig();
+    await room.open();
+    for (let stall = 0; stall < MAX_STALLS; stall += 1) {
+      room.speak();
+      room.hush();
+      room.feed(frames(SILENCE, END_WAIT_MS));
+    }
+    expect(room.problems).toEqual(["service"]);
+    expect(room.handsFree.isOn()).toBe(false);
+  });
+
+  it("reports a muted microphone, also one that was muted as it opened", async () => {
+    const room = rig();
+    const starting = room.handsFree.start();
+    room.mics[0].listener?.onMuted(true);
+    await room.mics[0].allow();
+    await starting;
+    room.mics[0].listener?.onMuted(false);
+    expect(room.muted).toEqual([true, true, false]);
   });
 });

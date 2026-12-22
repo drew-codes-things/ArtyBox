@@ -10,6 +10,7 @@ export type MicProblem = "blocked" | "missing" | "busy" | "failed";
 export interface MicListener {
   onFrame(samples: ArrayLike<number>, frameMs: number): void;
   onLost(): void;
+  onMuted(muted: boolean): void;
 }
 
 export interface Mic {
@@ -58,8 +59,18 @@ export class BrowserMic implements Mic {
       return;
     }
     this.stream = stream;
-    for (const track of stream.getAudioTracks()) track.addEventListener("ended", () => this.lose(listener));
+    for (const track of stream.getAudioTracks()) this.watch(track, listener);
     this.read(context, stream, listener);
+  }
+
+  private watch(track: MediaStreamTrack, listener: MicListener): void {
+    const report = (muted: boolean): void => {
+      if (!this.closed) listener.onMuted(muted);
+    };
+    track.addEventListener("ended", () => this.lose(listener));
+    track.addEventListener("mute", () => report(true));
+    track.addEventListener("unmute", () => report(false));
+    if (track.muted) report(true);
   }
 
   private read(context: AudioContext, stream: MediaStream, listener: MicListener): void {

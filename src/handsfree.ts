@@ -1,4 +1,4 @@
-import { withoutEcho } from "./echo";
+import { judgeHeard } from "./echo";
 import { micProblem, type Mic, type MicProblem } from "./micinput";
 import type { PushToTalkHandlers } from "./recognition";
 import { SpeechDetector } from "./speechdetect";
@@ -6,9 +6,11 @@ import { SpeechDetector } from "./speechdetect";
 export const ECHO_TAIL_MS = 500;
 export const QUICK_END_MS = 1000;
 export const MAX_QUICK_ENDS = 5;
+export const END_WAIT_MS = 5000;
+export const MAX_STALLS = 2;
 
 export type HandsFreeState = "off" | "opening" | "listening" | "hearing";
-export type HandsFreeProblem = MicProblem | "lost" | "service";
+export type HandsFreeProblem = MicProblem | "lost" | "muted" | "service";
 
 export interface Recognizer {
   start(): void;
@@ -23,6 +25,9 @@ export interface HandsFreeDeps {
   replyText(): string;
   talkOver(): void;
   send(text: string): void;
+  hold(text: string): void;
+  drop(): void;
+  onMuted(muted: boolean): void;
   onTranscript(text: string): void;
   onState(state: HandsFreeState): void;
   onProblem(problem: HandsFreeProblem): void;
@@ -37,6 +42,12 @@ interface Session {
   finishing: boolean;
   carried: string;
   echo: string;
+  latest: string;
+  waitedMs: number;
+}
+
+function joined(first: string, second: string): string {
+  return `${first} ${second}`.trim();
 }
 
 const FATAL_RECOGNITION_ERRORS: Record<string, HandsFreeProblem> = {
@@ -58,6 +69,8 @@ export class HandsFree {
   private session: Session | null = null;
   private tailMs = 0;
   private quickEnds = 0;
+  private stalls = 0;
+  private muted = false;
   private readonly now: () => number;
 
   constructor(private readonly deps: HandsFreeDeps) {
@@ -75,6 +88,8 @@ export class HandsFree {
     this.detector = new SpeechDetector();
     this.tailMs = 0;
     this.quickEnds = 0;
+    this.stalls = 0;
+    this.muted = false;
     this.show("opening");
     try {
       await mic.open({
@@ -84,6 +99,11 @@ export class HandsFree {
         onLost: () => {
           if (this.mic === mic) this.fail("lost");
         },
+        onMuted: (muted) => {
+          if (this.mic !== mic) return;
+          this.muted = muted;
+          this.deps.onMuted(muted);
+        },
       });
     } catch (error) {
       if (this.mic === mic) this.fail(micProblem(error));
@@ -92,6 +112,7 @@ export class HandsFree {
     if (this.mic !== mic) return;
     this.show("listening");
     this.deps.onWorking();
+    if (this.muted) this.deps.onMuted(true);
     this.beginSession();
   }
 
@@ -115,14 +136,35 @@ export class HandsFree {
   }
 
   private hear(samples: ArrayLike<number>, frameMs: number): void {
+    this.awaitEnd(frameMs);
+    if (!this.isOn()) return;
     const replying = this.deps.isReplying();
-    const replyJustOver = !replying && this.tailMs > 0 && this.tailMs <= frameMs;
     this.tailMs = replying ? ECHO_TAIL_MS : Math.max(0, this.tailMs - frameMs);
     if (replying && this.session) this.session.echo = this.deps.replyText();
     const event = this.detector.push(samples, frameMs, this.tailMs > 0);
     if (event === "start") this.speechStarted(replying);
     else if (event === "end") this.speechEnded();
-    else if (replyJustOver && !this.detector.isHearing() && !this.detector.isCandidate()) this.discardSession();
+    else if (this.isEchoFilterStale()) this.discardSession();
+  }
+
+  private isEchoFilterStale(): boolean {
+    const session = this.session;
+    if (!session?.echo || session.spoke || this.tailMs > 0) return false;
+    return !this.detector.isHearing() && !this.detector.isCandidate();
+  }
+
+  private awaitEnd(frameMs: number): void {
+    const session = this.session;
+    if (!session?.finishing) return;
+    session.waitedMs += frameMs;
+    if (session.waitedMs < END_WAIT_MS) return;
+    this.endSession();
+    this.stalls += 1;
+    const heard = joined(session.carried, session.latest);
+    if (heard && judgeHeard(heard, session.echo) === "echo") this.deps.drop();
+    else if (heard) this.deps.hold(heard);
+    if (this.stalls >= MAX_STALLS) return this.fail("service");
+    this.beginSession();
   }
 
   private speechStarted(replying: boolean): void {
@@ -151,6 +193,8 @@ export class HandsFree {
       finishing: false,
       carried,
       echo,
+      latest: "",
+      waitedMs: 0,
     };
     this.session = session;
     try {
@@ -172,27 +216,33 @@ export class HandsFree {
     this.beginSession();
   }
 
-  private heardIn(session: Session, text: string): string {
-    const own = session.echo ? withoutEcho(text, session.echo) : text;
-    return `${session.carried} ${own}`.trim();
-  }
-
   private transcribed(session: Session, text: string): void {
     if (session !== this.session || !session.spoke) return;
-    this.deps.onTranscript(this.heardIn(session, text));
+    session.latest = text;
+    this.deps.onTranscript(joined(session.carried, text));
   }
 
   private recognized(session: Session, text: string): void {
     if (session !== this.session) return;
     this.session = null;
+    this.stalls = 0;
     this.countQuickEnd(session, text);
     if (this.quickEnds >= MAX_QUICK_ENDS) return this.fail("service");
-    const heard = session.spoke ? this.heardIn(session, text) : "";
+    const heard = session.spoke ? joined(session.carried, text) : "";
     const stillSpeaking = !session.finishing && this.detector.isHearing();
-    if (heard && !stillSpeaking) this.deps.send(heard);
+    if (heard && !stillSpeaking) this.deliver(heard, session.echo);
     if (!this.isOn()) return;
-    const echo = this.deps.isReplying() ? this.deps.replyText() : "";
-    this.beginSession(stillSpeaking ? heard : "", echo);
+    const replyAudible = this.deps.isReplying() || this.tailMs > 0;
+    const echo = replyAudible ? this.deps.replyText() : "";
+    if (stillSpeaking) this.beginSession(heard, session.echo || echo);
+    else this.beginSession("", echo);
+  }
+
+  private deliver(heard: string, echo: string): void {
+    const verdict = judgeHeard(heard, echo);
+    if (verdict === "own") this.deps.send(heard);
+    else if (verdict === "unsure") this.deps.hold(heard);
+    else this.deps.drop();
   }
 
   private countQuickEnd(session: Session, text: string): void {

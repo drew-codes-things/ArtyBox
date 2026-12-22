@@ -43,6 +43,7 @@ const MIC_TROUBLES: Record<HandsFreeProblem, Trouble> = {
   missing: { what: "No microphone was found.", fix: "Plug one in or pick one in your system settings, then try again." },
   busy: { what: "The microphone could not be opened.", fix: "Close other apps that are using it, then try again." },
   lost: { what: "The microphone was disconnected.", fix: "Plug it back in, then switch hands-free on again." },
+  muted: { what: "The microphone is muted by the system, so nothing can be heard.", fix: "Unmute it with its switch or in your system settings." },
   failed: { what: "The microphone did not start.", fix: "Check that this page is opened over https or on this computer, then try again." },
   service: { what: "The browser's speech recognition service is not working.", fix: "Check your internet connection and try again, or type instead." },
 };
