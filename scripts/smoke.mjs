@@ -234,7 +234,7 @@ async function sidewaysPhoneWithStream(cdp) {
     const header = await cdp.evaluate("document.querySelector('header').getBoundingClientRect().bottom");
     const rows = await cdp.evaluate(toolbarRows);
     const rowTops = await cdp.evaluate(`["ai-badge", "stream-pause"].map((id) => document.getElementById(id).getBoundingClientRect()).map((box) => box.top)`);
-    check(`${name}: the header is one row`, rows === 1 && Math.abs(rowTops[0] - rowTops[1]) <= ROW_GAP_PX && header <= SLIM_HEADER_PX + ROW_GAP_PX, `${rows} rows, tops ${rowTops}, header bottom ${header}`);
+    check(`${name}: the header is one row`, rows === 1 && Math.abs(rowTops[0] - rowTops[1]) <= ROW_GAP_PX && header <= SLIM_HEADER_PX, `${rows} rows, tops ${rowTops}, header bottom ${header}`);
     for (const id of ["ai-badge", "stream-pause", "exit"]) {
       check(`${name}: ${id} is on screen and uncovered`, insideViewport(await cdp.evaluate(rectOf(id)), viewport) && (await cdp.evaluate(topmostIs(id))), JSON.stringify(await cdp.evaluate(rectOf(id))));
     }

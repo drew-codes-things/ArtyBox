@@ -437,8 +437,10 @@ body[data-room="ar"] :is(#camera-controls, #camera-toggle, #stream-toggle, #room
 }
 
 @media (max-height: 480px) and (min-width: 601px) and (max-width: 760px) {
-  .bar:has(#stream-pause:not([hidden])) .tools:not(.tools-more) button { min-width: 44px; padding-inline: 0.4rem; }
-  .bar:has(#stream-pause:not([hidden])) .status { flex: 1 1 0; }
+  .title { flex-basis: 14rem; }
+  .badge { padding-inline: 0.4rem; }
+  .tools:not(.tools-more) button { min-width: 44px; padding-inline: 0.4rem; }
+  .status { flex: 1 1 0; }
 }
 
 @media (max-width: 600px), (max-height: 480px) {
