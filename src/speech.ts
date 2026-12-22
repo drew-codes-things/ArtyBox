@@ -1,6 +1,5 @@
+import type { Emotion } from "./cues/protocol";
 import type { MouthWeights } from "./visemes";
-
-export type Emotion = "neutral" | "happy" | "sad" | "surprised";
 
 export interface Speech {
   append(piece: string): void;
@@ -78,6 +77,16 @@ function cutLongUnfinished(pending: string): number {
   }
   if (pending.length >= LONG_UNFINISHED_CHARS) return Math.max(0, lastBreakIn(pending, CLAUSE_BREAK));
   return 0;
+}
+
+export function sentenceAt(text: string, position: number): string {
+  let start = 0;
+  for (const match of text.matchAll(SENTENCE_END)) {
+    const end = (match.index ?? 0) + match[0].length;
+    if (end > position) return text.slice(start, end);
+    start = end;
+  }
+  return text.slice(start);
 }
 
 export class SentenceCollector {

@@ -2,6 +2,7 @@ import { pathKey } from "./addons/format";
 import { AddonFormatError, keepOutfitsWithKnownTargets, parseManifest, type ParsedManifest, type SkippedEntry } from "./addons/manifest";
 import type { VisibilityRules } from "./addons/outfit";
 import { visibilityRules } from "./addons/switcher";
+import type { FolderOutfitChoice } from "./folderwardrobe";
 import type { CharacterList, ListedCharacter } from "./hosted";
 
 export const CHARACTER_CHOICE_KEY = "artybox.character";
@@ -62,6 +63,17 @@ export function folderOutfitRules(list: CharacterList, character: ListedCharacte
   if (outfit) return { rules: visibilityRules(outfit, parsed.version), problem: null };
   const reason = skipped[0]?.reason ?? `The default outfit ${avatar.defaultOutfitId} is not an outfit of this character.`;
   return { rules: null, problem: `${character.name} is shown with every outfit: ${reason}` };
+}
+
+export function folderOutfits(list: CharacterList, character: ListedCharacter): FolderOutfitChoice[] {
+  if (list.manifest === null || character.file === null) return [];
+  const parsed = readFolderManifest(list.manifest);
+  if (typeof parsed === "string") return [];
+  const wanted = pathKey(character.file);
+  const avatar = parsed.avatars.find((entry) => pathKey(entry.file) === wanted);
+  if (!avatar) return [];
+  const ownOutfits = parsed.outfits.filter((outfit) => outfit.avatarId === avatar.id);
+  return keepOutfitsWithKnownTargets(ownOutfits, [avatar], [], []).map((outfit) => ({ id: outfit.id, name: outfit.name, rules: visibilityRules(outfit, parsed.version) }));
 }
 
 export type StageEntry = { kind: "nothing" } | { kind: "other" } | { kind: "folder"; id: string };

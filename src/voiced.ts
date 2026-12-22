@@ -1,4 +1,5 @@
-import { SentenceCollector, isSpeakable, toSentence, type Emotion, type Speech, type SpokenSentence } from "./speech";
+import type { Emotion } from "./cues/protocol";
+import { SentenceCollector, isSpeakable, toSentence, type Speech, type SpokenSentence } from "./speech";
 import type { VoiceAnswer, VoiceFetch } from "./voice";
 import { CLOSED_MOUTH, MS_PER_CHAR, TextTimedSpeech, type MouthWeights } from "./visemes";
 
@@ -286,7 +287,7 @@ export class VoicedSpeech implements Speech {
   }
 
   emotion(): Emotion {
-    if (!this.sentenceMode) return "neutral";
+    if (!this.sentenceMode) return this.stream.emotion();
     return this.current?.message.emotion ?? "neutral";
   }
 

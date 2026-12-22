@@ -4,6 +4,15 @@ import { fileURLToPath } from "node:url";
 export const DEFAULT_PORT = 8787;
 export const CANNED_REPLY = "Hello, I'm Arty. I'm an AI assistant and this is a canned reply from the fake brain. How are you getting on today?";
 export const TOOL_TRIGGER = /\b(check|weather|look up)\b/i;
+export const FEELING_TRIGGER = /\b(feelings?|emotions?)\b/i;
+export const EXPRESSIVE_REPLY = [
+  "[[emotion:happy 0.8 4s]] [[gesture:nod]] It is good to see you. ",
+  "[[emotion:worried 0.6]] The rain worried me a little. ",
+  { cues: [{ type: "emotion", name: "laughing", strength: 0.9, seconds: 3 }] },
+  "Then I saw a duck wearing a tiny hat! ",
+  { cues: [{ type: "emotion", name: "curious" }, { type: "outfit", id: "evening" }] },
+  "[[emotion:hapy]] Shall I dress up too?",
+];
 const TOOL_NAME = "web_search";
 const TURN_STOP_PATH = /^\/v1\/chat\/turns\/([^/]+)\/stop$/;
 
@@ -67,6 +76,14 @@ export function toneWav(milliseconds) {
 
 function pieces(text) {
   return text.match(/\S+\s*/g) ?? [];
+}
+
+function replyParts(reply) {
+  return [reply].flat().flatMap((part) => (typeof part === "string" ? pieces(part) : [part]));
+}
+
+function cueChunk(cues) {
+  return `data: ${JSON.stringify({ id: "chatcmpl-fake", object: "chat.completion.chunk", choices: [], arty: { cues } })}\n\n`;
 }
 
 function pause(milliseconds) {
@@ -168,9 +185,14 @@ export function createFakeBrain({
       response.write(chunk({ tool_calls: [{ index: 0, id: "call_fake", type: "function", function: { name: TOOL_NAME, arguments: "{}" } }] }));
     }
     let first = true;
-    for (const piece of pieces(reply)) {
+    const isAboutFeelings = FEELING_TRIGGER.test(String(lastUser?.content ?? ""));
+    for (const piece of replyParts(isAboutFeelings ? EXPRESSIVE_REPLY : reply)) {
       await pause(delayMs);
       if (hungUp) return;
+      if (typeof piece !== "string") {
+        response.write(cueChunk(piece.cues));
+        continue;
+      }
       response.write(chunk(first ? { role: "assistant", content: piece } : { content: piece }));
       first = false;
     }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { EMOTIONS } from "../src/cues/protocol";
 import {
   CALM_AFTER_SECONDS,
   FADE_SECONDS,
@@ -7,6 +8,7 @@ import {
   SCENERY_CHOICES,
   WeatherFader,
   parseScenery,
+  sceneryMoodFor,
   weatherForMood,
   type Weather,
 } from "../src/scenery/mood";
@@ -32,6 +34,35 @@ describe("scenery choices", () => {
     expect(weatherForMood("happy")).toBe("petals");
     expect(weatherForMood("sad")).toBe("rain");
     expect(weatherForMood("surprised")).toBe("fireflies");
+  });
+});
+
+describe("feelings as scenery moods", () => {
+  const expected = {
+    neutral: "neutral",
+    happy: "happy",
+    laughing: "happy",
+    sad: "sad",
+    worried: "sad",
+    surprised: "surprised",
+    curious: "surprised",
+    thinking: "neutral",
+    proud: "happy",
+    shy: "neutral",
+    annoyed: "neutral",
+    calm: "neutral",
+  };
+
+  it("names every feeling a reply can have", () => {
+    expect(Object.keys(expected)).toEqual([...EMOTIONS]);
+  });
+
+  it.each(Object.entries(expected))("shows %s as %s", (emotion, mood) => {
+    expect(sceneryMoodFor(emotion)).toBe(mood);
+  });
+
+  it.each(["sleepy", "", "toString", "__proto__"])("takes the unknown %j as neutral", (emotion) => {
+    expect(sceneryMoodFor(emotion)).toBe("neutral");
   });
 });
 

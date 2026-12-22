@@ -39,13 +39,14 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 ## What it does
 
 - Full-window scene: one VRM character, close-up camera with a switch to full length, and a Background picker with six procedural 3D scenes: Starry night (the default), Cosy room, Neon rooftop, Forest at dusk, Beach sunset and Goth chapel. The picker is a native select, so the arrow keys change it; the choice is saved in `localStorage` as `artybox.background` and applies live with no reload. Every scene is built from code (no downloaded models or textures), shares the same neutral key and fill light on the character so her skin looks the same everywhere, and respects the reduced motion option by standing still.
-- Scenery picker, saved as `artybox.scenery`: Off (the default), Automatic, Petals, Rain, Snow or Fireflies. Each tints the lights and draws one set of particles behind the character. Automatic follows the emotion of the spoken sentence (happy brings petals, sad rain, surprised or a question fireflies, neutral nothing), holds each mood for at least five seconds and waits four quiet seconds before clearing. The emotion comes from spoken sentences, so Automatic stays clear when there is no voice. With reduced motion only the lighting changes. A device that draws frames slowly gets fewer particles.
+- Scenery picker, saved as `artybox.scenery`: Off (the default), Automatic, Petals, Rain, Snow or Fireflies. Each tints the lights and draws one set of particles behind the character. Automatic follows the current feeling, from the reply's own tags or guessed from the words (happy, laughing and proud bring petals, sad and worried rain, surprised, curious or a guessed question fireflies, every other feeling nothing), holds each mood for at least five seconds and waits four quiet seconds before clearing. With reduced motion only the lighting changes. A device that draws frames slowly gets fewer particles.
 - Spoken replies with Arty's own voice, one sentence at a time (see [Speaking](#speaking)). Captions under the character are revealed with the voice, or text-timed when there is no voice.
 - Text box and a hold-to-talk button (browser Web Speech API; inside the Arty Android app, when its WebView offers none or refuses to start it, the app's own speech recogniser through its `ArtyBoxVoice` bridge; the button is hidden where neither is there).
 - Hands-free voice with talk-over, and a status light (see [Hands-free and talk-over](#hands-free-and-talk-over) and [Status light](#status-light)).
 - Mute, Stop (also Escape) and Exit. Each one silences the voice at once; Stop and Exit also drop the sentences still waiting, and Mute shows the rest of the reply as captions only. Exit makes the whole page inert, so nothing behind the "You left ArtyBox" screen can be focused, sent or used to open the microphone.
 - Captions are capped in height and scroll to the newest text. Screen readers hear one sentence at a time from a separate live region, not every revealed character.
 - Character states: listening (breathing, glances, blinking), thinking (small head tilt, "checking" gesture when the stream reports a tool call), speaking (the mouth follows the real audio through the `AudioQueue` analyser, with text-timed visemes when a sentence has no voice), and a light face expression for each spoken sentence.
+- Feelings and gestures that match what is said, sent by the server as tags in the reply or as events, and outfit changes that always ask first (see [Feelings, gestures and outfits](#feelings-gestures-and-outfits)).
 - Body movement while speaking: small arm, head, shoulder and torso beats follow the loudness of the voice (or the text timing when there is no voice), with nods and tilts at the end of sentences and a few words such as yes and no. It sits on top of the idle pose, gives way to gestures and animations, and ends on Stop. The Body movement picker (Off, Gentle, Normal, Lively) is saved in `localStorage` as `artybox.body-motion`; reduced motion turns it off.
 - Procedural idle and gestures (tilt, check, wave, bounce) with no clip files needed. VRMA clips override them when present.
 - Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
@@ -85,9 +86,15 @@ The client reuses the brain's OpenAI-style streaming chat route: `POST {baseUrl}
 
 ### Speaking
 
-With an Arty brain, ArtyBox splits the streamed reply into sentences and asks `POST {baseUrl}/v1/speech` with `{ text }` for each one, a couple of sentences ahead. Each sentence then travels as one message `{ text, audio, emotion, pauseMs }`, and the next one starts only after the previous audio ended and its pause passed, so the caption, the mouth and the voice always belong to the same sentence. The caption is revealed along the audio's length, the mouth follows the audio's loudness, and the emotion (happy, sad, surprised or neutral) sets a light face expression.
+With an Arty brain, ArtyBox splits the streamed reply into sentences and asks `POST {baseUrl}/v1/speech` with `{ text }` for each one, a couple of sentences ahead. Each sentence then travels as one message `{ text, audio, emotion, pauseMs }`, and the next one starts only after the previous audio ended and its pause passed, so the caption, the mouth and the voice always belong to the same sentence. The caption is revealed along the audio's length, the mouth follows the audio's loudness, and the emotion guessed from the words (happy, sad, surprised or neutral) sets a light face expression when the reply names none.
 
 Sound starts only after a user gesture (sending a message, holding the talk button or unmuting), so the browser never blocks it. Before that, while muted, with a plain chat server, or when the brain has no voice (404 or 501), replies show as text-timed captions just like before. When the voice does not speak a sentence's language (422) or does not answer, that sentence is shown as captions only and a short notice says why. Holding the talk button while ArtyBox speaks stops the voice at once.
+
+### Feelings, gestures and outfits
+
+A reply can say how each sentence feels. The server puts a tag such as `[[emotion:happy 0.8 4s]]` in front of the sentence, or sends the same thing as an event in the stream. ArtyBox removes the tags before anything is shown, spoken, announced or kept in the history, starts each feeling when its sentence is heard, blends it over about 0.3 s and lets it fade. While she speaks the face is kept small, so the mouth shapes win. The exact format, the names and what a server must add are in [docs/emotions.md](docs/emotions.md); the names alone are in [docs/emotions.json](docs/emotions.json).
+
+If a reply says nothing about feelings, ArtyBox guesses a light face from the words. The "Guess feelings" box in the menu turns that off (saved in `localStorage` as `artybox.face-guess`). Reduced motion keeps the faces and drops the gestures. An outfit the server suggests is only put on after you press "Yes, change", each time.
 
 ### Hands-free and talk-over
 
@@ -145,7 +152,7 @@ In plain mode chat streams through `POST /v1/chat/completions` as usual, and the
 
 ## Fake brain
 
-`scripts/fake-brain.mjs` is a tiny Node server that streams a canned reply word by word in the same SSE format. It answers CORS only for http://127.0.0.1 and http://localhost origins and rejects bodies over 1 MB. A message containing "check", "weather" or "look up" first emits a tool call so the checking gesture can be seen. Options by environment: `PORT` (8787), `FAKE_BRAIN_KEY` (require this Bearer key), `FAKE_BRAIN_DELAY_MS` (60). It never contacts a real server.
+`scripts/fake-brain.mjs` is a tiny Node server that streams a canned reply word by word in the same SSE format. It answers CORS only for http://127.0.0.1 and http://localhost origins and rejects bodies over 1 MB. A message containing "check", "weather" or "look up" first emits a tool call so the checking gesture can be seen. A message containing "feelings" or "emotions" gets a reply with example tags and events. Options by environment: `PORT` (8787), `FAKE_BRAIN_KEY` (require this Bearer key), `FAKE_BRAIN_DELAY_MS` (60). It never contacts a real server.
 
 ---
 
@@ -226,6 +233,7 @@ Hold-to-talk and hands-free need a speech recognition service. Whether they work
 - `src/conversation.ts` turn state, history, speech clock. `src/interrupt.ts` the interruption function.
 - `src/visemes.ts` text-timed fallback. `src/volume.ts` and `src/audio.ts` audio-driven mouth.
 - `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
+- `src/cues/` feelings, gestures and outfits asked for by the reply: `protocol.ts` the names and limits, `tags.ts` removes the tags, `director.ts` times them by the spoken text, `gesturegate.ts` keeps gestures apart, `outfitask.ts` asks before an outfit change. `src/folderwardrobe.ts` the outfits of a character served by Arty.
 - `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.
 - `src/speechdetect.ts` finds speech in loudness frames. `src/micinput.ts` the open microphone. `src/handsfree.ts` and `src/handsfreeui.ts` hands-free voice. `src/echo.ts` judges whether what was heard is the reply itself. `src/spokenbox.ts` shows speech in the message box without losing a draft. `src/turnreport.ts` tells the brain about a talk-over. `src/health.ts` and `src/healthlight.ts` the status light.
 - `src/scenery/mood.ts` scenery choice, mood timing and fading. `src/scenery/particles.ts` particle movement and limits. `src/scenery/layer.ts` draws them and tints the lights. `src/scenery/control.ts` the picker.
