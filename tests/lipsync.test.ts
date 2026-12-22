@@ -178,6 +178,36 @@ describe("words that other languages use too", () => {
   });
 });
 
+const FOREIGN_WITH_SHARED_WORDS = [
+  "Amsterdam is in Nederland", "Wat is in de doos?", "Dat was in mei", "Het is koud", "Of was het gisteren?", "Jan is in de tuin", "Ze was in Utrecht", "Waar is mijn fiets?", "Alles is goed", "Hij was boos",
+  "Was passiert in Berlin?", "Was machst du?", "Was gibt es Neues?", "Er was in Hamburg", "Was kostet das in Euro?", "In Ordnung", "Was willst du in Rom?", "Warum ist er hier?", "Was los in Bonn?", "Na, was geht?",
+  "A my idziemy do domu", "A my co?", "Czekamy na was", "My was kochamy", "A was tu nie ma", "My tu zostaniemy", "Kot jest w domu", "A my w kinie", "Dobranoc wszystkim", "A on tam stoi",
+  "A my fydd yn mynd", "Sut wyt ti heddiw?", "Mae o yn y ty", "Dw i yn byw yn Aber", "Bore da a hwyl", "Is law y bont", "A oes heddwch?", "Diolch yn fawr", "Mae a wnelo ag arian",
+  "Voy a casa", "Vamos a ver", "A mi me gusta", "Mi casa es tu casa", "Hola a todos", "Llego a las dos", "Vive in situ", "Gracias a ti", "Estoy a punto", "A veces llueve",
+  "Torno a casa in macchina", "Vivo a Roma in centro", "Andiamo a Pisa in treno", "A dopo, ciao", "Sono in ritardo", "Vado a letto", "In bocca al lupo", "A presto in ufficio", "Siamo a Bari in ferie", "Penso a te",
+];
+const PLAIN_ENGLISH = [
+  "Paris is a city in France.", "My cat was asleep.", "Is that one of mine?", "Hello there", "Sure thing", "Good night", "Thank you", "See you soon", "I'm here", "Why not?",
+  "Good morning!", "It's done.", "London is a big place.", "That was a long day.", "My dog is asleep.", "It is a lot of work.", "This is my house.", "He is a kind man.", "It was my fault.", "Bob is my best friend.",
+  "Rome was a great empire.", "One of my books.", "My mum is a nurse.", "The box is empty.", "Where is it?", "She was tired.", "What a day!", "Is it open?", "Jane is a doctor in Leeds.", "My train was late.",
+  "Most of it is gone.", "It costs a lot of money.", "Cork is a port.", "My sister was born in May.",
+];
+const ENGLISH_GIVEN_UP = ["Tom was in a hurry.", "A cup of tea.", "Dinner is in an hour.", "Venice is full of water.", "Ben was at work in York.", "Time is money."];
+
+describe("telling short English from other languages", () => {
+  it.each(FOREIGN_WITH_SHARED_WORDS)("does not take %s for English", (sentence) => {
+    expect(looksEnglish(sentence)).toBe(false);
+  });
+
+  it.each(PLAIN_ENGLISH)("reads %s as English", (sentence) => {
+    expect(looksEnglish(sentence)).toBe(true);
+  });
+
+  it.each(ENGLISH_GIVEN_UP)("leaves %s to the letter rule, as its words are shared", (sentence) => {
+    expect(looksEnglish(sentence)).toBe(false);
+  });
+});
+
 describe("where a long reply is cut into parts", () => {
   const isSettled = (reply: string): boolean => {
     const growing = new GrowingMouthTrack();
