@@ -74,6 +74,7 @@ export interface BrowserInternals {
   applySetup(setup: SavedSetup, ignored: string[]): Promise<void>;
   saveSetup(): void;
   close(): void;
+  leaveRoom(): void;
   outfitId: string | null;
   avatarId: string | null;
 }
@@ -121,6 +122,7 @@ export function makeRig(options: Partial<AddonOptions> = {}, userAgent = "node r
       setBackground: (id) => (state.background = id),
       orbit: () => state.orbit,
       setOrbit: (orbit) => (state.orbit = orbit),
+      watchCharacter: (changed) => (avatar.onReadyChange = changed),
     },
     windowRef as never,
     options,
