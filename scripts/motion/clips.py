@@ -79,7 +79,7 @@ def greet(t):
 BOWED = {"hips": (16.0, 0.0, 0.0), "hips_pos": (0.0, DOWN - 0.012, -0.055), "spine": (13.0, 0.0, 0.0), "chest": (9.0, 0.0, 0.0), "upperChest": (4.0, 0.0, 0.0), "neck": (4.0, 0.0, 0.0), "head": (7.0, 0.0, 0.0), **both(arm=(22.0, 62.0), elbow=10.0)}
 BOW = keyframes([(0.0, {}), (1.2, BOWED), (2.0, BOWED), (3.4, {})])
 
-THUMB_OUT = {**right(arm=(38.0, 68.0), bend=(-0.15, 0.75, 0.65), elbow=88.0, twist=-17.0, curl=1.0, thumb_curl=-0.6), "head": (3.0, -6.0, -6.0), "chest": (1.0, -5.0, 0.0)}
+THUMB_OUT = {**right(arm=(50.0, 65.0), bend=(-0.26, 0.8, 0.97), elbow=96.0, twist=-27.0, curl=1.0, thumb_curl=-0.6), "head": (3.0, -6.0, -6.0), "chest": (1.0, -5.0, 0.0)}
 THUMBS = keyframes([(0.0, {}), (0.75, THUMB_OUT), (2.1, THUMB_OUT), (3.1, {})])
 
 
@@ -106,25 +106,31 @@ def clap(t):
     return pose
 
 
-AMUSED = {**both(arm=(30.0, 40.0), bend=(-0.45, 0.2, 0.85), elbow=62.0, twist=-67.0, curl=0.35), "head": (-9.0, 0.0, 4.0), "chest": (-4.0, 0.0, 0.0), "spine": (-2.0, 0.0, 0.0)}
+AMUSED = {
+    **right(arm=(39.0, 54.0), bend=(-0.89, 0.82, 0.9), elbow=116.0, twist=3.0, curl=0.35),
+    **left(arm=(20.0, 68.0), bend=(-0.27, 0.16, 0.14), elbow=48.0, twist=-26.0, curl=0.3),
+    "head": (-4.0, 0.0, 6.0), "chest": (-4.0, 0.0, 0.0), "spine": (-2.0, 0.0, 0.0),
+}
 LAUGH = keyframes([(0.0, {}), (0.7, AMUSED), (2.6, AMUSED), (3.6, {})])
 
 
 def laugh(t):
     pose = LAUGH(t)
     shaking = envelope(t, 0.4, 2.9, 0.4)
-    jolt = wave(t, 0.3) * shaking
-    nudge(pose, "chest", (2.8 * jolt, 0, 0))
-    nudge(pose, "upperChest", (1.2 * jolt, 0, 0))
-    nudge(pose, "head", (2.0 * wave(t, 0.3, -0.12) * shaking, 0, 2.0 * wave(t, 1.4) * shaking))
+    jolt = wave(t, 0.36) * shaking
+    lean = wave(t - 0.4, 1.6) * shaking
+    nudge(pose, "spine", (5.0 * lean, 0, 0))
+    nudge(pose, "chest", (4.5 * jolt + 5.0 * lean, 0, 0))
+    nudge(pose, "upperChest", (2.0 * jolt, 0, 0))
+    nudge(pose, "head", (2.6 * wave(t, 0.36, -0.12) * shaking + 1.5 * lean, 0, 4.0 * wave(t, 1.6) * shaking))
     for side in ("left", "right"):
-        nudge(pose, f"{side}_shoulder", 4.0 * (0.5 + 0.5 * jolt) * shaking)
-    nudge(pose, "hips_pos", (0, -0.004 * (0.5 + 0.5 * jolt) * shaking, 0))
+        nudge(pose, f"{side}_shoulder", 7.0 * (0.5 + 0.5 * jolt) * shaking)
+    nudge(pose, "hips_pos", (0, -0.01 * (0.5 + 0.5 * jolt) * shaking, -0.012 * max(0.0, lean)))
     return pose
 
 
 PONDER = {
-    **right(arm=(38.0, 84.0), bend=(-0.5, 0.86, 0.0), elbow=121.0, twist=22.0, curl=0.55, thumb_curl=0.0),
+    **right(arm=(36.0, 86.0), bend=(-0.45, 0.66, 0.57), elbow=127.0, twist=51.0, curl=0.55, thumb_curl=0.0),
     **left(arm=(31.0, 70.0), bend=(-1.0, 0.05, 0.45), elbow=84.0, twist=-80.0, curl=0.3),
     "head": (2.0, 7.0, 9.0), "neck": (2.0, 0.0, 2.0), "chest": (2.0, 0.0, 0.0),
 }
