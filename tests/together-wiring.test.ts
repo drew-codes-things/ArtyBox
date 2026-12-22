@@ -26,7 +26,7 @@ vi.mock("../src/addons/browser", () => ({
 }));
 
 interface ChatCall {
-  body: { messages: { content: string }[]; tool_choice?: string; reply_tags?: unknown };
+  body: { messages: { content: string }[]; tool_choice?: string; private?: boolean; reply_tags?: unknown };
   signal: AbortSignal;
   answer(text: string): void;
 }
@@ -74,8 +74,8 @@ function chatStub(calls: ChatCall[]) {
   };
 }
 
-async function openRoom() {
-  const page = installPage({ "artybox.base-url": "http://127.0.0.1:1", "artybox.portrait": "1", "artybox.server": "arty" });
+async function openRoom(server = "arty") {
+  const page = installPage({ "artybox.base-url": "http://127.0.0.1:1", "artybox.portrait": "1", "artybox.server": server, "artybox.model": "arty" });
   Object.assign(page.window, { SpeechRecognition: FakeRecognition });
   const calls: ChatCall[] = [];
   vi.stubGlobal("fetch", chatStub(calls));
@@ -144,6 +144,22 @@ describe("a comment from the page", () => {
     expect(room.calls[0].body.reply_tags).toEqual({ version: 1, outfits: [] });
     expect(room.calls[0].body.messages).toHaveLength(1);
     expect(room.calls[0].body.messages[0].content).toContain(UNTRUSTED_BEGIN);
+  });
+
+  it("asks an Arty server not to remember it, and a message is sent without that", async () => {
+    const room = await openRoom();
+    await room.openFilm();
+    await room.sayNow();
+    room.player.pause();
+    await room.send("hello");
+    expect(room.calls.map((call) => call.body.private)).toEqual([true, undefined]);
+  });
+
+  it("sends a plain server none of the Arty fields", async () => {
+    const room = await openRoom("plain");
+    await room.openFilm();
+    await room.sayNow();
+    expect(Object.keys(room.calls[0].body).sort()).toEqual(["messages", "model", "stream"]);
   });
 
   it.each([

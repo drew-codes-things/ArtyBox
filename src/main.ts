@@ -698,7 +698,7 @@ function holdSpeech(spoken: SpokenBox, text: string, notice: string): void {
 function setupComments(): Together {
   return setupTogether({
     toggle: dom.together,
-    request: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true, outfitIds: [] }, messages, signal, SERVER_CHECK_WAIT_MS)),
+    request: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true, unremembered: true, outfitIds: [] }, messages, signal, SERVER_CHECK_WAIT_MS)),
     ready: () => config !== null && presence.inRoom,
     busy: () => conversation.isBusy(),
     personSpeaking: () => dom.ptt.dataset.active === "true" || dom.handsFree.dataset.state === "hearing",
