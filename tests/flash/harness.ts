@@ -14,6 +14,7 @@ const SETTLE_SECONDS = 3;
 const DEFAULT_AVATAR = "/avatars/default.vrm";
 const PLACEHOLDER_AVATAR = "/avatars/placeholder.vrm";
 const HAT = "/examples/addons/Items/top-hat.glb";
+const WAVE = "/examples/addons/Animations/wave.vrma";
 
 Math.random = seededRandom(5);
 
@@ -168,6 +169,22 @@ for (const id of BRIGHT_AND_DARK) {
     avatar.setState("listening");
     avatar.setMouth(new TextTimedSpeech().mouth());
     return report;
+  };
+}
+
+for (const rate of [0.5, 4, 10]) {
+  scenarios[`example wave started ${rate} a second on beach`] = async () => {
+    await settle("beach", "off");
+    await avatar.loadUserClip("wave", await (await fetch(WAVE)).blob());
+    return measure(6, every(Math.round(FRAMES_PER_SECOND / rate), () => void avatar.playUserClip("wave")));
+  };
+}
+
+for (const gesture of ["wave", "bounce", "nod", "shake", "tilt"] as const) {
+  scenarios[`built-in ${gesture} on beach`] = async () => {
+    await settle("beach", "off");
+    avatar.triggerGesture(gesture);
+    return measure(4);
   };
 }
 

@@ -12,7 +12,7 @@ const WAVE_UPPER_ARM_Z = -0.55;
 const WAVE_UPPER_ARM_FORWARD = 0.2;
 const WAVE_FOREARM_UPRIGHT = -Math.PI / 2;
 const WAVE_SWING = 0.35;
-const WAVE_SWINGS = 4;
+const WAVE_SWINGS = 2;
 const WAVE_SECONDS = 2.2;
 const WAVE_SAMPLES = 45;
 
