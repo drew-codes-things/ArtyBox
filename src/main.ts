@@ -1,3 +1,4 @@
+import { BODY_MOTION_STRENGTH, parseBodyMotion } from "./speechmotion";
 import { BACKGROUNDS, failureNotice, parseBackground, type AppliedBackground, type BackgroundId } from "./backgrounds";
 import { Avatar, type AvatarState } from "./avatar";
 import { AudioQueue } from "./audio";
@@ -60,6 +61,7 @@ import type { VisibilityRules } from "./addons/outfit";
 const REDUCED_MOTION_KEY = "artybox.reduced-motion";
 const PORTRAIT_KEY = "artybox.portrait";
 const BACKGROUND_KEY = "artybox.background";
+const BODY_MOTION_KEY = "artybox.body-motion";
 const HOSTED = import.meta.env.VITE_ARTYBOX_HOSTED === "1";
 const AUTH_MODE = authMode(HOSTED, window.location.search);
 const OWN_AVATARS = ownAvatarAllowance(AUTH_MODE, window as unknown as Record<string, unknown>);
@@ -125,6 +127,7 @@ const dom = {
   viewReset: element<HTMLButtonElement>("view-reset"),
   reduced: element<HTMLInputElement>("reduced-motion"),
   portraitMode: element<HTMLInputElement>("portrait-mode"),
+  bodyMotion: element<HTMLSelectElement>("body-motion"),
   background: element<HTMLSelectElement>("background"),
   aiModel: element<HTMLSelectElement>("ai-model"),
   aiBadge: element<HTMLElement>("ai-badge"),
@@ -295,6 +298,7 @@ function frame(now: number): void {
   if (stage && presence.inRoom && !portraitOnly.value) {
     stage.avatar.setMouth(result.mouth);
     stage.avatar.setEmotion(result.emotion);
+    stage.avatar.setSpeech(result.level, lastSpoken);
     stage.avatar.update(deltaSeconds);
     stage.room.setAmbience(result.level);
     stage.room.setWaving(stage.avatar.isWaving());
@@ -357,6 +361,7 @@ function ensureStage(): Stage | null {
     if (room.appliedBackground.id !== requested) commitBackground(room.appliedBackground, requested);
     const avatar = new Avatar({ reducedMotion: reducedMotion.value });
     room.scene.add(avatar.root);
+    avatar.bodyMotionStrength = BODY_MOTION_STRENGTH[parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY))];
     stage = { room, avatar };
     return stage;
   } catch (error) {
@@ -499,6 +504,12 @@ function setReducedMotion(on: boolean): void {
   applyReducedMotion(on);
 }
 
+function setBodyMotion(value: string): void {
+  const level = parseBodyMotion(value);
+  localStorage.setItem(BODY_MOTION_KEY, level);
+  if (stage) stage.avatar.bodyMotionStrength = BODY_MOTION_STRENGTH[level];
+}
+
 function commitBackground(applied: AppliedBackground, requested: BackgroundId): void {
   backgroundChoice.value = applied.id;
   localStorage.setItem(BACKGROUND_KEY, applied.id);
@@ -613,6 +624,7 @@ const submit = presence.whenPresent((text: string): void => {
 
 function stopReply(reason: "stop" | "exit" | "barge-in"): InterruptRecord | null {
   const record = conversation.stop(reason);
+  stage?.avatar.stopSpeechMotion();
   dom.stop.hidden = true;
   if (record && record.failures.length > 0) showNotice(`Stopped, but part of it did not stop cleanly: ${record.failures.join("; ")}`);
   return record;
@@ -829,6 +841,7 @@ function wireControls(): void {
   });
   dom.reduced.addEventListener("change", () => setReducedMotion(dom.reduced.checked));
   dom.portraitMode.addEventListener("change", () => setPortraitMode(dom.portraitMode.checked));
+  dom.bodyMotion.addEventListener("change", () => setBodyMotion(dom.bodyMotion.value));
   dom.aiModel.addEventListener("change", selectAiModel);
   dom.background.addEventListener("change", () => setBackground(parseBackground(dom.background.value)));
   dom.file.addEventListener("change", () => {
@@ -1024,6 +1037,7 @@ async function boot(): Promise<void> {
   wireControls();
   setupVoiceSwitch(setupPushToTalk());
   dom.reduced.checked = reducedMotion.value;
+  dom.bodyMotion.value = parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY));
   showCaption(dom.captions, GREETING);
   announce([GREETING]);
   await connect();
