@@ -182,7 +182,7 @@ To point at a real brain instead, set the config and run `npm run dev`.
 - **Questions.** A headset cannot show the page, so an outfit question, a sign-in or a connection question ends the room view and shows it on the page with the reason.
 - **Leaving.** **Leave room**, Exit, the system's own way out, a lost session, a hidden page, portrait mode and a change of character all return to the normal page.
 
-**Camera privacy.** ArtyBox never reads, keeps or sends camera pictures. The browser draws the camera view behind the page's drawing, and ArtyBox does not ask for the `camera-access` feature. It receives only where you are looking, where a controller points, where surfaces are and, if offered, a lighting estimate, and uses them on the device. A stream output to OBS still shows only the character.
+**Camera privacy.** ArtyBox never reads, keeps or sends camera pictures. The browser draws the camera view behind the page's drawing, and ArtyBox does not ask for the `camera-access` feature. It receives only where you are looking, where a controller points, where surfaces are and, if offered, a lighting estimate, and uses them on the device. A stream output to OBS still shows only the character, without the turn of its head, because that turn follows where you stand.
 
 This has been tested with a stand-in for WebXR only, not on a real headset or phone.
 

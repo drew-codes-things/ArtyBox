@@ -321,6 +321,7 @@ const streamOutput = setupStream(
   {
     avatar: () => (portraitOnly.value ? null : (stage?.avatar ?? null)),
     lights: () => (stage && !mixed.active ? sampleLights(stage.room.scene) : undefined),
+    hidesFacing: () => mixed.active,
     advanceUnseen: () => advance(performance.now(), false),
     notify: showNotice,
   },

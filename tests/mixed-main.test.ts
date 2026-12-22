@@ -9,12 +9,14 @@ const seen = vi.hoisted(() => ({
   halted: 0,
   helper: null as null | { announced?(news: string): void },
   lights: null as null | (() => unknown),
+  hidesFacing: null as null | (() => boolean),
   focused: [] as string[],
 }));
 
 vi.mock("../src/mirror/controls", () => ({
-  setupStream: (_elements: unknown, host: { lights(): unknown }) => {
+  setupStream: (_elements: unknown, host: { lights(): unknown; hidesFacing(): boolean }) => {
     seen.lights = () => host.lights();
+    seen.hidesFacing = () => host.hidesFacing();
     return { tick: vi.fn(), switchOff: vi.fn(), closePanel: vi.fn(), characterHidden: vi.fn(), spoke: vi.fn(), replyStarted: vi.fn(), clearCaption: vi.fn() };
   },
 }));
@@ -250,11 +252,14 @@ describe("the room view on the page", () => {
   it("sends no lighting from the room to the stream output", async () => {
     await boot();
     expect(seen.lights!()).toBeDefined();
+    expect(seen.hidesFacing!()).toBe(false);
     await enter();
     expect(seen.lights!()).toBeUndefined();
+    expect(seen.hidesFacing!()).toBe(true);
     await session.end();
     await expectPageBack();
     expect(seen.lights!()).toBeDefined();
+    expect(seen.hidesFacing!()).toBe(false);
   });
 
   it("leaves a headset when the outfit card is open", async () => {
