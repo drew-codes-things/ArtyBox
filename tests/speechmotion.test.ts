@@ -131,6 +131,30 @@ describe("body motion while speaking", () => {
     expect(motion.moving).toBe(false);
   });
 
+  it("starts the next reply's first beat without waiting after an interruption", () => {
+    const motion = new SpeechMotion(6);
+    for (let frame = 0; frame < 300 && !motion.beatName; frame += 1) motion.step(FRAME, syllables(frame), "", true, 1);
+    expect(motion.beatName).not.toBeNull();
+    motion.interrupt();
+    for (let frame = 0; frame < 600; frame += 1) motion.step(FRAME, 0, "", false, 1);
+    for (let frame = 0; frame < 9; frame += 1) motion.step(FRAME, 0.7, "", true, 1);
+    expect(motion.beatName).not.toBeNull();
+  });
+
+  it("treats a very long frame as a short one", () => {
+    const after = (gap: number): number[] => {
+      const motion = new SpeechMotion(6);
+      for (let frame = 0; frame < 300 && !motion.beatName; frame += 1) motion.step(FRAME, syllables(frame), "", true, 1);
+      motion.step(gap, 0.7, "", true, 1);
+      return [...motion.offsets];
+    };
+    expect(after(5)).toEqual(after(0.1));
+  });
+
+  it("does not take an inherited object name for a cue word", () => {
+    expect(cueFor("constructor ")).toBeNull();
+  });
+
   it("nods at a full stop, tilts at a question and shakes at a no", () => {
     expect(peakAfter("I did. ", motionSlot("head", "x"))).toBeGreaterThan(0.04);
     expect(Math.abs(peakAfter("Did you? ", motionSlot("head", "z")))).toBeGreaterThan(0.04);

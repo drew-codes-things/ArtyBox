@@ -210,6 +210,7 @@ export class SpeechMotion {
     this.slow = 0;
     this.gate = 0;
     this.rising = false;
+    this.cooldown = 0;
     this.word = "";
     this.ender = null;
   }
