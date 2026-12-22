@@ -8,11 +8,8 @@ export class GestureGate {
     return name !== this.lastPlayed && now - this.lastCuedAt >= GESTURE_GAP_S;
   }
 
-  notePlayed(name: string): void {
+  noteCued(name: string, now: number): void {
     this.lastPlayed = name;
-  }
-
-  noteCued(now: number): void {
     this.lastCuedAt = now;
   }
 }

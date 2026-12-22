@@ -424,7 +424,7 @@ export class Avatar {
   playCuedGesture(name: CueGesture): boolean {
     if (this.reducedMotion || this.bodyHeld || this.isGesturing() || !this.gate.allows(name, this.clock)) return false;
     if (!this.triggerGesture(name)) return false;
-    this.gate.noteCued(this.clock);
+    this.gate.noteCued(name, this.clock);
     return true;
   }
 
@@ -433,7 +433,6 @@ export class Avatar {
   }
 
   private markGesture(name: GestureName): void {
-    this.gate.notePlayed(name);
     if (BIG_GESTURES.has(name)) this.lastBigGestureAt = this.clock;
     if (name === "check") this.lastCheckAt = this.clock;
   }

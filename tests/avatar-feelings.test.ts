@@ -89,7 +89,6 @@ describe("a gesture asked for by the reply", () => {
     expect(avatar.triggerGesture("tilt")).toBe(true);
     expect(avatar.playCuedGesture("nod")).toBe(false);
     run(avatar, 1.5);
-    expect(avatar.playCuedGesture("tilt")).toBe(false);
     avatar.bodyHeld = true;
     expect(avatar.playCuedGesture("nod")).toBe(false);
     avatar.bodyHeld = false;
@@ -103,6 +102,28 @@ describe("a gesture asked for by the reply", () => {
     expect(avatar.playCuedGesture("shake")).toBe(false);
     avatar.stopClips();
     expect(avatar.playCuedGesture("shake")).toBe(true);
+  });
+
+  it.each(["tilt", "nod", "wave"] as const)("may repeat a %s that the app played itself", async (name) => {
+    const avatar = await loaded();
+    expect(avatar.triggerGesture(name)).toBe(true);
+    run(avatar, 2.3);
+    if (name === "wave") run(avatar, 45);
+    expect(avatar.playCuedGesture(name)).toBe(true);
+    run(avatar, GESTURE_GAP_S + 45);
+    avatar.triggerGesture("check");
+    run(avatar, 1.7);
+    expect(avatar.playCuedGesture(name)).toBe(false);
+  });
+
+  it("starts a newly loaded character with a plain face", async () => {
+    const avatar = await loaded();
+    avatar.setFeeling({ emotion: "happy", strength: 1 });
+    run(avatar, 1);
+    await avatar.loadFromUrl("again.vrm");
+    avatar.setFeeling({ emotion: "neutral", strength: 0 });
+    avatar.update(FRAME);
+    expect(weight(avatar, "happy")).toBe(0);
   });
 
   it("does not play with reduced motion, while the face still changes", async () => {

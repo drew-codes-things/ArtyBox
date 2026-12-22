@@ -116,12 +116,11 @@ describe("gestures", () => {
   it("keep apart and never repeat the last one", () => {
     const gate = new GestureGate();
     expect(gate.allows("nod", 0)).toBe(true);
-    gate.notePlayed("nod");
-    gate.noteCued(0);
+    gate.noteCued("nod", 0);
     expect(gate.allows("tilt", GESTURE_GAP_S - 0.1)).toBe(false);
     expect(gate.allows("tilt", GESTURE_GAP_S)).toBe(true);
     expect(gate.allows("nod", 1000)).toBe(false);
-    gate.notePlayed("tilt");
+    gate.noteCued("tilt", 1000 - GESTURE_GAP_S);
     expect(gate.allows("nod", 1000)).toBe(true);
   });
 });
