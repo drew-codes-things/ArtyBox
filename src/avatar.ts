@@ -326,6 +326,7 @@ export class Avatar {
 
   private runClip(clip: THREE.AnimationClip, loop: boolean): boolean {
     if (!this.mixer) return false;
+    if (this.activeAction?.getClip() === clip && this.activeAction.isRunning()) return true;
     this.speechBody.restore();
     const next = this.mixer.clipAction(clip);
     next.reset();
