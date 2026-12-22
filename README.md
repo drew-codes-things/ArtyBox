@@ -105,7 +105,7 @@ If a reply says nothing about feelings, ArtyBox guesses a light face from the wo
 
 ### Moves from words
 
-**Moves** in the menu plays six described moves, and makes new ones: type what the move should be, press **Make and play**, and give it a name to keep it in this browser. ArtyBox sends the words to the connected server as one request with tools off, checks the answer and animates it itself. A server can also send a move with a reply. The format and its limits are in [docs/gestures.md](docs/gestures.md). Moves do not play with reduced motion or in portrait mode, and Stop ends them.
+**Moves** in the menu plays six described moves, and makes new ones: type what the move should be, press **Make and play**, and give it a name to keep it in this browser. ArtyBox sends the words to the connected server as one request with tools off, checks the answer and animates it itself. A server can also send a move with a reply. The format and its limits are in [docs/gestures.md](docs/gestures.md). Moves do not play with reduced motion or in portrait mode. Stop or the Escape key ends a move. The Stop button only shows while a reply is running, so use Escape for a move started from the panel.
 
 ### Hands-free and talk-over
 
