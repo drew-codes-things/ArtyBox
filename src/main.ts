@@ -327,9 +327,13 @@ function askableOutfitIds(): string[] {
   return folderWardrobe.ids(stage.avatar.modelGeneration);
 }
 
+function canShowMove(): boolean {
+  return !portraitOnly.value && (stage?.avatar.canShowMoves() ?? false);
+}
+
 function turnConfig(toolsOff: boolean): RoomConfig | null {
   const turn = turns.tag(config, handsFree?.isOn() ?? false);
-  return turn && { ...turn, toolsOff, outfitIds: askableOutfitIds() };
+  return turn && { ...turn, toolsOff, outfitIds: askableOutfitIds(), moves: canShowMove() };
 }
 
 const speech = new VoicedSpeech({
@@ -365,8 +369,8 @@ const streamOutput = setupStream(
   },
 );
 
-function quietRequest(messages: ChatMessage[], signal: AbortSignal) {
-  return recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true, unremembered: true, outfitIds: [] }, messages, signal, SERVER_CHECK_WAIT_MS));
+function sendQuietly(messages: ChatMessage[], signal: AbortSignal, outfitIds?: readonly string[]) {
+  return recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true, unremembered: true, outfitIds }, messages, signal, SERVER_CHECK_WAIT_MS));
 }
 
 function playAskedMove(move: Move): string | null {
@@ -377,7 +381,7 @@ function playAskedMove(move: Move): string | null {
 
 const moves = setupMoves(
   { toggle: element<HTMLButtonElement>("gestures-toggle"), panel: element("gestures-panel") },
-  { request: quietRequest, ready: () => config !== null && presence.inRoom, play: playAskedMove, storage: localStorage },
+  { request: (messages, signal) => sendQuietly(messages, signal), ready: () => config !== null && presence.inRoom, play: playAskedMove, storage: localStorage },
 );
 
 const conversation = new Conversation({
@@ -924,7 +928,7 @@ function holdSpeech(text: string, film: boolean): void {
 function setupComments(): Together {
   return setupTogether({
     toggle: dom.together,
-    request: quietRequest,
+    request: (messages, signal) => sendQuietly(messages, signal, []),
     ready: () => config !== null && presence.inRoom,
     busy: () => conversation.isBusy(),
     personSpeaking: () => dom.ptt.dataset.active === "true" || dom.handsFree.dataset.state === "hearing",

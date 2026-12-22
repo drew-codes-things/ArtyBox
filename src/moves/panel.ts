@@ -11,6 +11,7 @@ const TOO_SLOW = "No answer in time. Try again.";
 const UNREADY = "Set up the connection first.";
 const NO_WORDS = "Type what the move should be first.";
 const NOTHING_MADE = "Make a move first, then save it.";
+const NOT_DELETED = "Not deleted: the storage of this browser is full or blocked.";
 const SAVE_NOTICES: Record<SaveOutcome, string> = {
   saved: "Saved.",
   name: "Use a new name of letters, numbers, spaces, apostrophes and hyphens.",
@@ -89,7 +90,7 @@ export function setupMoves(elements: MovesElements, host: MovesHost): MovesContr
 
   function remove(removed: string): void {
     const place = readSavedMoves(host.storage).findIndex((move) => move.name === removed);
-    deleteMove(host.storage, removed);
+    if (!deleteMove(host.storage, removed)) return say(NOT_DELETED);
     showList()[place]?.focus();
     say(`Deleted ${removed}.`);
   }

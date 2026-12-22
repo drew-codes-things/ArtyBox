@@ -296,6 +296,24 @@ describe("the limits of the player", () => {
     expect(fastest).toBeLessThanOrEqual(SWAY_PER_SECOND * HIPS_AT_FULL_SWAY * scale * SLACK);
   });
 
+  it("brings the hips back no faster than its sway rate when stopped far out", async () => {
+    const vrm = await loadPlaceholder(1);
+    const player = playerFor(vrm);
+    const { scale } = measureBody(vrm, mirroredOf(vrm));
+    const hips = bone(vrm, "hips");
+    expect(player.play({ steps: [{ seconds: 4, sway: 3 }, { seconds: 1 }] })).toBe(true);
+    for (let count = 0; count < 270; count += 1) frame(vrm, player);
+    let previous = hips.position.x;
+    let fastest = 0;
+    player.stop();
+    play(vrm, player, () => {
+      fastest = Math.max(fastest, Math.abs(hips.position.x - previous) / FRAME);
+      previous = hips.position.x;
+    });
+    expect(fastest).toBeGreaterThan(0.1);
+    expect(fastest).toBeLessThanOrEqual(SWAY_PER_SECOND * HIPS_AT_FULL_SWAY * scale * SLACK);
+  });
+
   it("takes no second move while it is busy", async () => {
     const player = playerFor(await loadPlaceholder(1));
     expect(player.play(turnedHead)).toBe(true);

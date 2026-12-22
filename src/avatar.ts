@@ -695,6 +695,11 @@ export class Avatar {
     return true;
   }
 
+  canShowMoves(): boolean {
+    const isHeldByLoop = this.keepsTheBody() && this.activeAction!.loop !== THREE.LoopOnce;
+    return this.isReady && !this.reducedMotion && !this.bodyHeld && !isHeldByLoop;
+  }
+
   playMove(move: Move): boolean {
     if (!this.vrm || this.reducedMotion || this.bodyHeld || this.isGesturing()) return false;
     return this.moves.play(move, this.armSpread);

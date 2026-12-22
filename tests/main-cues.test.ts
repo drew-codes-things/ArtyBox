@@ -46,6 +46,7 @@ vi.mock("../src/avatar", () => ({
     triggerGesture = vi.fn(() => true);
     playCuedGesture = vi.fn(() => true);
     playCuedMove = vi.fn(() => true);
+    canShowMoves = vi.fn(() => true);
     stopMove = vi.fn();
     reserveLoad = () => 1;
     isCurrentLoad = () => true;
@@ -299,6 +300,22 @@ describe("the page and the cues of a reply", () => {
     expect(view.created((element) => element.className === "addons-status").textContent).toBe("Moves are not shown in portrait mode.");
   });
 
+  it("says that the panel cannot play a move under reduced motion", async () => {
+    const view = await openPage({ "artybox.reduced-motion": "1" });
+    view.created((element) => element.textContent === "Play Shrug").dispatch("click");
+    expect(view.created((element) => element.className === "addons-status").textContent).toBe("Reduce motion is on, so moves are not played.");
+  });
+
+  it("closes the moves panel when the menu is closed", async () => {
+    const view = await openPage();
+    view.byId("tools-toggle").dispatch("click");
+    view.byId("gestures-panel").hidden = true;
+    view.byId("gestures-toggle").dispatch("click");
+    expect(view.byId("gestures-panel").hidden).toBe(false);
+    view.byId("tools-toggle").dispatch("click");
+    expect(view.byId("gestures-panel").hidden).toBe(true);
+  });
+
   it("calls off a move that is being asked for when Stop is pressed", async () => {
     const view = await openPage();
     view.brain.answers = false;
@@ -391,9 +408,25 @@ describe("the page and the cues of a reply", () => {
     view.choose("portrait-mode", true);
     await view.send("Hi.");
     expect(view.bodies.map((body) => body.reply_tags)).toEqual([
-      { version: 1, outfits: ["evening", "day"] },
+      { version: 1, outfits: ["evening", "day"], moves: true },
       { version: 1, outfits: [] },
     ]);
+  });
+
+  it("leaves moves out while the character cannot show one", async () => {
+    const view = await openPage();
+    page.avatar!.canShowMoves.mockReturnValue(false);
+    await view.send("Hi.");
+    expect(view.bodies[0].reply_tags).toEqual({ version: 1, outfits: ["evening", "day"] });
+  });
+
+  it("asks for no reply tags when the Moves panel asks for a move", async () => {
+    const view = await openPage();
+    view.brain.answers = false;
+    view.created((element) => element.className === "moves-words").value = "bow";
+    view.created((element) => element.textContent === "Make and play").dispatch("click");
+    await vi.waitFor(() => expect(view.bodies).toHaveLength(1));
+    expect(view.bodies[0]).not.toHaveProperty("reply_tags");
   });
 
   it("tells a plain server nothing", async () => {

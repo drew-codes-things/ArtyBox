@@ -86,6 +86,7 @@ vi.mock("../src/avatar", async () => {
       playCuedGesture = () => true;
       setSpeech = () => undefined;
       stopSpeechMotion = () => undefined;
+      stopMove = () => undefined;
       update = () => undefined;
       holdForPhoto = () => void (seen.holds += 1);
       releasePhoto = () => void (seen.releases += 1);

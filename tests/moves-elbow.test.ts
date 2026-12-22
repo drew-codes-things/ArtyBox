@@ -1,9 +1,11 @@
 import * as THREE from "three";
+import type { VRM } from "@pixiv/three-vrm";
 import { describe, expect, it } from "vitest";
 import { isMirroredFrame, type ArmSide } from "../src/wave";
-import { ANGLE_LIMITS, type MoveStep } from "../src/moves/format";
+import { ANGLE_LIMITS, type ArmPose, type MoveStep } from "../src/moves/format";
+import { MovePlayer } from "../src/moves/player";
 import { SIDES, measureBody, posturesOf, type Body } from "../src/moves/solve";
-import { loadPlaceholder } from "./helpers/move-rig";
+import { loadPlaceholder, relax } from "./helpers/move-rig";
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 const AHEAD = new THREE.Vector3(0, 0, 1);
@@ -31,6 +33,66 @@ function frontwardness(upper: THREE.Vector3, lower: THREE.Vector3): number {
   const bend = lower.clone().addScaledVector(upper, -lower.dot(upper)).normalize();
   return bend.dot(front);
 }
+
+const FRAME = 1 / 60;
+const CLEARLY_BENT = Math.sin(THREE.MathUtils.degToRad(10));
+const WAY_ELBOWS = [20, 90, ANGLE_LIMITS.arm.elbow[1]];
+
+function stepped([min, max]: readonly [number, number], by: number): number[] {
+  return degrees([0, Math.floor((max - min) / by)]).map((index) => min + index * by);
+}
+
+function leastFrontOnTheWay(vrm: VRM, side: ArmSide, poses: readonly ArmPose[], stopAfter = Infinity): number {
+  const mirrored = isMirroredFrame(vrm.humanoid.getNormalizedBoneNode("rightLowerArm")!.position.x);
+  const inModel = (turn: THREE.Quaternion) => (mirrored ? new THREE.Quaternion(-turn.x, turn.y, -turn.z, turn.w) : turn.clone());
+  const node = (bone: "UpperArm" | "LowerArm" | "Hand") => vrm.humanoid.getNormalizedBoneNode(`${side}${bone}`)!;
+  const toward = (bone: "LowerArm" | "Hand") => {
+    const at = node(bone).position.clone().normalize();
+    return mirrored ? new THREE.Vector3(-at.x, at.y, -at.z) : at;
+  };
+  relax(vrm);
+  const player = new MovePlayer();
+  player.attach(vrm, mirrored);
+  expect(player.play({ steps: poses.map((pose) => ({ seconds: 1, [`${side}Arm`]: pose })) })).toBe(true);
+  let least = 1;
+  for (let count = 0; player.active; count += 1) {
+    if (count === stopAfter) player.stop();
+    player.restore();
+    player.apply(FRAME);
+    const upperTurn = inModel(node("UpperArm").quaternion);
+    const upper = toward("LowerArm").applyQuaternion(upperTurn);
+    const lower = toward("Hand").applyQuaternion(upperTurn.multiply(inModel(node("LowerArm").quaternion)));
+    if (lower.clone().addScaledVector(upper, -lower.dot(upper)).length() > CLEARLY_BENT) least = Math.min(least, frontwardness(upper, lower));
+  }
+  return least;
+}
+
+describe.each([0, 1] as const)("the elbow of a VRM %i character while it moves", (version) => {
+  it("stays forward on the whole way from rest to every arm pose and back", async () => {
+    const vrm = await loadPlaceholder(version);
+    let worst = { front: 1, at: "" };
+    for (const raise of stepped(ANGLE_LIMITS.arm.raise, 10)) {
+      for (const forward of stepped(ANGLE_LIMITS.arm.forward, 10)) {
+        for (const elbow of WAY_ELBOWS) {
+          const front = leastFrontOnTheWay(vrm, "right", [{ raise, forward, elbow }]);
+          if (front < worst.front) worst = { front, at: `raise ${raise}, forward ${forward}, elbow ${elbow}` };
+        }
+      }
+    }
+    expect(worst.front, worst.at).toBeGreaterThan(0);
+  }, 120_000);
+
+  it.each(SIDES)("stays forward between two poses of the %s arm and when stopped on the way", async (side) => {
+    const vrm = await loadPlaceholder(version);
+    const high: ArmPose = { raise: 150, forward: 90, elbow: 90 };
+    const back: ArmPose = { raise: 170, forward: 100, elbow: 140 };
+    const low: ArmPose = { raise: 40, forward: -20, elbow: 110 };
+    for (const poses of [[high, low], [low, back], [back, high]]) {
+      expect(leastFrontOnTheWay(vrm, side, poses)).toBeGreaterThan(0);
+      expect(leastFrontOnTheWay(vrm, side, poses, 80)).toBeGreaterThan(0);
+    }
+  });
+});
 
 describe.each(SIDES)("the %s elbow over every allowed arm angle", (side) => {
   it("never bends backwards and never jumps between neighbouring angles", async () => {
