@@ -178,6 +178,36 @@ describe("words that other languages use too", () => {
   });
 });
 
+describe("where a long reply is cut into parts", () => {
+  const isSettled = (reply: string): boolean => {
+    const growing = new GrowingMouthTrack();
+    const first = growing.build(reply, buildTimeline(reply, 50), 50)[0];
+    return growing.build(`${reply}x`, buildTimeline(`${reply}x`, 50), 50)[0] === first;
+  };
+
+  it("cuts at a space after the end of a sentence, not after any other word", () => {
+    expect(isSettled("moo. ")).toBe(true);
+    expect(isSettled("moo, ")).toBe(false);
+  });
+
+  it("cuts at a space once a sentence has grown long", () => {
+    expect(isSettled("moo ".repeat(100))).toBe(true);
+    expect(isSettled("moo ".repeat(99))).toBe(false);
+  });
+
+  it("cuts a very long word, but never through an emoji", () => {
+    expect(isSettled("a".repeat(800))).toBe(true);
+    expect(isSettled("a".repeat(799))).toBe(false);
+    const reply = `a${"😀".repeat(450)}`;
+    expect(buildMouthTrack(reply, 50)).toHaveLength(buildTimeline(reply, 50).length);
+  });
+
+  it("places a later part by characters, not by the units of an emoji", () => {
+    const reply = "😀. Ich.";
+    expect(buildMouthTrack(reply, 50)[3].startMs).toBeCloseTo(buildTimeline(reply, 50)[3].startMs);
+  });
+});
+
 describe("long text", () => {
   const streamed = (reply: string): TextTimedSpeech => {
     const speech = new TextTimedSpeech(50);
@@ -558,6 +588,31 @@ describe("guards", () => {
     const learnt = (clean as unknown as { voice: Map<VowelShape, Float64Array> }).voice.get(shape)!;
     voice.set(shape, learnt.map((level, band) => level + (bands.includes(band) ? shiftDb : 0)));
   };
+
+  const boosted = (spectrum: Spectrum, fromHz: number, toHz: number, db: number): Spectrum => ({
+    ...spectrum,
+    decibels: spectrum.decibels.map((level, bin) => (bin * BIN_HZ >= fromHz && bin * BIN_HZ < toHz ? level + db : level)),
+  });
+
+  it("still hears a vowel when one band holds no sound at all", () => {
+    const cut = boosted(voiced(SPOKEN_VOWELS.aa, 120), 2500, 3500, -Infinity);
+    expect(new VowelListener().hear(cut)).toEqual({ kind: "vowel", shape: "aa" });
+  });
+
+  it("decides between oo and ih by the second formant when the nearest shape is one of them", () => {
+    const sound = boosted(boosted(voiced(SPOKEN_VOWELS.ih, 120), 650, 950, 18), 150, 400, -8);
+    expect(new VowelListener().hear(sound)).toEqual({ kind: "vowel", shape: "ou" });
+  });
+
+  it("asks the same of a low first formant that is not near ee", () => {
+    for (const f2 of [1200, 1500]) expect(new VowelListener().hear(voiced([260, f2, 2400], 120))).toEqual({ kind: "vowel", shape: "ou" });
+    for (const f2 of [1700, 1800]) expect(new VowelListener().hear(voiced([400, f2, f2 + 700], 120))).toEqual({ kind: "vowel", shape: "ee" });
+  });
+
+  it("does not guess between oo and ih when the second formant is in neither place", () => {
+    const sound = boosted(voiced(SPOKEN_VOWELS.ih, 120), 800, 1750, 10);
+    expect(new VowelListener().hear(sound)).toEqual({ kind: "unsure" });
+  });
 
   it("corrects a voice by a limited amount only", () => {
     const listener = new VowelListener();
