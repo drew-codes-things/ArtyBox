@@ -38,6 +38,7 @@ const GLANCE_YAW = 0.22;
 const GLANCE_PITCH = 0.08;
 const POSE_SMOOTHING = 6;
 const BIG_GESTURE_COOLDOWN_S = 45;
+export const CLIP_SPACING_S = 2;
 const CHECK_COOLDOWN_S = 6;
 const NOD_PERIOD_S = 2.4;
 const SHIFT_PERIOD_S = 11;
@@ -112,6 +113,9 @@ export class Avatar {
   private stillUnderReducedMotion = new WeakSet<THREE.AnimationClip>();
   private calmClips = new WeakSet<THREE.AnimationClip>();
   private returnTo: THREE.AnimationClip | null = null;
+  private waitingClip: { clip: THREE.AnimationClip; loop: boolean } | null = null;
+  private sinceClipStart = Infinity;
+  private sinceMovingStart = Infinity;
   private readonly clipFade = new PoseFade();
   private readonly gestureLayer = new PoseLayer();
   private settledLoad = 0;
@@ -253,6 +257,9 @@ export class Avatar {
     this.itemLooks.clear();
     this.activeAction = null;
     this.returnTo = null;
+    this.waitingClip = null;
+    this.sinceClipStart = Infinity;
+    this.sinceMovingStart = Infinity;
     this.clipFade.attach(this.humanoidJoints(vrm));
     this.restHipsY = null;
     this.springsNeedReset = true;
@@ -353,7 +360,8 @@ export class Avatar {
   clearUserClips(isKept: (id: string) => boolean = () => false): void {
     for (const [id, clip] of this.userClips) {
       if (isKept(id)) continue;
-      if (this.activeAction?.getClip() === clip) this.stopClips();
+      if (this.activeAction?.getClip() === clip) this.endClips();
+      if (this.waitingClip?.clip === clip) this.waitingClip = null;
       if (this.returnTo === clip) this.returnTo = null;
       this.mixer?.uncacheClip(clip);
       this.userClips.delete(id);
@@ -369,7 +377,7 @@ export class Avatar {
     if (!clip) return false;
     if (playback.holdsStill) this.stillUnderReducedMotion.add(clip);
     if (playback.calm) this.calmClips.add(clip);
-    return this.runClip(clip, playback.loop);
+    return this.chooseClip(clip, playback.loop);
   }
 
   isWaving(): boolean {
@@ -391,12 +399,27 @@ export class Avatar {
 
   playClip(name: string, loop: boolean): boolean {
     const clip = this.clips.get(name);
-    return clip !== undefined && this.runClip(clip, loop);
+    return clip !== undefined && this.chooseClip(clip, loop);
+  }
+
+  private chooseClip(clip: THREE.AnimationClip, loop: boolean): boolean {
+    if (!this.mixer) return false;
+    this.waitingClip = null;
+    if (this.activeAction?.getClip() === clip && this.activeAction.isRunning()) return true;
+    if (this.sinceClipStart >= CLIP_SPACING_S) return this.runClip(clip, loop);
+    this.waitingClip = { clip, loop };
+    return true;
+  }
+
+  private startWaitingClip(): void {
+    const waiting = this.waitingClip;
+    if (!waiting || this.sinceClipStart < CLIP_SPACING_S) return;
+    this.waitingClip = null;
+    this.runClip(waiting.clip, waiting.loop);
   }
 
   private runClip(clip: THREE.AnimationClip, loop: boolean): boolean {
     if (!this.mixer) return false;
-    if (this.activeAction?.getClip() === clip && this.activeAction.isRunning()) return true;
     this.beginClipChange();
     const next = this.mixer.clipAction(clip);
     next.reset();
@@ -404,7 +427,11 @@ export class Avatar {
     next.clampWhenFinished = false;
     next.play();
     this.activeAction = next;
-    if (!this.isCalmClip(clip)) this.gesture = null;
+    this.sinceClipStart = 0;
+    if (!this.isCalmClip(clip)) {
+      this.sinceMovingStart = 0;
+      this.gesture = null;
+    }
     return true;
   }
 
@@ -435,15 +462,17 @@ export class Avatar {
     if (!action || action.loop !== THREE.LoopOnce || action.paused) return;
     if (action.time + deltaSeconds < action.getClip().duration) return;
     if (this.returnTo) this.runClip(this.returnTo, true);
-    else this.stopClips();
+    else this.endClips();
   }
 
   settleInIdle(): void {
+    this.waitingClip = null;
     if (this.keepsTheBody()) {
       if (this.returnTo) this.runClip(this.returnTo, true);
       else {
-        this.stopClips();
-        this.playClip("idle", true);
+        const idle = this.clips.get("idle");
+        this.endClips();
+        if (idle) this.runClip(idle, true);
       }
     }
     this.clipFade.cancel();
@@ -543,6 +572,11 @@ export class Avatar {
   }
 
   stopClips(): void {
+    this.waitingClip = null;
+    this.endClips();
+  }
+
+  private endClips(): void {
     this.beginClipChange();
     this.activeAction = null;
   }
@@ -559,7 +593,7 @@ export class Avatar {
   }
 
   triggerGesture(name: GestureName): boolean {
-    if (!this.vrm || this.gesture || this.keepsTheBody()) return false;
+    if (!this.vrm || this.gesture || this.waitingClip || this.keepsTheBody()) return false;
     if (this.reducedMotion && BIG_GESTURES.has(name)) return false;
     if (BIG_GESTURES.has(name) && this.clock - this.lastBigGestureAt < BIG_GESTURE_COOLDOWN_S) return false;
     if (name === "check" && this.clock - this.lastCheckAt < CHECK_COOLDOWN_S) return false;
@@ -574,7 +608,8 @@ export class Avatar {
 
   private playGestureClip(name: GestureName): boolean {
     const interrupted = this.clipIsDriving() ? this.activeAction!.getClip() : null;
-    if (!this.playClip(name, false)) return false;
+    const clip = this.clips.get(name);
+    if (!clip || this.sinceMovingStart < CLIP_SPACING_S || !this.runClip(clip, false)) return false;
     this.returnTo = interrupted;
     return true;
   }
@@ -595,10 +630,13 @@ export class Avatar {
     if (name === "check") this.lastCheckAt = this.clock;
   }
 
-  update(deltaSeconds: number): void {
+  update(deltaSeconds: number, realSeconds = deltaSeconds): void {
     if (!this.vrm) return;
     this.clock += deltaSeconds;
+    this.sinceClipStart += realSeconds;
+    this.sinceMovingStart += realSeconds;
     this.finishEndingClip(deltaSeconds);
+    this.startWaitingClip();
     this.restoreLayers();
     this.holdStillIfAsked();
     this.mixer?.update(deltaSeconds);

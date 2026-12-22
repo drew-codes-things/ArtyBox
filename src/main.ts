@@ -392,7 +392,7 @@ function advance(now: number, draw: boolean): void {
     direction.tick(deltaSeconds);
     together?.animate(stage.avatar, stage.room, deltaSeconds, reducedMotion.value);
     stage.avatar.setSpeech(result.level, lastSpoken);
-    stage.avatar.update(deltaSeconds);
+    stage.avatar.update(deltaSeconds, elapsedMs / 1000);
     stage.room.setAmbience(result.level);
     stage.room.setMood(result.emotion);
     stage.room.setWaving(stage.avatar.isWaving());

@@ -20,14 +20,15 @@ describe("an animation that is already playing", () => {
     const avatar = new Avatar({ reducedMotion: false });
     const root = new THREE.Group();
     const mixer = new THREE.AnimationMixer(root);
-    Object.assign(avatar, { mixer });
+    const vrm = { humanoid: { getNormalizedBoneNode: () => null }, update: () => undefined };
+    Object.assign(avatar, { mixer, vrm });
     const clip = new THREE.AnimationClip("wave", 2, [new THREE.NumberKeyframeTrack(".position[x]", [0, 2], [0, 1])]);
     avatar.addUserClip("wave", clip);
     expect(avatar.playUserClip("wave")).toBe(true);
     mixer.update(1);
     expect(avatar.playUserClip("wave")).toBe(true);
     expect(mixer.clipAction(clip).time).toBe(1);
-    mixer.update(1.5);
+    avatar.update(1.5, 2.5);
     expect(avatar.playUserClip("wave")).toBe(true);
     expect(mixer.clipAction(clip).time).toBe(0);
   });
