@@ -6,8 +6,8 @@ export const RED_STEP = 20;
 const RED_SCALE = 320;
 const LISTED_CELLS = 4;
 const VIEW_FIELD = { width: 341, height: 256 };
-const WIDE_WINDOW = 1920;
-export const LARGEST_SAFE_SHARE = 0.25;
+const DESKTOP_WINDOW_WIDTH = 1920;
+const PHONE_WINDOW_WIDTH = 390;
 
 export interface FlashReport {
   luminance: number;
@@ -71,7 +71,7 @@ export class FlashMeter {
 
   constructor(
     private readonly width: number,
-    height: number,
+    private readonly height: number,
     private readonly cellSize: number,
     private readonly framesPerSecond: number,
   ) {
@@ -113,7 +113,8 @@ export class FlashMeter {
   }
 
   private largestShare(over: readonly number[]): number {
-    const scale = this.width / WIDE_WINDOW / this.cellSize;
+    const windowWidth = this.width > this.height ? DESKTOP_WINDOW_WIDTH : PHONE_WINDOW_WIDTH;
+    const scale = this.width / windowWidth / this.cellSize;
     const field = { columns: VIEW_FIELD.width * scale, rows: VIEW_FIELD.height * scale };
     let most = 0;
     for (let frame = 0; frame < this.frames; frame += 1) {

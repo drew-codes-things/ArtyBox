@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { FlashMeter, LARGEST_SAFE_SHARE } from "./flash/meter";
+import { FlashMeter } from "./flash/meter";
 
 const SIDE = 4;
 const RATE = 30;
+const LARGEST_SAFE_SHARE = 0.25;
 
 function solid(red: number, green: number, blue: number): number[] {
   return Array.from({ length: SIDE * SIDE }, () => [red, green, blue, 255]).flat();

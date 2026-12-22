@@ -13,6 +13,7 @@ import { FlashMeter, type FlashReport } from "./meter";
 
 const FRAMES_PER_SECOND = 30;
 const CELL_PIXELS = Number(new URLSearchParams(window.location.search).get("cell") ?? 10);
+const AREA_CELL_PIXELS = CELL_PIXELS / 2;
 const SETTLE_SECONDS = 3;
 const STARTER_SECONDS = 6;
 const LIVELY_CLIPS = new Set(["laugh", "clap", "bow", "stretch", "dance-sway", "dance-step", "dance-twist"].map((name) => `starter:${name}`));
@@ -33,10 +34,10 @@ const room = new Room(canvas, false, "starry");
 const avatar = new Avatar({ reducedMotion: false });
 room.scene.add(avatar.root);
 
-function newMeter(framesPerSecond: number): FlashMeter {
+function newMeter(framesPerSecond: number, cellPixels = CELL_PIXELS): FlashMeter {
   copy.width = window.innerWidth;
   copy.height = window.innerHeight;
-  return new FlashMeter(copy.width, copy.height, CELL_PIXELS, framesPerSecond);
+  return new FlashMeter(copy.width, copy.height, cellPixels, framesPerSecond);
 }
 
 function sample(meter: FlashMeter, source: CanvasImageSource | null): void {
@@ -63,11 +64,13 @@ async function show(url: string): Promise<void> {
 
 async function measure(seconds: number, step: (frame: number) => void | Promise<void> = () => undefined): Promise<FlashReport> {
   const meter = newMeter(FRAMES_PER_SECOND);
+  const areaMeter = newMeter(FRAMES_PER_SECOND, AREA_CELL_PIXELS);
   for (let frame = 0; frame < seconds * FRAMES_PER_SECOND; frame += 1) {
     await step(frame);
     sample(meter, draw() ? canvas : null);
+    sample(areaMeter, null);
   }
-  return meter.report();
+  return { ...meter.report(), share: areaMeter.report().share };
 }
 
 async function settle(background: BackgroundId, scenery: SceneryChoice, view: CameraMode = "close"): Promise<void> {
