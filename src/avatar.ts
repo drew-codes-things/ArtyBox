@@ -295,6 +295,7 @@ export class Avatar {
 
   private applyPhoto(vrm: VRM, hold: PhotoHold, deltaSeconds: number): void {
     const expressions = vrm.expressionManager;
+    if (this.springsNeedReset) this.strikePose(vrm, "relaxed");
     hold.saved ??= {
       pose: capturePose(this.humanoidNodes(vrm)),
       expressions: new Map(PHOTO_EXPRESSION_NAMES.map((name) => [name, expressions?.getValue(name) ?? 0])),
@@ -306,6 +307,7 @@ export class Avatar {
       const face = FACE_EXPRESSIONS.find((candidate) => candidate === name);
       expressions?.setValue(name, chosen ? (face ? chosen[face] : 0) : saved);
     }
+    this.resetSpringsAfterFirstPose(vrm);
     vrm.update(deltaSeconds);
   }
 
