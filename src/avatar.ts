@@ -14,6 +14,7 @@ import { FACE_EXPRESSIONS, NEUTRAL_FACE, easeFace, faceFor, type FaceWeights } f
 import type { Emotion } from "./speech";
 import { SpeechMotion } from "./speechmotion";
 import { SpeechOverlay } from "./speechoverlay";
+import { PoseFade } from "./poselayers";
 
 const MAX_REST_UPPER_FOR_SPREAD = 0.35;
 const HAND_BAND_MARGIN = 0.1;
@@ -119,6 +120,7 @@ export class Avatar {
   private loader = new GLTFLoader(this.loadingManager);
   private loads = new LatestOnly();
   private settledLoad = 0;
+  private readonly clipFade = new PoseFade();
 
   constructor(options: AvatarOptions) {
     this.reducedMotion = options.reducedMotion;
@@ -228,9 +230,15 @@ export class Avatar {
     this.userClips.clear();
     this.attachedItems.clear();
     this.activeAction = null;
+    this.clipFade.attach(this.humanoidJoints(vrm));
     this.restHipsY = null;
     this.springsNeedReset = true;
     this.speechBody.attach(vrm, this.mirroredFrame);
+  }
+
+  private humanoidJoints(vrm: VRM): THREE.Object3D[] {
+    const bones = Object.keys(vrm.humanoid.humanBones) as VRMHumanBoneName[];
+    return bones.flatMap((bone) => vrm.humanoid.getNormalizedBoneNode(bone) ?? []);
   }
 
   dispose(): void {
@@ -353,15 +361,33 @@ export class Avatar {
 
   private runClip(clip: THREE.AnimationClip, loop: boolean): boolean {
     if (!this.mixer) return false;
-    this.speechBody.restore();
+    this.beginClipChange();
     const next = this.mixer.clipAction(clip);
     next.reset();
     next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
     next.clampWhenFinished = false;
-    if (this.activeAction && this.activeAction !== next) next.crossFadeFrom(this.activeAction, 0.3, false);
     next.play();
     this.activeAction = next;
     return true;
+  }
+
+  private beginClipChange(): void {
+    if (this.reducedMotion || this.springsNeedReset) this.clipFade.cancel();
+    else this.clipFade.begin();
+    this.restoreLayers();
+    this.mixer?.stopAllAction();
+  }
+
+  private restoreLayers(): void {
+    this.clipFade.restore();
+    this.speechBody.restore();
+  }
+
+  private finishEndingClip(deltaSeconds: number): void {
+    const action = this.activeAction;
+    if (!action || action.loop !== THREE.LoopOnce || action.paused) return;
+    if (action.time + deltaSeconds < action.getClip().duration) return;
+    this.stopClips();
   }
 
   async loadItemScene(blob: Blob): Promise<THREE.Object3D> {
@@ -427,8 +453,7 @@ export class Avatar {
   }
 
   stopClips(): void {
-    this.speechBody.restore();
-    this.mixer?.stopAllAction();
+    this.beginClipChange();
     this.activeAction = null;
   }
 
@@ -465,7 +490,8 @@ export class Avatar {
   update(deltaSeconds: number): void {
     if (!this.vrm) return;
     this.clock += deltaSeconds;
-    this.speechBody.restore();
+    this.finishEndingClip(deltaSeconds);
+    this.restoreLayers();
     this.holdStillIfAsked();
     this.mixer?.update(deltaSeconds);
     this.updateBlink(deltaSeconds);
@@ -473,6 +499,7 @@ export class Avatar {
     this.ageGesture(deltaSeconds);
     if (!this.clipIsDriving()) this.updatePose(deltaSeconds);
     this.updateSpeechMotion(deltaSeconds);
+    this.clipFade.apply(deltaSeconds);
     this.applyMouth();
     this.applyFace(deltaSeconds);
     this.resetSpringsAfterFirstPose(this.vrm);
