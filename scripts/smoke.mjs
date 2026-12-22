@@ -85,6 +85,7 @@ const MIN_TAP_TARGET_PX = 44;
 const DRAWN_FRAMES = 3;
 const nextDrawnFrames = `new Promise((resolve) => { let left = ${DRAWN_FRAMES}; const tick = () => { left -= 1; if (left <= 0) resolve(true); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`;
 const MAX_TOOLBAR_ROWS = 3;
+const NARROW_PHONES = [320, 360].map((width) => ({ width, height: 640, mobile: true }));
 const GL_COUNTER_SOURCE = `(() => { const counts = { created: 0, deleted: 0, programs: 0 }; window.__gl = counts; for (const name of ["WebGLRenderingContext", "WebGL2RenderingContext"]) { const proto = window[name] && window[name].prototype; if (!proto) continue; const makeProgram = proto.createProgram; proto.createProgram = function () { counts.programs += 1; return makeProgram.apply(this, arguments); }; const create = proto.createBuffer; const remove = proto.deleteBuffer; proto.createBuffer = function () { counts.created += 1; return create.apply(this, arguments); }; proto.deleteBuffer = function (buffer) { if (buffer) counts.deleted += 1; return remove.apply(this, arguments); }; } })()`;
 const ROW_GAP_PX = 10;
 const toolbarRows = `(() => { const tops = [...document.querySelectorAll(".tools > *")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => r.top).sort((a, b) => a - b); return tops.filter((top, index) => index === 0 || top - tops[index - 1] > ${ROW_GAP_PX}).length; })()`;
@@ -188,6 +189,18 @@ async function phone(cdp) {
   await cdp.screenshot("phone-streaming.png");
   await checkLongCaption(cdp, "phone", viewport);
   await cdp.evaluate("document.getElementById('stop').click()");
+}
+
+async function phoneNarrow(cdp) {
+  for (const viewport of NARROW_PHONES) {
+    const name = `phone ${viewport.width}`;
+    await openPage(cdp, viewport, false);
+    await sleep(800);
+    const controls = await cdp.evaluate(`[...document.querySelectorAll(".tools > *")].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => ({ left: r.left, right: r.right, top: r.top, height: r.height }))`);
+    check(`${name}: every toolbar control is at least ${MIN_TAP_TARGET_PX}px tall`, controls.every((control) => control.height >= MIN_TAP_TARGET_PX), JSON.stringify(controls.map((control) => control.height)));
+    check(`${name}: the toolbar stays one row inside the viewport`, (await cdp.evaluate(toolbarRows)) === 1 && controls.every((control) => control.left >= 0 && control.right <= viewport.width), JSON.stringify(controls));
+    await cdp.screenshot(`phone-${viewport.width}.png`);
+  }
 }
 
 async function run(cdp, brain, mode) {
@@ -525,6 +538,7 @@ async function main() {
     await run(session.cdp, brain, "scene");
     await run(session.cdp, brain, "portrait");
     await phone(session.cdp);
+    await phoneNarrow(session.cdp);
     await handsFreePhase(session.cdp, brain);
     await checkBackgrounds(session.cdp);
     await connectionPhase(session.cdp, keyed);
