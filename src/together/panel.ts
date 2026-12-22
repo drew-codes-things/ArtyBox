@@ -184,6 +184,7 @@ export function setupTogether(options: TogetherOptions): Together {
   });
   player.addEventListener("seeking", () => watch.interrupt());
   player.addEventListener("play", () => watch.noteStarted());
+  player.addEventListener("volumechange", () => watch.noteSound());
   player.addEventListener("playing", () => watch.startListening());
   player.addEventListener("error", () => {
     if (watch.isOpen()) status.textContent = CANNOT_PLAY_NOTICE;

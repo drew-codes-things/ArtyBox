@@ -82,6 +82,7 @@ export class FakeElement extends FakeTarget {
 export class FakePlayer extends FakeElement {
   src = "";
   volume = 0.7;
+  muted = false;
   currentTime = 0;
   paused = true;
   ended = false;

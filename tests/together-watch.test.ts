@@ -6,7 +6,7 @@ import type { StreamEvent } from "../src/stream";
 import { TurnReporter } from "../src/turnreport";
 import { DUCKED_SHARE, MAX_DUCK_MS, Ducker } from "../src/together/duck";
 import { BeatTracker, CLOCK_CYCLE_SECONDS, LOOK_EVERY_MAX_SECONDS, PersonGlance, SWAY_ANGLE, Sway } from "../src/together/motion";
-import { Watch, mediaKind, type WatchDeps } from "../src/together/watch";
+import { FILM_TAIL_MS, Watch, mediaKind, type WatchDeps } from "../src/together/watch";
 import { TextTimedSpeech } from "../src/visemes";
 import { MAX_SUBTITLE_BYTES } from "../src/together/subtitles";
 
@@ -88,10 +88,10 @@ describe("sway", () => {
 });
 
 function watchRig() {
-  const player = { src: "", volume: 0.8, currentTime: 0, paused: false, ended: false, pause: vi.fn(), play: vi.fn(async () => undefined), load: vi.fn(), removeAttribute: vi.fn() };
+  const player = { src: "", volume: 0.8, muted: false, currentTime: 0, paused: false, ended: false, pause: vi.fn(), play: vi.fn(async () => undefined), load: vi.fn(), removeAttribute: vi.fn() };
   const links = { createObjectURL: vi.fn(() => "blob:film"), revokeObjectURL: vi.fn() };
   const listener = { energy: vi.fn(() => 0.1), close: vi.fn() };
-  const state = { speaking: false, signal: null as AbortSignal | null };
+  const state = { now: 0, speaking: false, signal: null as AbortSignal | null };
   const deps: WatchDeps = {
     player,
     links,
@@ -111,7 +111,7 @@ function watchRig() {
     hush: vi.fn(),
     onDropped: vi.fn(),
     onFailed: vi.fn(),
-    now: () => 0,
+    now: () => state.now,
     random: () => 0.5,
   };
   return { watch: new Watch(deps), player, links, listener, state, deps };
@@ -183,6 +183,124 @@ describe("together session", () => {
     const reading = watch.addSubtitles(new Blob(["00:00:01.000 --> 00:00:02.000\nhi"]));
     watch.close();
     expect(await reading).toBe(0);
+  });
+});
+
+describe("whether the file can be heard", () => {
+  function playing() {
+    const r = watchRig();
+    r.watch.load(film());
+    r.state.now = 60000;
+    return r;
+  }
+
+  it("counts for one and a half seconds after it stops and no longer", () => {
+    const { watch, player, state } = playing();
+    expect(watch.filmAudible()).toBe(true);
+    player.paused = true;
+    state.now += 1500;
+    expect(FILM_TAIL_MS).toBe(1500);
+    expect(watch.filmAudible()).toBe(true);
+    state.now += 1;
+    expect(watch.filmAudible()).toBe(false);
+  });
+
+  it.each([["muted", { muted: true }], ["at volume 0", { volume: 0 }]])("is silent %s, also when paused or started like that", (_name, silent) => {
+    const { watch, player } = playing();
+    Object.assign(player, silent);
+    expect(watch.filmAudible()).toBe(false);
+    watch.noteStarted();
+    watch.tick();
+    expect(watch.filmAudible()).toBe(false);
+    player.paused = true;
+    watch.noteStopped();
+    expect(watch.filmAudible()).toBe(false);
+  });
+
+  it("is heard at once when unmuted, also between two looks", () => {
+    const { watch, player } = playing();
+    player.muted = true;
+    expect(watch.filmAudible()).toBe(false);
+    player.muted = false;
+    watch.noteSound();
+    player.muted = true;
+    expect(watch.filmAudible()).toBe(true);
+  });
+
+  it("is noted on the tick", () => {
+    const { watch, player, state } = playing();
+    watch.tick();
+    state.now += 100;
+    player.paused = true;
+    expect(watch.filmAudible()).toBe(true);
+  });
+
+  it("is noted on the pause", () => {
+    const { watch, player, state } = playing();
+    player.paused = true;
+    watch.noteStopped();
+    state.now += 100;
+    expect(watch.filmAudible()).toBe(true);
+  });
+
+  it("is noted on closing", () => {
+    const { watch } = playing();
+    watch.close();
+    expect(watch.filmAudible()).toBe(true);
+  });
+
+  it("was audible during a hold only if it made a sound", () => {
+    const { watch, player } = playing();
+    player.muted = true;
+    const silent = watch.holdFilm(() => undefined);
+    expect(player.pause).toHaveBeenCalled();
+    player.paused = true;
+    watch.noteStopped();
+    player.paused = false;
+    watch.noteStarted();
+    expect(silent.wasAudible()).toBe(false);
+    player.muted = false;
+    watch.noteSound();
+    player.paused = true;
+    expect(silent.wasAudible()).toBe(true);
+  });
+
+  it("resumes only the film it paused, and only if nobody touched it", () => {
+    const { watch, player } = playing();
+    const hold = () => {
+      player.paused = false;
+      const held = watch.holdFilm(() => undefined);
+      player.paused = true;
+      return held;
+    };
+    hold().release();
+    expect(player.play).toHaveBeenCalledTimes(1);
+    const started = hold();
+    watch.noteStarted();
+    started.release();
+    const replaced = hold();
+    watch.load(film());
+    replaced.release();
+    watch.holdFilm(() => undefined).release();
+    const running = hold();
+    player.paused = false;
+    running.release();
+    expect(player.play).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the volume back when the page is hidden, and lets the timer of the old turn go", () => {
+    vi.useFakeTimers();
+    try {
+      const { watch, player, state } = playing();
+      state.speaking = true;
+      watch.tick();
+      expect(player.volume).toBeLessThan(0.8);
+      watch.hide();
+      expect(player.volume).toBe(0.8);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

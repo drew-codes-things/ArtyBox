@@ -273,6 +273,31 @@ describe("speech beside a playing file", () => {
     expect(room.player.paused).toBe(true);
   });
 
+  it("sends push-to-talk at once over a muted film", async () => {
+    const room = await openRoom();
+    await room.openFilm(false);
+    room.player.muted = true;
+    await room.player.play();
+    room.press();
+    room.release();
+    await room.hear("hello there");
+    expect(room.calls.map((call) => call.body.messages.at(-1)!.content)).toEqual(["hello there"]);
+  });
+
+  it("counts a film unmuted for a moment during push-to-talk", async () => {
+    const room = await openRoom();
+    await room.openFilm(false);
+    room.press();
+    room.player.muted = true;
+    await room.player.play();
+    room.player.muted = false;
+    room.player.dispatch("volumechange");
+    room.player.muted = true;
+    room.release();
+    await room.hear("a film line");
+    expect(room.calls).toHaveLength(0);
+  });
+
   it("plays on when the hold is abandoned", async () => {
     const room = await openRoom();
     await room.openFilm();

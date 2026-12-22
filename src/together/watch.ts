@@ -9,6 +9,7 @@ export interface Player extends VolumeControl {
   readonly currentTime: number;
   readonly paused: boolean;
   readonly ended: boolean;
+  readonly muted: boolean;
   pause(): void;
   play(): Promise<void>;
   load(): void;
@@ -80,7 +81,11 @@ export class Watch {
   }
 
   noteStopped(): void {
-    this.audibleAt = this.deps.now();
+    if (!this.isSilenced()) this.audibleAt = this.deps.now();
+  }
+
+  noteSound(): void {
+    if (this.isPlaying() && !this.isSilenced()) this.audibleAt = this.deps.now();
   }
 
   filmAudible(): boolean {
@@ -90,12 +95,13 @@ export class Watch {
 
   holdFilm(resumeFailed: (error: Error) => void): FilmHold {
     const heard = this.filmAudible();
+    const heldAt = this.deps.now();
     const paused = this.isPlaying();
     if (paused) this.deps.player.pause();
     const { generation, starts } = this;
     const untouched = (): boolean => generation === this.generation && starts === this.starts;
     return {
-      wasAudible: () => heard || starts !== this.starts || this.isPlaying(),
+      wasAudible: () => heard || this.soundedSince(heldAt),
       release: () => {
         if (paused && untouched() && this.deps.player.paused) void this.deps.player.play().catch(resumeFailed);
       },
@@ -185,8 +191,13 @@ export class Watch {
     this.kind = null;
   }
 
-  private noteSound(): void {
-    if (this.isPlaying()) this.audibleAt = this.deps.now();
+  private isSilenced(): boolean {
+    return this.deps.player.muted || this.deps.player.volume === 0;
+  }
+
+  private soundedSince(moment: number): boolean {
+    this.noteSound();
+    return this.audibleAt >= moment;
   }
 
   private moment(): { position: number; playing: boolean } {
