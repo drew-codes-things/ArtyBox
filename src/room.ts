@@ -76,6 +76,7 @@ export class Room {
 
   setPhotoBackdrop(backdrop: PhotoBackdrop, plainColor: string): void {
     this.background.setSceneryHidden(backdrop !== "scene");
+    this.scenery.setHidden(backdrop !== "scene");
     if (backdrop === "plain") this.renderer.setClearColor(plainColor, 1);
     else this.renderer.setClearColor(this.appliedBackground.clearColor, backdrop === "clear" ? 0 : 1);
   }

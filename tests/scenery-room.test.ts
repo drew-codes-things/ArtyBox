@@ -65,4 +65,21 @@ describe("room scenery", () => {
     expect(keyLight(room)).toBe(clean);
     expect(weatherCount(room)).toBe(0);
   });
+
+  function weatherShown(room: Room): boolean[] {
+    return room.scene.children.filter((child) => child.name === "scenery").map((child) => child.visible);
+  }
+
+  it.each(["plain", "clear"] as const)("keeps falling weather out of a %s photo backdrop, then shows it again", (backdrop) => {
+    const room = build();
+    room.setScenery("snow");
+    render(room, 3);
+    room.setPhotoBackdrop(backdrop, "#112233");
+    expect(weatherShown(room)).toEqual([false]);
+    room.setScenery("rain");
+    render(room, 3);
+    expect(weatherShown(room)).toEqual([false]);
+    room.setPhotoBackdrop("scene", "#112233");
+    expect(weatherShown(room)).toEqual([true]);
+  });
 });

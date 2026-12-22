@@ -287,7 +287,7 @@ body[data-mode="portrait"] .touch-keys { display: none; }
 .photo-panel p { margin: 0; flex-basis: 100%; text-align: center; color: var(--dim); }
 .photo-panel p:empty { display: none; }
 
-body[data-photo="on"] :is(.bar, .addons, .status-badge, .notice, .captions, .composer, .touch-keys) { display: none !important; }
+body[data-photo="on"] :is(.bar, .addons, .status-badge, .notice, .captions, .composer, .touch-keys, .health-panel, .outfit-ask, .handsfree, .handsfree-note) { display: none !important; }
 
 body[data-backdrop="clear"] #stage { background: repeating-conic-gradient(#3a3d52 0 25%, #2a2c3e 0 50%) 0 0 / 24px 24px; }
 
