@@ -66,6 +66,9 @@ function rig() {
   const held: string[] = [];
   const muted: boolean[] = [];
   const reply = { on: false, text: "" };
+  const film = { on: false };
+  const heldAsFilm: boolean[] = [];
+  const shown: [string, boolean][] = [];
   const clock = { now: 0 };
   const talkOver = vi.fn(() => {
     reply.on = false;
@@ -83,9 +86,13 @@ function rig() {
     replyText: () => reply.text,
     talkOver,
     send: (text) => sent.push(text),
-    hold: (text) => held.push(text),
+    hold: (text, asFilm) => {
+      held.push(text);
+      heldAsFilm.push(asFilm);
+    },
+    filmAudible: () => film.on,
     onMuted: (is) => muted.push(is),
-    onTranscript: () => undefined,
+    onTranscript: (text, asFilm) => shown.push([text, asFilm]),
     onState: (state) => states.push(state),
     onProblem: (problem) => problems.push(problem),
     onWorking: () => undefined,
@@ -104,7 +111,7 @@ function rig() {
   const speak = (milliseconds = 1000) => feed(syllables(VOICE, SILENCE, milliseconds));
   const hush = () => feed(frames(SILENCE, END_SILENCE_MS + 100));
   const finish = (text: string) => recognizer().handlers.onEnd(text);
-  return { handsFree, mics, recognizers, recognizer, states, problems, sent, held, muted, reply, clock, talkOver, feed, open, speak, hush, finish };
+  return { handsFree, mics, recognizers, recognizer, states, problems, sent, held, muted, reply, film, heldAsFilm, shown, clock, talkOver, feed, open, speak, hush, finish };
 }
 
 describe("hands-free voice", () => {
@@ -461,5 +468,145 @@ describe("a reply starting while the person is already speaking", () => {
       r.hush();
     });
     expect(finished.talkOver).not.toHaveBeenCalled();
+  });
+});
+
+describe("hands-free voice beside a playing file", () => {
+  it("never sends speech that began while the file was audible, even when recognition ends after it stopped", async () => {
+    const room = rig();
+    await room.open();
+    room.film.on = true;
+    room.speak();
+    room.film.on = false;
+    room.hush();
+    room.finish("open the pod bay doors");
+    expect(room.sent).toEqual([]);
+    expect(room.held).toEqual(["open the pod bay doors"]);
+    expect(room.heldAsFilm).toEqual([true]);
+  });
+
+  it("holds speech that starts in a finishing session while the file is audible", async () => {
+    const room = rig();
+    await room.open();
+    room.speak();
+    room.hush();
+    room.film.on = true;
+    room.speak(600);
+    room.film.on = false;
+    room.finish("my own words");
+    room.hush();
+    room.finish("a line from the film");
+    expect(room.sent).toEqual(["my own words"]);
+    expect(room.held).toEqual(["a line from the film"]);
+  });
+
+  it("holds speech whose first sound was over the file, when a new session picks it up", async () => {
+    const room = rig();
+    await room.open();
+    room.speak();
+    room.hush();
+    room.film.on = true;
+    room.feed(frames(VOICE, 120));
+    room.film.on = false;
+    room.finish("my own words");
+    room.speak();
+    room.hush();
+    room.finish("a line from the film");
+    expect(room.held).toEqual(["a line from the film"]);
+  });
+
+  it("keeps the hold when recognition restarts in the middle of the sentence", async () => {
+    const room = rig();
+    await room.open();
+    room.film.on = true;
+    room.speak();
+    room.film.on = false;
+    room.finish("first half");
+    room.speak();
+    room.hush();
+    room.finish("second half");
+    expect(room.sent).toEqual([]);
+    expect(room.held).toEqual(["first half second half"]);
+  });
+
+  it("keeps the film flag over a restart when the file only joined in after the first word", async () => {
+    const room = rig();
+    await room.open();
+    room.speak();
+    room.film.on = true;
+    room.speak(200);
+    room.film.on = false;
+    room.finish("first half");
+    room.recognizer().handlers.onTranscript("second", false);
+    room.speak();
+    room.hush();
+    room.finish("second half");
+    expect(room.shown).toEqual([["first half second", true]]);
+    expect(room.sent).toEqual([]);
+    expect(room.held).toEqual(["first half second half"]);
+  });
+
+  it("forgets the words of a dropped film line and goes on with the later ones", async () => {
+    const room = rig();
+    await room.open();
+    room.film.on = true;
+    room.speak();
+    const first = room.recognizer();
+    first.handlers.onTranscript("a film", false);
+    room.handsFree.skipFilmLine();
+    expect(first.cancelled).toBe(true);
+    first.handlers.onEnd("a film line");
+    room.film.on = false;
+    room.speak(200);
+    room.hush();
+    room.finish("and more");
+    expect(room.sent).toEqual([]);
+    expect(room.held).toEqual(["and more"]);
+  });
+
+  it("does not skip words that are not from the film or not shown yet", async () => {
+    const room = rig();
+    await room.open();
+    room.speak();
+    room.recognizer().handlers.onTranscript("my words", false);
+    room.handsFree.skipFilmLine();
+    room.hush();
+    room.finish("my words");
+    expect(room.sent).toEqual(["my words"]);
+    room.film.on = true;
+    room.speak();
+    room.handsFree.skipFilmLine();
+    room.hush();
+    room.finish("a film line");
+    expect(room.held).toEqual(["a film line"]);
+  });
+
+  it("holds when recognition never ends", async () => {
+    const room = rig();
+    await room.open();
+    room.film.on = true;
+    room.speak();
+    room.recognizer().handlers.onTranscript("a film line", false);
+    room.film.on = false;
+    room.hush();
+    room.feed(frames(SILENCE, END_WAIT_MS + 100));
+    expect(room.held).toEqual(["a film line"]);
+    expect(room.heldAsFilm).toEqual([true]);
+  });
+
+  it("drops what recognition heard of the file before the person spoke, and then sends", async () => {
+    const room = rig();
+    await room.open();
+    room.film.on = true;
+    room.feed(frames(SILENCE, 1000));
+    const during = room.recognizer();
+    room.film.on = false;
+    room.feed(frames(SILENCE, 1000));
+    expect(during.cancelled).toBe(true);
+    room.speak();
+    room.hush();
+    room.finish("pause it there");
+    expect(room.sent).toEqual(["pause it there"]);
+    expect(room.held).toEqual([]);
   });
 });

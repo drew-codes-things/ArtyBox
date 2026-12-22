@@ -1,4 +1,4 @@
-import { Direction, type DirectionDeps } from "./direction";
+import { Direction, FILM_NOTICE, type DirectionDeps } from "./direction";
 import { barInset } from "./shotframing";
 import type { MoveCommand } from "./walk";
 
@@ -33,9 +33,9 @@ export function wireDirection(deps: Pick<DirectionDeps, "stage" | "inView" | "re
     hold.hidden = !direction.enabled;
     hold.setAttribute("aria-pressed", String(!direction.paused));
     moves.hidden = !direction.enabled;
-    const unavailable = !deps.inView();
-    movesNote.textContent = unavailable ? PORTRAIT_REASON : "";
-    for (const { button } of moveButtons) button.disabled = unavailable;
+    const reason = deps.inView() ? (direction.besideFilm ? FILM_NOTICE : "") : PORTRAIT_REASON;
+    movesNote.textContent = reason;
+    for (const { button } of moveButtons) button.disabled = reason !== "";
   };
   const direction: Direction = new Direction({
     ...deps,

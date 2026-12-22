@@ -84,6 +84,11 @@ vi.mock("../src/directorpanel", () => ({
   }),
 }));
 vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
+vi.mock("../src/together/panel", () => ({
+  setupTogether: () => ({
+    filmAudible: () => false, holdFilm: () => ({ release: vi.fn() }), personSaid: vi.fn(), interrupt: vi.fn(), followSpeech: vi.fn(), animate: vi.fn(), close: vi.fn(),
+  }),
+}));
 
 vi.setConfig({ testTimeout: 30000 });
 

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { VRM } from "@pixiv/three-vrm";
 import { describe, expect, it, vi } from "vitest";
 import { Avatar, type AvatarState } from "../src/avatar";
-import { DIRECTOR_KEY, Direction, STILL_NOTICE, type DirectedStage } from "../src/direction";
+import { DIRECTOR_KEY, Direction, FILM_NOTICE, STILL_NOTICE, type DirectedStage } from "../src/direction";
 import { initialOrbit, type OrbitState } from "../src/orbit";
 import type { Figure } from "../src/shotframing";
 import { IDLE_AFTER_SECONDS, USER_QUIET_SECONDS, type ShotName } from "../src/shots";
@@ -75,6 +75,26 @@ describe("camera direction", () => {
     run(5);
     expect(stage.room.setShot).not.toHaveBeenCalled();
     expect(stage.room.setSpot).not.toHaveBeenCalled();
+  });
+
+  it("stands at home beside a film, however it was asked to move, and directs again afterwards", () => {
+    const { direction, stage, seen, run } = rig("1");
+    direction.command("step closer");
+    run(1);
+    expect(seen.spot).not.toEqual({ x: 0, z: 0 });
+    direction.stayBesideFilm(true);
+    expect([seen.spot, seen.shot, stage.avatar.root.rotation.y]).toEqual([{ x: 0, z: 0 }, null, 0]);
+    stage.avatar.root.rotation.y = 0.4;
+    expect(direction.command("step closer")).toBe(true);
+    expect(direction.move("wander")).toBe(true);
+    run(5);
+    expect(seen.notices).toEqual([FILM_NOTICE, FILM_NOTICE]);
+    expect([seen.spot, seen.shot, stage.avatar.root.rotation.y]).toEqual([{ x: 0, z: 0 }, null, 0.4]);
+    direction.stayBesideFilm(false);
+    direction.command("step closer");
+    run(1);
+    expect(seen.shot).not.toBeNull();
+    expect(seen.spot).not.toEqual({ x: 0, z: 0 });
   });
 
   it("remembers the setting", () => {

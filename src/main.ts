@@ -60,6 +60,9 @@ import { HoldTracker, abandonHold } from "./hold";
 import { GestureTracker } from "./gestures";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
+import { HeardLine, heardInFilm } from "./together/heardline";
+import { setupTogether, type Together } from "./together/panel";
+import type { FilmHold } from "./together/watch";
 import { wireDirection } from "./directorpanel";
 import type { VisibilityRules } from "./addons/outfit";
 import { setupStream } from "./mirror/controls";
@@ -93,6 +96,7 @@ const MODEL_PROMPT_ASK = "This server did not list its models. Type the model na
 const PLAIN_NOTICE = "Plain chat server mode: the Arty-only extras are off.";
 const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type one if the server needs it.";
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
+const HELD_FILM_NOTICE = "Not sent: the file was audible, so this may be its sound. Press Send or Drop beside that line.";
 const HELD_SPEECH_NOTICE = "Not sent yet: that may include the reply's own voice or be cut short. Check the message box, then press Send.";
 const FORGOTTEN_NOTICE = "Connection forgotten. Use the Connection button to set a new one.";
 const VOICE_FALLBACK_NOTICES: Partial<Record<VoiceFallback, string>> = {
@@ -117,6 +121,10 @@ const dom = {
   composer: element<HTMLFormElement>("composer"),
   message: element<HTMLInputElement>("message"),
   stop: element<HTMLButtonElement>("stop"),
+  heardLine: element<HTMLElement>("heard-line"),
+  heardWords: element<HTMLElement>("heard-words"),
+  heardSend: element<HTMLButtonElement>("heard-send"),
+  heardDrop: element<HTMLButtonElement>("heard-drop"),
   ptt: element<HTMLButtonElement>("ptt"),
   handsFree: element<HTMLButtonElement>("handsfree"),
   handsFreeNote: element<HTMLElement>("handsfree-note"),
@@ -157,6 +165,7 @@ const dom = {
   setupFile: element<HTMLInputElement>("setup-file"),
   setupNote: element<HTMLElement>("setup-note"),
   connection: element<HTMLButtonElement>("connection"),
+  together: element<HTMLButtonElement>("together-toggle"),
   header: element<HTMLElement>("bar"),
   main: element<HTMLElement>("bottom"),
 };
@@ -215,6 +224,7 @@ function setState(state: AvatarState): void {
   dom.status.textContent = STATE_LABELS[state];
   stage?.avatar.setState(state);
   dom.stop.hidden = !conversation.isBusy();
+  together?.followSpeech();
 }
 
 async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): AsyncGenerator<Event> {
@@ -240,6 +250,7 @@ const serverGate = new SettleGate();
 const turns = new TurnReporter();
 let handsFree: HandsFreeSwitch | null = null;
 let jobHelper: JobHelper | null = null;
+let together: Together | null = null;
 const light = setupHealthLight({
   button: dom.health,
   panel: dom.healthPanel,
@@ -258,9 +269,9 @@ function askableOutfitIds(): string[] {
   return folderWardrobe.ids(stage.avatar.modelGeneration);
 }
 
-function turnConfig(): RoomConfig | null {
+function turnConfig(toolsOff: boolean): RoomConfig | null {
   const turn = turns.tag(config, handsFree?.isOn() ?? false);
-  return turn && { ...turn, outfitIds: askableOutfitIds() };
+  return turn && { ...turn, toolsOff, outfitIds: askableOutfitIds() };
 }
 
 const speech = new VoicedSpeech({
@@ -298,7 +309,7 @@ const streamOutput = setupStream(
 const conversation = new Conversation({
   audio,
   speech,
-  stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, turnConfig, messages, signal, SERVER_CHECK_WAIT_MS)),
+  stream: (messages, signal, toolsOff) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => turnConfig(toolsOff), messages, signal, SERVER_CHECK_WAIT_MS)),
   events: {
     onState: setState,
     onCaption: (spoken) => {
@@ -316,9 +327,9 @@ const conversation = new Conversation({
     },
     onGesture: (name) => portraitOnly.value || (stage?.avatar.playCuedGesture(name) ?? false),
     onOutfit: (id) => outfitAsk.ask(id),
-    onTurnStart: () => {
+    onTurnStart: (aside) => {
       streamOutput.replyStarted();
-      outfitAsk.dismiss();
+      if (!aside) outfitAsk.dismiss();
       announcer.reset();
       lastSpoken = "";
       dom.announcer.textContent = "";
@@ -364,6 +375,7 @@ function advance(now: number, draw: boolean): void {
     stage.avatar.setMouth(result.mouth);
     stage.avatar.setFeeling(result);
     direction.tick(deltaSeconds);
+    together?.animate(stage.avatar, stage.room, deltaSeconds, reducedMotion.value);
     stage.avatar.setSpeech(result.level, lastSpoken);
     stage.avatar.update(deltaSeconds);
     stage.room.setAmbience(result.level);
@@ -705,20 +717,49 @@ function applyReducedMotion(on: boolean): void {
   direction.motionChanged();
 }
 
+const spoken = new SpokenBox(dom.message);
+const heardLine = new HeardLine({ box: dom.heardLine, words: dom.heardWords, fallback: dom.message }, () => {
+  if (dom.notice.textContent === HELD_FILM_NOTICE) showNotice("");
+});
+
+function canSend(): boolean {
+  if (config) return true;
+  showNotice("ArtyBox has no usable config. See the README.");
+  return false;
+}
+
 const submit = presence.whenPresent((text: string): void => {
   if (direction.command(text)) {
     dom.message.value = "";
     return;
   }
-  if (!config) {
-    showNotice("ArtyBox has no usable config. See the README.");
-    return;
-  }
+  if (!canSend()) return;
   dom.message.value = "";
+  together?.personSaid(text);
   void conversation.send(text);
 });
 
+const sendHeardLine = presence.whenPresent((): void => {
+  const words = heardLine.text;
+  if (!words || !canSend()) return;
+  dropHeardLine();
+  audio.unlock();
+  together?.personSaid(words);
+  void conversation.send(heardInFilm(words), true);
+});
+
+function dropHeardLine(): void {
+  handsFree?.skipFilmLine();
+  heardLine.clear();
+}
+
+function noteHeardLine(): void {
+  if (heardLine.text) showNotice(HELD_FILM_NOTICE);
+}
+
 function stopReply(reason: "stop" | "exit" | "barge-in"): InterruptRecord | null {
+  together?.interrupt();
+  if (reason !== "barge-in") dropHeardLine();
   const record = conversation.stop(reason);
   outfitAsk.dismiss();
   direction.halt();
@@ -733,8 +774,58 @@ function talkOver(): void {
   if (record) void turns.reportTalkOver(record.spokenText);
 }
 
+function showFilmWords(text: string): void {
+  spoken.clear();
+  heardLine.show(text);
+}
+
+function showPushedFilmWords(text: string): void {
+  spoken.clear();
+  heardLine.showPushed(text);
+}
+
+function holdSpeech(text: string, film: boolean): void {
+  if (film) {
+    showFilmWords(text);
+    noteHeardLine();
+    return;
+  }
+  spoken.keep(text);
+  showNotice(HELD_SPEECH_NOTICE);
+}
+
+function setupComments(): Together {
+  return setupTogether({
+    toggle: dom.together,
+    request: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true, unremembered: true, outfitIds: [] }, messages, signal, SERVER_CHECK_WAIT_MS)),
+    ready: () => config !== null && presence.inRoom,
+    busy: () => conversation.isBusy(),
+    personSpeaking: () => dom.ptt.dataset.active === "true" || dom.handsFree.dataset.state === "hearing",
+    say: (text, cues) => {
+      turns.forget();
+      return conversation.say(text, cues);
+    },
+    isSaying: () => conversation.isSayingAside(),
+    hush: () => {
+      conversation.stop("stop");
+      dom.stop.hidden = true;
+    },
+    characterSpeaking: () => document.body.dataset.state === "speaking" && !audio.isMuted(),
+    unlockAudio: () => audio.unlock(),
+    showNotice,
+    onFailed: (message) => {
+      showNotice(`No comment: ${config?.plain ? plainWording(message) : message}`);
+      void light.check();
+    },
+    onFilmPaused: () => {
+      if (dom.ptt.dataset.active !== "true") dropHeardLine();
+    },
+    onFilmClosed: dropHeardLine,
+    onPanel: (open) => direction.stayBesideFilm(open),
+  });
+}
+
 function setupVoiceSwitch(cancelHold: () => void): void {
-  const spoken = new SpokenBox(dom.message);
   handsFree = setupHandsFree({
     button: dom.handsFree,
     note: dom.handsFreeNote,
@@ -743,11 +834,9 @@ function setupVoiceSwitch(cancelHold: () => void): void {
     replyText: () => speech.fullText(),
     talkOver,
     send: (text) => spoken.send(text, submit),
-    hold: (text) => {
-      spoken.keep(text);
-      showNotice(HELD_SPEECH_NOTICE);
-    },
-    onTranscript: (text) => spoken.show(text),
+    hold: holdSpeech,
+    filmAudible: () => together?.filmAudible() ?? false,
+    onTranscript: (text, film) => (film ? showFilmWords(text) : spoken.show(text)),
     onMuted: (muted) => {
       if (muted) light.health.setMic("muted");
       else if (light.health.micProblem() === "muted") light.health.setMic(null);
@@ -757,6 +846,7 @@ function setupVoiceSwitch(cancelHold: () => void): void {
       dom.ptt.disabled = on;
       if (on) return;
       spoken.settle();
+      noteHeardLine();
       if (light.health.micProblem() === "muted") light.health.setMic(null);
     },
     onWorking: () => light.health.setMic(null),
@@ -771,14 +861,28 @@ function setupPushToTalk(): () => void {
   const Recognition = recognitionConstructor();
   if (!Recognition) return () => undefined;
   dom.ptt.hidden = false;
+  let filmHold: FilmHold | null = null;
+  const releaseFilm = (): boolean => {
+    const held = filmHold;
+    filmHold = null;
+    if (!held) return false;
+    const audible = held.wasAudible();
+    held.release();
+    return audible;
+  };
   const talk = new PushToTalk(Recognition, {
     onTranscript: (text) => {
       light.health.setMic(null);
-      dom.message.value = text;
+      if (filmHold?.wasAudible()) showPushedFilmWords(text);
+      else spoken.show(text);
     },
     onEnd: (finalText) => {
       dom.ptt.dataset.active = "false";
-      if (finalText) submit(finalText);
+      const filmAudible = releaseFilm();
+      if (!finalText) return spoken.clear();
+      if (!filmAudible) return spoken.send(finalText, submit);
+      showPushedFilmWords(finalText);
+      noteHeardLine();
     },
     onError: (message, code) => {
       showNotice(message);
@@ -792,13 +896,20 @@ function setupPushToTalk(): () => void {
     audio.unlock();
     stopReply("barge-in");
     dom.ptt.dataset.active = "true";
+    if (!filmHold) {
+      heardLine.startPush();
+      filmHold = together?.holdFilm() ?? null;
+    }
     talk.start();
   });
   const end = (source: string | number): void => {
     if (hold.release(source) === "end") talk.stop();
   };
   const abandon = (): void => {
-    if (abandonHold(hold, talk)) dom.ptt.dataset.active = "false";
+    if (!abandonHold(hold, talk)) return;
+    dom.ptt.dataset.active = "false";
+    spoken.settle();
+    if (releaseFilm()) noteHeardLine();
   };
   dom.ptt.addEventListener("pointerdown", (event) => {
     event.preventDefault();
@@ -818,6 +929,8 @@ function setupPushToTalk(): () => void {
   const cancelAll = (): void => {
     hold.cancel();
     talk.cancel();
+    spoken.settle();
+    releaseFilm();
   };
   window.addEventListener("pagehide", cancelAll);
   dom.exit.addEventListener("click", cancelAll);
@@ -830,6 +943,7 @@ function setupPushToTalk(): () => void {
 function leaveRoom(): void {
   streamOutput.switchOff();
   streamOutput.closePanel();
+  together?.close();
   handsFree?.off();
   stopReply("exit");
   presence.leave();
@@ -918,6 +1032,8 @@ function wireControls(): void {
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && presence.inRoom) stopReply("stop");
   });
+  dom.heardSend.addEventListener("click", sendHeardLine);
+  dom.heardDrop.addEventListener("click", dropHeardLine);
   dom.exit.addEventListener("click", leaveRoom);
   dom.reenter.addEventListener("click", enterRoom);
   dom.mute.addEventListener("click", () => {
@@ -1153,6 +1269,7 @@ async function boot(): Promise<void> {
   wireControls();
   setupVoiceSwitch(setupPushToTalk());
   jobHelper = setupJobHelper({ config: () => config, settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS), inRoom: () => presence.inRoom });
+  together = setupComments();
   dom.reduced.checked = reducedMotion.value;
   dom.bodyMotion.value = parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY));
   dom.faceGuess.checked = storedFlag(FACE_GUESS_KEY, true);

@@ -87,6 +87,10 @@ vi.mock("../src/audio", () => ({
   },
 }));
 
+vi.mock("../src/together/panel", async (original) => {
+  const real = await original<typeof import("../src/together/panel")>();
+  return { ...real, setupTogether: vi.fn(real.setupTogether) };
+});
 vi.mock("../src/directorpanel", () => ({
   wireDirection: () => ({
     tick: vi.fn(), halt: vi.fn(), command: () => false, figureLoaded: vi.fn(), viewChanged: vi.fn(), motionChanged: vi.fn(), cameraTouched: vi.fn(),
@@ -103,16 +107,29 @@ vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChang
 
 type Handler = (event: object) => void;
 
-function fakeElement() {
+interface FakeElement {
+  hidden: boolean;
+  disabled: boolean;
+  checked: boolean;
+  value: string;
+  textContent: string;
+  placeholder: string;
+  dataset: Record<string, string>;
+  dispatch(type: string): void;
+  querySelector(): FakeElement;
+  [name: string]: unknown;
+}
+
+function fakeElement(): FakeElement {
   const handlers = new Map<string, Handler[]>();
-  const element = {
+  const element: FakeElement = {
     hidden: false,
     disabled: false,
     checked: false,
     value: "",
     textContent: "",
     placeholder: "",
-    dataset: {} as Record<string, string>,
+    dataset: {},
     files: [],
     selectedOptions: [],
     ownerDocument: { activeElement: null },
@@ -124,6 +141,7 @@ function fakeElement() {
     add: vi.fn(),
     replaceChildren: vi.fn(),
     contains: () => false,
+    querySelector: () => fakeElement(),
     focus: vi.fn(),
     click: vi.fn(),
   };
@@ -149,7 +167,7 @@ async function openPage(stored: Record<string, string> = {}) {
   const loops = { frame: (_now: number) => undefined as void, lite: () => undefined as void };
   const localStorage = memoryStore({ "artybox.base-url": "http://brain.test", "artybox.server": "arty", ...stored });
   vi.spyOn(performance, "now").mockImplementation(() => clock.now);
-  vi.stubGlobal("document", { getElementById: byId, body, createTextNode: (text: string) => text, createElement: fakeElement });
+  vi.stubGlobal("document", { getElementById: byId, querySelector: fakeElement, addEventListener: vi.fn(), body, createTextNode: (text: string) => text, createElement: fakeElement });
   vi.stubGlobal("window", {
     location: { search: "", origin: "http://page.test" },
     matchMedia: () => ({ matches: false, addEventListener: vi.fn() }),
@@ -164,6 +182,7 @@ async function openPage(stored: Record<string, string> = {}) {
   vi.stubGlobal("localStorage", localStorage);
   vi.stubGlobal("sessionStorage", memoryStore({}));
   vi.stubGlobal("Option", class {});
+  vi.stubGlobal("ResizeObserver", class { observe = vi.fn(); });
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (!url.endsWith("/v1/chat/completions")) return new Response("", { status: 404 });
     bodies.push(JSON.parse(init!.body as string) as Record<string, unknown>);
@@ -264,6 +283,18 @@ describe("the page and the cues of a reply", () => {
     await act(view);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(view.byId("outfit-ask").hidden).toBe(true);
+  });
+
+  it("leaves the outfit question open when a remark beside a film starts", async () => {
+    const view = await openPage();
+    await view.send("[[outfit:red]] It is noon.");
+    view.play();
+    const { setupTogether } = await import("../src/together/panel");
+    const options = vi.mocked(setupTogether).mock.lastCall![0];
+    expect(options.say("Nice view.", [{ type: "gesture", name: "tilt" }])).toBe(true);
+    expect(view.byId("outfit-ask").hidden).toBe(false);
+    view.play(4);
+    expect(page.avatar!.playCuedGesture.mock.calls).toEqual([["tilt"]]);
   });
 
   it("tells an Arty server that it reads tags and which outfits it can ask for", async () => {

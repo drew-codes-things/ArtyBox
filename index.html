@@ -35,6 +35,7 @@
         <button type="button" id="load-vrm">Load VRM</button>
         <button type="button" id="addons-toggle" aria-expanded="false" aria-controls="addons">Add-ons</button>
         <button type="button" id="stream-toggle" aria-expanded="false" aria-controls="stream-panel">Stream</button>
+        <button type="button" id="together-toggle" aria-expanded="false" aria-controls="together">Together</button>
         <button type="button" id="connection">Connection</button>
         <label class="check"><input type="checkbox" id="face-guess" checked /> Guess feelings</label>
         <label class="check"><input type="checkbox" id="auto-camera" aria-label="Camera director" /> Director</label>
@@ -96,6 +97,11 @@
       <p id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="false"></p>
       <p id="handsfree-note" class="handsfree-note" hidden>Hands-free keeps the mic open. Your browser or app may send the audio to its speech service.</p>
       <button type="button" id="handsfree" class="handsfree" data-state="off" aria-pressed="false" hidden>Hands-free: off</button>
+      <div id="heard-line" class="heard-line" role="group" aria-label="Heard during the film" hidden>
+        <p><strong>Heard during the film, not sent:</strong> <span id="heard-words"></span></p>
+        <button type="button" id="heard-send" aria-label="Send the line heard during the film">Send</button>
+        <button type="button" id="heard-drop" aria-label="Drop the line heard during the film">Drop</button>
+      </div>
       <form id="composer" class="composer" autocomplete="off">
         <button type="button" id="jobs-waiting" class="jobs-waiting" aria-expanded="false" aria-controls="jobs-panel" hidden></button>
         <button type="button" id="ptt" class="ptt" hidden aria-label="Hold to talk">Hold to talk</button>

@@ -93,6 +93,7 @@ export class Avatar {
   modelSource: string | Blob | null = null;
   visibilityRules: VisibilityRules | null = null;
   reducedMotion: boolean;
+  lookYaw = 0;
   bodyMotionStrength = 1;
   bodyHeld = false;
   onReadyChange: () => void = () => undefined;
@@ -703,7 +704,7 @@ export class Avatar {
 
   private addStateMotion(target: Pose): void {
     const head = target.rotations.get("head")!;
-    head.y += this.glance.x;
+    head.y += this.glance.x + this.lookYaw;
     head.x += this.glance.y;
     if (this.state === "thinking") {
       head.x += -0.05;

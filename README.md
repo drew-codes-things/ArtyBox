@@ -54,6 +54,7 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - With the camera director on, Step closer, Step back, Walk around and Come back move the character inside a small area, from the menu buttons or when a typed or spoken message is exactly one of those phrases (case, full stops, exclamation marks and "please" are ignored). Such a message is not sent to the brain. With the director off the buttons are hidden, the character stays at home and every message goes to the brain. Stop, talking over a reply and Exit end a walk. The buttons are disabled in portrait mode, and reduced motion keeps the character in place.
 - Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
 - One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
+- Together mode: play a video or music file beside the character, with an occasional spoken remark (see [Together](#together)).
 
 ---
 
@@ -118,6 +119,14 @@ It needs a server that sends the job list described in [docs/jobs.md](docs/jobs.
 ### Status light
 
 The light next to the title is green when everything needed works. Otherwise it shows "!", and pressing it says what is wrong and what to do: no brain address, the brain cannot be reached, signed out (key refused), the microphone blocked, missing, muted or disconnected, speech recognition not working, the voice service not answering or not set up, or the browser blocking sound. The brain is checked with `GET /v1/models` (`GET /v1/artybox/characters` inside the Arty apps, which add the key only on some paths) when the page connects, every 30 s while it is visible, after a failed reply and when you press the light. Microphone and voice problems are noticed when you use them.
+
+### Together
+
+The **Together** button in the menu opens a player beside the character, who turns towards it and looks back at you now and then. Choose a video or music file, or drop one on the page. It is played from your computer: nothing is uploaded and no outside site is embedded. **Add subtitles** takes a `.vtt` or `.srt` file. Music gets a gentle sway, timed from the beat where the browser lets the page listen to its own player and from the clock otherwise; reduced motion turns it off.
+
+**Comments** is off by default and can be set to rarely (about every 5 minutes of play), sometimes (2.5) or often (1). **Say something now** asks for one at once. A comment is one chat request holding the file name without its folders or extension, the position and at most the last two subtitle lines of the last 20 seconds. Your messages, the picture and the sound are never sent with it. The title and subtitle lines are marked as untrusted data and capped, the request asks an Arty brain for no tools and not to remember it (`tool_choice: "none"` and `"private": true`; a plain server is sent neither), a reply that calls a tool is dropped, and comments are not kept in the conversation history. A remark can carry a light feeling, and now and then a nod or a tilt of the head, but never an outfit.
+
+With subtitles loaded, a remark waits for a gap long enough to hold it and stops if a line starts. It is dropped when it cannot be said within 12 seconds. Pausing, seeking or speaking stops it. The player is turned down while the character talks and put back afterwards (iOS does not let a page change this volume). So that the film's own dialogue is never sent as yours, speech heard while the file can be heard, or within about a second and a half after, never goes into the message box. The latest line of it (at most 300 characters) is shown beside the box as "Heard during the film, not sent", with **Send** and **Drop**. It goes away on Drop, pause, Stop, Close and Exit, and after 30 seconds. **Send** sends that line only, marked as heard during the film and with tools off. Holding the talk button pauses the file and plays it on when you let go; if the file was audible those words wait in the same place, and a second hold adds to them. A muted file, or one at volume 0, counts as silent. While the tab is hidden there are no comments and the file is not turned down, and it is never turned down for longer than 30 seconds at a time. **Close** or **Exit** releases the file.
 
 ### Characters
 
@@ -236,6 +245,7 @@ ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefo
 - `src/scenery/mood.ts` scenery choice, mood timing and fading. `src/scenery/particles.ts` particle movement and limits. `src/scenery/layer.ts` draws them and tints the lights. `src/scenery/control.ts` the picker.
 - `src/main.ts` page wiring. `src/recognition.ts` push-to-talk. `src/presence.ts` Exit gate. `src/announcer.ts` sentence-wise screen reader text. `src/captions.ts`, `src/framing.ts` (close-up camera from the head bone), `src/latest.ts` (newest VRM load wins).
 - `output.html` and `src/mirror/` stream output: the view OBS loads, the checked message format, what may be shown and the panel. `build/mirror-relay.ts` passes it between the two, on this computer only.
+- `src/together/` together mode: `subtitles.ts`, `prompt.ts`, `commentary.ts` (when to speak), `duck.ts`, `motion.ts`, `watch.ts` (the open file), `listen.ts`, `panel.ts` (page wiring).
 - `build/dist-guard.ts` the Vite plugin that checks `dist/` and refuses unsafe output folders. `build/dev-local.ts` serves `local-assets/` and `config.local.json` in dev only. `src/connection.ts` key and address prompts logic.
 
 Add-ons (your own characters, animations, items and outfits) are described in [docs/addons.md](docs/addons.md).

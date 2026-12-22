@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const seen = vi.hoisted(() => ({
+  film: null as null | { onPanel(open: boolean): void },
   avatars: [] as { root: { position: { x: number; z: number }; rotation: { y: number } }; reducedMotion: boolean }[],
   sent: [] as string[],
   voice: null as null | { talkOver(): void; send(text: string): void },
@@ -99,13 +100,19 @@ vi.mock("../src/audio", () => ({
 vi.mock("../src/figure", () => ({ measureFigure: () => ({ footY: 0, hipsY: 0.85, headY: 1.35, topY: 1.63, headHalfWidth: 0.13, bodyHeight: 1.6 }) }));
 vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} leaveRoom(): void {} } }));
 vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
+vi.mock("../src/together/panel", () => ({
+  setupTogether: (options: { onPanel(open: boolean): void }) => {
+    seen.film = options;
+    return { filmAudible: () => false, holdFilm: () => ({ release: () => {} }), personSaid: () => {}, interrupt: () => {}, followSpeech: () => {}, animate: () => {}, close: () => {} };
+  },
+}));
 vi.mock("../src/healthlight", () => ({
   setupHealthLight: () => ({ check: async () => {}, health: { heardVoiceAnswer: () => {}, setMic: () => {}, micProblem: () => null, setVoice: () => {} } }),
 }));
 vi.mock("../src/handsfreeui", () => ({
   setupHandsFree: (deps: { talkOver(): void; send(text: string): void }) => {
     seen.voice = deps;
-    return { isOn: () => false, off: () => {} };
+    return { isOn: () => false, off: () => {}, skipFilmLine: () => {} };
   },
 }));
 vi.mock("../src/conversation", () => ({
@@ -324,6 +331,22 @@ describe("typed and spoken movement", () => {
     expect(seen.sent).toEqual(["step back from the plan"]);
     expect(room.spot().z).toBeLessThan(0);
     expect(room.element("message").value).toBe("");
+  });
+
+  it("stays home while the film panel is open", async () => {
+    const room = await page(DIRECTED);
+    room.type("step back");
+    room.run(3);
+    expect(room.spot().z).toBeLessThan(0);
+    seen.film!.onPanel(true);
+    expect(room.spot()).toEqual({ x: 0, z: 0 });
+    room.type("step back");
+    room.run(3);
+    expect(room.spot()).toEqual({ x: 0, z: 0 });
+    expect(room.element("move-back").disabled).toBe(true);
+    seen.film!.onPanel(false);
+    expect(room.element("move-back").disabled).toBe(false);
+    expect(seen.sent).toEqual([]);
   });
 });
 
