@@ -104,7 +104,7 @@ vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChang
 vi.mock("../src/together/panel", () => ({
   setupTogether: (options: { onPanel(open: boolean): void }) => {
     seen.film = options;
-    return { filmAudible: () => false, holdFilm: () => ({ release: () => {} }), personSaid: () => {}, interrupt: () => {}, followSpeech: () => {}, animate: () => {}, close: () => {} };
+    return { filmAudible: () => false, holdFilm: () => ({ release: () => {}, wasAudible: () => false }), personSaid: () => {}, interrupt: () => {}, followSpeech: () => {}, animate: () => {}, close: () => {} };
   },
 }));
 vi.mock("../src/healthlight", () => ({
@@ -385,6 +385,12 @@ describe("stopping a walk", () => {
   });
 });
 
+class SilentRecognition {
+  start(): void {}
+  stop(): void {}
+  abort(): void {}
+}
+
 describe("a pointer that is already gone", () => {
   const noActivePointer = (): void => {
     throw new DOMException("No active pointer with the given id is found.", "NotFoundError");
@@ -398,6 +404,26 @@ describe("a pointer that is already gone", () => {
     room.fire("stage", "pointerdown", { pointerId: 1, clientX: 100, clientY: 100 });
     room.fire("stage", "pointermove", { pointerId: 1, clientX: 300, clientY: 100 });
     expect(turned).toHaveBeenCalled();
+  });
+
+  it.each(["stage", "ptt"])("is asked to keep sending to %s", async (id) => {
+    const room = await page({}, { SpeechRecognition: SilentRecognition });
+    const captured = vi.fn();
+    room.element(id).setPointerCapture = captured;
+    room.fire(id, "pointerdown", { pointerId: 7, clientX: 100, clientY: 100 });
+    expect(captured).toHaveBeenCalledWith(7);
+  });
+
+  it.each(["stage", "ptt"])("does not hide any other fault from %s", async (id) => {
+    const listening = vi.spyOn(FakeElement.prototype, "addEventListener");
+    const room = await page({}, { SpeechRecognition: SilentRecognition });
+    const target = room.element(id);
+    const pressed = listening.mock.calls.filter((call, index) => call[0] === "pointerdown" && listening.mock.contexts[index] === target).map((call) => call[1] as (event: unknown) => void);
+    target.setPointerCapture = () => {
+      throw new TypeError("broken");
+    };
+    const event = { pointerId: 1, clientX: 100, clientY: 100, button: 0, isPrimary: true, preventDefault: () => {} };
+    expect(() => pressed.forEach((listener) => listener(event))).toThrow("broken");
   });
 
   it("still starts and ends hold to talk", async () => {
@@ -422,7 +448,20 @@ describe("a pointer that is already gone", () => {
 
 describe("the microphone in the desktop app", () => {
   class Recognition {
-    start(): void {}
+    onaudiostart: (() => void) | null = null;
+    start(): void {
+      this.onaudiostart?.();
+    }
+    stop(): void {}
+    abort(): void {}
+  }
+  class RefusedRecognition {
+    onerror: ((event: { error: string }) => void) | null = null;
+    onend: (() => void) | null = null;
+    start(): void {
+      this.onerror?.({ error: "not-allowed" });
+      this.onend?.();
+    }
     stop(): void {}
     abort(): void {}
   }
@@ -446,6 +485,18 @@ describe("the microphone in the desktop app", () => {
     const room = await page({}, desktop(false));
     seen.voice!.onWorking();
     expect(room.element("handsfree-note").textContent).toBe("Closing or minimising this window now loses the chat and the key, because the microphone was used.");
+  });
+
+  it("says nothing of the kind when hold to talk is refused the microphone", async () => {
+    const room = await page({}, { ...desktop(true), SpeechRecognition: RefusedRecognition });
+    room.fire("ptt", "pointerdown", { pointerId: 1 });
+    expect(room.element("handsfree-note").textContent).toBe("");
+  });
+
+  it("says nothing of the kind before the microphone is heard from", async () => {
+    const room = await page({}, { ...desktop(true), SpeechRecognition: SilentRecognition });
+    room.fire("ptt", "pointerdown", { pointerId: 1 });
+    expect(room.element("handsfree-note").textContent).toBe("");
   });
 
   it("says nothing of the kind in a browser", async () => {

@@ -954,6 +954,7 @@ function setupPushToTalk(): () => void {
     return audible;
   };
   const talk = new PushToTalk(Recognition, {
+    onWorking: warnThatHidingLosesTheChat,
     onTranscript: (text) => {
       light.health.setMic(null);
       if (filmHold?.wasAudible()) showPushedFilmWords(text);
@@ -984,7 +985,6 @@ function setupPushToTalk(): () => void {
       filmHold = together?.holdFilm() ?? null;
     }
     talk.start();
-    warnThatHidingLosesTheChat();
   });
   const end = (source: string | number): void => {
     if (hold.release(source) === "end") talk.stop();
