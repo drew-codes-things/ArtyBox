@@ -40,17 +40,19 @@ interface Session {
   focus: Element | null;
 }
 
-function download(blob: Blob): void {
+function download(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = photoFileName(new Date());
+  link.download = fileName;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
 }
 
 export class PhotoMode {
   private session: Session | null = null;
+  private lastName = "";
+  private sameNameCount = 0;
 
   private readonly fail = (): void => {
     this.leave();
@@ -124,11 +126,19 @@ export class PhotoMode {
     }
   }
 
+  private nextFileName(taken: Date): string {
+    const name = photoFileName(taken);
+    this.sameNameCount = name === this.lastName ? this.sameNameCount + 1 : 1;
+    this.lastName = name;
+    return this.sameNameCount === 1 ? name : name.replace(/\.png$/, `-${this.sameNameCount}.png`);
+  }
+
   private async save(): Promise<void> {
     if (!this.session) return;
     this.elements.status.textContent = "";
     try {
-      download(await this.session.stage.room.snapshot());
+      const picture = await this.session.stage.room.snapshot();
+      download(picture, this.nextFileName(new Date()));
       this.elements.status.textContent = DOWNLOAD_REQUESTED;
     } catch (error) {
       this.elements.status.textContent = `Could not save the photo: ${(error as Error).message}`;

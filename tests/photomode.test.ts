@@ -181,6 +181,28 @@ describe("saving a photo", () => {
     expect(page.revoked).toHaveBeenCalledWith("blob:photo");
   });
 
+  it("gives pictures taken within the same second different names", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 22, 9, 5, 3));
+      const { elements, save } = rig();
+      elements.open.click();
+      await save();
+      await save();
+      await save();
+      vi.setSystemTime(new Date(2026, 11, 22, 9, 5, 4));
+      await save();
+      expect(page.downloads.map((link) => link.download)).toEqual([
+        "artybox-photo-20261222-090503.png",
+        "artybox-photo-20261222-090503-2.png",
+        "artybox-photo-20261222-090503-3.png",
+        "artybox-photo-20261222-090504.png",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports why there is no picture and downloads nothing", async () => {
     const { elements, room, save } = rig();
     elements.open.click();
