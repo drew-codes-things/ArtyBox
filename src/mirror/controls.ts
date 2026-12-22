@@ -1,6 +1,7 @@
+import type { VRM } from "@pixiv/three-vrm";
 import type { Avatar } from "../avatar";
 import { StreamGate } from "./gate";
-import type { StreamLights } from "./message";
+import type { Pose, StreamLights } from "./message";
 import { samplePose } from "./pose";
 import { Publisher, type Delivery, type LostReason, type Snapshot } from "./publisher";
 import { RANGES, readSettings, saveSettings, type OutputSettings, type Range } from "./settings";
@@ -25,6 +26,7 @@ export interface StreamHost {
   avatar(): Avatar | null;
   lights(): StreamLights | undefined;
   hidesFacing(): boolean;
+  holdsPicture(): boolean;
   advanceUnseen(): void;
   notify(message: string): void;
 }
@@ -80,6 +82,7 @@ export function setupStream(elements: StreamElements, host: StreamHost): StreamC
   let ticker: Worker | null = null;
   let starting = false;
   let attempt = 0;
+  let sentPose: Pose | null = null;
 
   const status = document.createElement("p");
   status.className = "addons-status";
@@ -181,6 +184,11 @@ export function setupStream(elements: StreamElements, host: StreamHost): StreamC
     }
   }
 
+  function currentPose(avatar: Avatar, vrm: VRM): Pose {
+    if (!sentPose || !host.holdsPicture()) sentPose = samplePose(vrm, avatar.isWaving(), host.hidesFacing());
+    return sentPose;
+  }
+
   function snapshot(): Snapshot | null {
     const avatar = host.avatar();
     const model = avatar?.modelSource;
@@ -188,7 +196,7 @@ export function setupStream(elements: StreamElements, host: StreamHost): StreamC
     const vrm = avatar.vrm;
     return {
       look: { model, rules: avatar.visibilityRules, items: avatar.attachedLooks() },
-      pose: () => samplePose(vrm, avatar.isWaving(), host.hidesFacing()),
+      pose: () => currentPose(avatar, vrm),
       caption: settings.captions ? gate.caption : "",
       settings: { ...settings },
       lights: host.lights(),

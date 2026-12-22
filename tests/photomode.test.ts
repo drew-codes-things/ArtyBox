@@ -26,6 +26,7 @@ function rig(options: { hasModel?: boolean; noStage?: boolean } = {}) {
     orbitState: vi.fn(() => orbit),
     setPhotoBackdrop: vi.fn(),
     snapshot: vi.fn(async () => new Blob(["png"])),
+    dropPictures: vi.fn(),
   };
   const deps = {
     stage: vi.fn(() => (options.noStage ? null : ({ avatar, room } as unknown as PhotoStage))),
@@ -168,6 +169,19 @@ describe("leaving photo mode", () => {
 });
 
 describe("saving a photo", () => {
+  it("says on the page that a photo was given up when photo mode closed first", async () => {
+    const { photo, elements, room, deps, save } = rig();
+    let giveUp = (_error: Error): void => undefined;
+    room.snapshot.mockImplementation(() => new Promise((_resolve, reject) => void (giveUp = reject)));
+    room.dropPictures.mockImplementation(() => giveUp(new Error("closed first")));
+    elements.open.click();
+    await save();
+    photo.leave();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(page.downloads).toHaveLength(0);
+    expect(deps.notice).toHaveBeenLastCalledWith("Could not save the photo: closed first");
+  });
+
   it("says only that the download was handed to the browser", async () => {
     const { elements, save } = rig();
     elements.open.click();

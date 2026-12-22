@@ -23,10 +23,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function rig(shown: () => Avatar | null = () => avatar) {
+function rig(shown: () => Avatar | null = () => avatar, holdsPicture = () => false) {
   const elements = { toggle: new FakeElement("button"), pause: new FakeElement("button"), panel: new FakeElement("section") };
   const notify = vi.fn();
-  const controls = setupStream(elements as unknown as StreamElements, { avatar: shown, lights: () => undefined, hidesFacing: () => false, advanceUnseen: vi.fn(), notify });
+  const controls = setupStream(elements as unknown as StreamElements, { avatar: shown, lights: () => undefined, hidesFacing: () => false, holdsPicture, advanceUnseen: vi.fn(), notify });
   const inPanel = (test: (made: FakeElement) => boolean) => elements.panel.descendants().find(test)!;
   const power = inPanel((made) => made.textContent.startsWith("Switch stream output"));
   const status = inPanel((made) => made.getAttribute("role") === "status");
@@ -46,6 +46,24 @@ function rig(shown: () => Avatar | null = () => avatar) {
 
 const uploads = (): number => relay.requests.filter((request) => request.startsWith("PUT")).length;
 const lastScene = () => relay.frames.at(-1)!.scene;
+
+describe("the pose on the stream page", () => {
+  it("stands still while the picture is held back and then takes the newest one", async () => {
+    let held = false;
+    let waving = false;
+    const posing = { ...avatar, isWaving: () => waving } as unknown as Avatar;
+    const { switchOn, run } = rig(() => posing, () => held);
+    await switchOn();
+    expect(lastScene()).toMatchObject({ visible: true, waving: false });
+    held = true;
+    waving = true;
+    await run(300);
+    expect(lastScene()).toMatchObject({ waving: false });
+    held = false;
+    await run(300);
+    expect(lastScene()).toMatchObject({ waving: true });
+  });
+});
 
 describe("the stream panel", () => {
   it("switches on without crypto.randomUUID, with an id that differs every time", async () => {

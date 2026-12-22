@@ -16,6 +16,22 @@ function run(avatar: Avatar, seconds: number): void {
 }
 
 describe("freezing for a photo", () => {
+  it("is a new look for every choice and when it ends", () => {
+    const { avatar } = loaded();
+    const seen = [avatar.look];
+    for (const change of [
+      () => avatar.holdForPhoto({ pose: "wave", expression: "current" }),
+      () => avatar.holdForPhoto({ pose: "wave", expression: "sad" }),
+      () => avatar.releasePhoto(),
+    ]) {
+      change();
+      seen.push(avatar.look);
+    }
+    expect(new Set(seen).size).toBe(4);
+    avatar.releasePhoto();
+    expect(avatar.look).toBe(seen.at(-1));
+  });
+
   it("holds the bones, the face and the clock still", () => {
     const { avatar, bone, weights } = loaded({ reducedMotion: false });
     run(avatar, 1);

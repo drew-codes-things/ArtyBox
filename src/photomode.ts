@@ -12,6 +12,7 @@ export interface PhotoStage {
     orbitState(): OrbitState;
     setPhotoBackdrop(backdrop: PhotoBackdrop, plainColor: string): void;
     snapshot(): Promise<Blob>;
+    dropPictures(): void;
   };
 }
 
@@ -99,6 +100,7 @@ export class PhotoMode {
     if (!session) return false;
     this.session = null;
     window.removeEventListener("error", this.fail);
+    session.stage.room.dropPictures();
     try {
       session.stage.avatar.releasePhoto();
       session.stage.room.setPhotoBackdrop("scene", this.elements.color.value);
@@ -141,7 +143,9 @@ export class PhotoMode {
       download(picture, this.nextFileName(new Date()));
       this.elements.status.textContent = DOWNLOAD_REQUESTED;
     } catch (error) {
-      this.elements.status.textContent = `Could not save the photo: ${(error as Error).message}`;
+      const problem = `Could not save the photo: ${(error as Error).message}`;
+      this.elements.status.textContent = problem;
+      if (!this.session) this.deps.notice(problem);
     }
   }
 }

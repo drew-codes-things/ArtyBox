@@ -381,6 +381,7 @@ export class Avatar {
     this.reactions.stop();
     const struck = this.photo?.look.pose ?? "current";
     this.photo = { look, saved: this.photo?.saved ?? null };
+    this.look += 1;
     if (!this.vrm) return;
     this.applyPhoto(this.vrm, this.photo, 0);
     if (look.pose !== struck) this.settleSprings(this.vrm);
@@ -388,6 +389,7 @@ export class Avatar {
 
   releasePhoto(): void {
     const saved = this.photo?.saved;
+    if (this.photo) this.look += 1;
     this.photo = null;
     if (!this.vrm || !saved) return;
     restorePose(saved.pose);

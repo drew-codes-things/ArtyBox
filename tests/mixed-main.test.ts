@@ -54,6 +54,7 @@ vi.mock("../src/avatar", async () => {
       vrm: unknown = null;
       isReady = false;
       hasModel = false;
+      look = 0;
       lookYaw = 0;
       modelGeneration = 0;
       onReadyChange: () => void = () => undefined;

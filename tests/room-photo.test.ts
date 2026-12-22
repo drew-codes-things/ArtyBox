@@ -54,10 +54,16 @@ function room() {
   return { canvas, room: new Room(canvas as unknown as HTMLCanvasElement, false, "starry") };
 }
 
+function drawnPicture(view: Room): Promise<Blob> {
+  const picture = view.snapshot();
+  view.render(0);
+  return picture;
+}
+
 describe("the picture taken from the view", () => {
   it("is drawn, checked and encoded", async () => {
     const { room: view, canvas } = room();
-    await expect(view.snapshot()).resolves.toBeInstanceOf(Blob);
+    await expect(drawnPicture(view)).resolves.toBeInstanceOf(Blob);
     expect(gl.renders).toBe(1);
     expect(canvas.toBlob).toHaveBeenCalledWith(expect.any(Function), "image/png");
   });
@@ -65,20 +71,20 @@ describe("the picture taken from the view", () => {
   it("is refused after the graphics context was lost", async () => {
     const { room: view, canvas } = room();
     gl.lost = true;
-    await expect(view.snapshot()).rejects.toThrow("lost its graphics context");
+    await expect(drawnPicture(view)).rejects.toThrow("lost its graphics context");
     expect(canvas.toBlob).not.toHaveBeenCalled();
   });
 
   it("is refused when nothing in it can be seen", async () => {
     const { room: view, canvas } = room();
     pixels = [9, 9, 9, 0, 9, 9, 9, 0];
-    await expect(view.snapshot()).rejects.toThrow("came out empty");
+    await expect(drawnPicture(view)).rejects.toThrow("came out empty");
     expect(canvas.toBlob).not.toHaveBeenCalled();
   });
 
   it("is refused when it cannot be checked", async () => {
     pixels = null;
-    await expect(room().room.snapshot()).rejects.toThrow("could not be checked");
+    await expect(drawnPicture(room().room)).rejects.toThrow("could not be checked");
   });
 
   it("is refused when the browser gives back no image", async () => {
@@ -91,7 +97,41 @@ describe("the picture taken from the view", () => {
   });
 });
 
+describe("a picture asked for while a new look is held back", () => {
+  it("waits for the newest look instead of drawing past the limit", async () => {
+    const { room: view } = room();
+    for (const look of [1, 2, 3]) view.render(0.1, true, look);
+    const taken = vi.fn();
+    void view.snapshot().then(taken);
+    expect(view.render(0.1, true, 4)).toBe(false);
+    await Promise.resolve();
+    expect([gl.renders, taken.mock.calls.length]).toEqual([3, 0]);
+    expect(view.render(1, true, 5)).toBe(true);
+    await vi.waitFor(() => expect(taken).toHaveBeenCalledWith(expect.any(Blob)));
+    expect(gl.renders).toBe(4);
+  });
+
+  it("is given up when photo mode is left first", async () => {
+    const { room: view } = room();
+    const picture = view.snapshot();
+    view.dropPictures();
+    view.render(0);
+    await expect(picture).rejects.toThrow("closed before the picture was drawn");
+  });
+});
+
 describe("photo backdrops", () => {
+  it("are new looks, and only three of them are drawn in a second", () => {
+    const { room: view } = room();
+    const drawn: number[] = [];
+    for (let frame = 0; frame < 180; frame += 1) {
+      if (frame % 6 === 0) view.setPhotoBackdrop(frame % 12 === 0 ? "plain" : "clear", "#ffffff");
+      if (view.render(1 / 60) && drawn.at(-1) !== gl.clears.length) drawn.push(gl.clears.length);
+    }
+    expect(drawn.length).toBeGreaterThan(5);
+    expect(drawn.length).toBeLessThanOrEqual(9);
+  });
+
   it("clears to the chosen colour, to nothing, or to the scene's colour", () => {
     const { room: view } = room();
     const scene = view.appliedBackground.clearColor;

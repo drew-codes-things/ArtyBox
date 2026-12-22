@@ -212,6 +212,7 @@ interface Stage {
 }
 
 let stage: Stage | null = null;
+let pictureHeld = false;
 let config: RoomConfig | null = null;
 let lastFrame = performance.now();
 let frameHandle = 0;
@@ -386,6 +387,7 @@ const streamOutput = setupStream(
     avatar: () => (portraitOnly.value ? null : (stage?.avatar ?? null)),
     lights: () => (stage && !mixed.active ? sampleLights(stage.room.scene) : undefined),
     hidesFacing: () => mixed.active,
+    holdsPicture: () => pictureHeld,
     advanceUnseen: () => advance(performance.now(), false),
     notify: showNotice,
   },
@@ -527,11 +529,17 @@ function advance(now: number, draw: boolean): void {
     stage.room.setAmbience(result.level);
     stage.room.setMood(result.emotion);
     stage.room.setWaving(stage.avatar.isWaving());
-    stage.room.render(deltaSeconds, draw, stage.avatar.look, elapsedMs / 1000);
+    const drawn = stage.room.render(deltaSeconds, draw, stage.avatar.look, elapsedMs / 1000);
+    pictureHeld = draw && !drawn;
     showCameraMode(stage.room);
-    if (draw && !mixed.active) badge.frame(now, stage.avatar, stage.room.camera, dom.canvas);
+    if (drawn) showWithPicture(stage, now);
   }
   streamOutput.tick();
+}
+
+function showWithPicture({ avatar, room }: Stage, now: number): void {
+  dom.canvas.dataset.backdrop = room.backdrop;
+  if (!mixed.active) badge.frame(now, avatar, room.camera, dom.canvas);
 }
 
 function showCameraMode(room: Room): void {

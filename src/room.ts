@@ -29,6 +29,11 @@ export interface PassthroughView {
   restoreView(): void;
 }
 
+interface WaitingPicture {
+  take(): void;
+  giveUp(reason: Error): void;
+}
+
 const DIRECTED_SMOOTHING = 1.4;
 const FOV = 28;
 const FOG_MARGIN = 1.5;
@@ -43,6 +48,7 @@ export class Room {
   private readonly scenery = new SceneryLayer(this.scene);
   private readonly swaps = new SwapGate();
   private backgroundLook = 0;
+  private waitingPictures: WaitingPicture[] = [];
   private pendingSize: { width: number; height: number } | null = null;
   private swapClock = 0;
   private orbit: OrbitState = initialOrbit();
@@ -63,6 +69,7 @@ export class Room {
   private passthrough = false;
   private readonly backgroundFrame: BackgroundFrame = { clock: 0, delta: 0, ambience: 0, reduced: false };
   appliedBackground!: AppliedBackground;
+  backdrop: PhotoBackdrop = "scene";
 
   constructor(canvas: HTMLCanvasElement, reducedMotion: boolean, background: BackgroundId) {
     this.reducedMotion = reducedMotion;
@@ -95,6 +102,8 @@ export class Room {
   }
 
   setPhotoBackdrop(backdrop: PhotoBackdrop, plainColor: string): void {
+    this.backdrop = backdrop;
+    this.backgroundLook += 1;
     this.background.setSceneryHidden(backdrop !== "scene");
     this.scenery.setHidden(backdrop !== "scene");
     if (backdrop === "plain") this.renderer.setClearColor(plainColor, 1);
@@ -102,7 +111,16 @@ export class Room {
   }
 
   snapshot(): Promise<Blob> {
-    this.renderer.render(this.scene, this.camera);
+    return new Promise((resolve, reject) => {
+      this.waitingPictures.push({ take: () => resolve(this.pictureOnCanvas()), giveUp: reject });
+    });
+  }
+
+  dropPictures(): void {
+    for (const { giveUp } of this.waitingPictures.splice(0)) giveUp(new Error("photo mode was closed before the picture was drawn"));
+  }
+
+  private pictureOnCanvas(): Promise<Blob> {
     const canvas = this.renderer.domElement;
     return takePicture({
       contextLost: () => this.renderer.getContext().isContextLost(),
@@ -251,11 +269,11 @@ export class Room {
     this.waving = waving;
   }
 
-  render(deltaSeconds: number, draw = true, characterLook = 0, elapsedSeconds = deltaSeconds): boolean {
+  render(deltaSeconds: number, draw = true, otherLook = 0, elapsedSeconds = deltaSeconds): boolean {
     this.swapClock += elapsedSeconds;
     if (this.passthrough) {
       if (draw) this.renderer.render(this.scene, this.camera);
-      return draw;
+      return draw && this.swaps.allows(this.backgroundLook + otherLook, this.swapClock);
     }
     this.clock += deltaSeconds;
     this.waveEase = this.reducedMotion ? 0 : stepWaveEase(this.waveEase, this.waving, deltaSeconds);
@@ -272,10 +290,11 @@ export class Room {
     frame.reduced = this.reducedMotion;
     this.background.update(frame);
     this.scenery.update(deltaSeconds, this.clock, this.reducedMotion, this.camera, draw);
-    if (!draw || !this.swaps.allows(this.backgroundLook + characterLook, this.swapClock)) return false;
+    if (!draw || !this.swaps.allows(this.backgroundLook + otherLook, this.swapClock)) return false;
     this.applyPendingSize();
     this.renderer.render(this.scene, this.camera);
     this.background.afterRender();
+    for (const { take } of this.waitingPictures.splice(0)) take();
     return true;
   }
 

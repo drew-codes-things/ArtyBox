@@ -294,7 +294,7 @@ body[data-mode="portrait"] .touch-keys { display: none; }
 
 body[data-photo="on"] :is(.bar, .addons, .status-badge, .notice, .captions, .composer, .touch-keys, .health-panel, .outfit-ask, .handsfree, .handsfree-note, .heard-line, .helper, #camera-director) { display: none !important; }
 
-body[data-backdrop="clear"] #stage { background: repeating-conic-gradient(#3a3d52 0 25%, #2a2c3e 0 50%) 0 0 / 24px 24px; }
+#stage[data-backdrop="clear"] { background: repeating-conic-gradient(#3a3d52 0 25%, #2a2c3e 0 50%) 0 0 / 24px 24px; }
 
 .health {
   display: inline-grid;
