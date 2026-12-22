@@ -201,7 +201,7 @@ npm install
 npm start
 ```
 
-The first `npm start` downloads Electron. The app asks for the brain address and key like the web page does, then asks once in its own window whether it may connect to that address. It works with any server you allow: it needs no CORS headers from it.
+The first `npm start` downloads Electron. The app asks for the brain address and key like the web page does, then asks once in its own window whether it may connect to that address. It works with any server you allow: it needs no CORS headers from it. It follows no redirects.
 
 | Command in `desktop/` | What it makes |
 |---|---|
@@ -218,10 +218,13 @@ Closing the window hides it. The tray icon has Show, Mute (the sound only) and Q
 
 - The page runs with context isolation and the sandbox on, Node integration off and web security on.
 - The page is served from the app's own files at `artybox://app/`. No port is opened. Only files inside the built page can be named.
-- The content policy allows no inline, foreign or evaluated code. The app also stops every request that does not go to its own files or to the one server in use, redirects included. A server is used only after you allowed its address in the app's own question; one you allowed before is not asked about again, and one you refused stays closed. For that server only, it leaves out the `Origin` header and lets the page read the answers.
-- WebRTC and WebTransport do not pass the request check, so all network traffic outside it is led to a dead end, and WebRTC may not use UDP. If your computer reaches the server through a proxy, that dead end cannot be used, and a script in the page could still reach other addresses with WebRTC over TCP, or this computer with WebTransport.
+- The content policy allows no inline, foreign or evaluated code. The app also stops every request that does not go to its own files or to the one server in use. A server is used only after you allowed its address in the app's own question; one you allowed before is not asked about again, and one you refused stays closed and leaves the kept key of the older server alone.
+- The app itself, not the page's browser, sends the requests to that server, without the `Origin` header, and hands the page the answers. For https it trusts the authorities that Node and your system list.
+- The question shows the end of the host name, which tells who owns it, in bold on its own line, and the whole address below it. Look-alike letters appear as `xn--`. A host longer than 100 characters is refused. The buttons work only after a short wait, and Allow or Open only once the whole address was in view. One question is open at a time, and the server question closes any other.
+- WebRTC and WebTransport do not pass the request check, so all network traffic of the browser is led to a dead end, and WebRTC may not use UDP. The browser's own name lookup is switched off, so no name in a link hint, an image, a WebSocket, WebTransport, or a STUN, TURN or peer address is looked up.
+- A proxy with a fixed address in your system settings is used for the server. Automatic proxy scripts and proxy discovery do not work, and a SOCKS proxy makes the connection fail rather than go around it.
 - The page cannot open windows or leave the app. A link opens in the normal browser only after a real click, one for each click, and only after the app has shown you its full address and you said yes. Only `http` and `https` addresses open, and never one that contains your key.
-- Every permission request is refused except the microphone, for this page only and only while the window is shown. Hiding or minimising the window stops the microphone; a page that does not let go of it is loaded again. While the microphone is on, the tray icon has a red dot and says so. The page does not use the camera, so the camera is refused.
+- Every permission request is refused except the microphone, for this page only and only while the window is shown. Once the page was given the microphone, the tray icon has a red dot and says it is on until that page's process is gone, also when you have stopped talking. Hiding or minimising the window then ends the process and loads the page again, so the chat starts afresh, as with any reload. A page that never got the microphone is left alone. The page does not use the camera, so the camera is refused.
 - The key is encrypted with the system's own secret store (Electron `safeStorage`), tied to its server, and saved as `connection.sealed`. If the system has no secret store, or Linux only offers a fixed password, nothing is saved: ArtyBox says so and forgets the key when you quit. The key is never put in a plain file, a log or an address.
 - The page gets three functions from the app, each with checked arguments: ask a question, open a server (and get its kept key back), save or forget a key.
 - Your own characters and add-on folders are picked in the system's file dialog and only read. The browser feature that can write to a chosen folder is off, so Reopen last folder is not offered.
@@ -232,7 +235,7 @@ Hold-to-talk and hands-free need a speech recognition service. Whether they work
 
 ### Desktop tests
 
-`npm test` in `desktop/` checks the rules without a window. `npm run test:start` starts the app several times with a hidden window, no sound, a made-up key and a test server, and `npm run test:packaged` does a shorter check on the program folder that `npm run pack:folder` made for this computer. Without a secret store, the check that the key is used again is skipped and says so. Build first.
+`npm test` in `desktop/` checks the rules without a window. `npm run test:start` starts the app several times with a hidden window, no sound, a made-up key and a test server, writes the browser's network log to check that no name is looked up, and `npm run test:packaged` does a shorter check on the program folder that `npm run pack:folder` made for this computer. Without a secret store, the check that the key is used again is skipped and says so. Build first.
 
 ---
 
@@ -248,7 +251,7 @@ Hold-to-talk and hands-free need a speech recognition service. Whether they work
 - `src/scenery/mood.ts` scenery choice, mood timing and fading. `src/scenery/particles.ts` particle movement and limits. `src/scenery/layer.ts` draws them and tints the lights. `src/scenery/control.ts` the picker.
 - `src/main.ts` page wiring. `src/recognition.ts` push-to-talk. `src/presence.ts` Exit gate. `src/announcer.ts` sentence-wise screen reader text. `src/captions.ts`, `src/framing.ts` (close-up camera from the head bone), `src/latest.ts` (newest VRM load wins).
 - `build/dist-guard.ts` the Vite plugin that checks `dist/` and refuses unsafe output folders. `build/dev-local.ts` serves `local-assets/` and `config.local.json` in dev only. `src/connection.ts` key and address prompts logic.
-- `src/shell.ts` the page's side of the desktop app: questions and the key. `desktop/src/shell.mjs` starts the app, `desktop/src/window.mjs` makes every window, `desktop/src/rules.mjs` holds the address and permission rules.
+- `src/shell.ts` the page's side of the desktop app: questions and the key. `desktop/src/shell.mjs` starts the app, `desktop/src/window.mjs` makes every window, `desktop/src/carrier.mjs` sends the requests to the server, `desktop/src/rules.mjs` holds the address and permission rules.
 
 Add-ons (your own characters, animations, items and outfits) are described in [docs/addons.md](docs/addons.md).
 
