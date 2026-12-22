@@ -88,9 +88,9 @@ export function setupTogether(options: TogetherOptions): Together {
     ready: () => !document.hidden && options.ready(),
     characterSpeaking: () => !document.hidden && options.characterSpeaking(),
     player,
-    say: (text) => {
+    say: (text, cues) => {
       status.textContent = "";
-      return options.say(text);
+      return options.say(text, cues);
     },
     onFailed: (message) => {
       status.textContent = "";

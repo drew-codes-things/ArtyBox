@@ -1,7 +1,10 @@
 import type { ChatMessage } from "../brain";
+import type { Cue as BodyCue } from "../cues/protocol";
+import { TagStripper, type CleanPiece } from "../cues/tags";
 import type { StreamEvent } from "../stream";
 import { MS_PER_CHAR } from "../visemes";
 import { commentMessages, commentText } from "./prompt";
+import { RemarkCues } from "./remarkcues";
 import { quietAhead, type Cue } from "./subtitles";
 
 export type Frequency = "off" | "rarely" | "sometimes" | "often";
@@ -35,7 +38,7 @@ export interface CommentaryDeps {
   ready(): boolean;
   busy(): boolean;
   personSpeaking(): boolean;
-  say(text: string): boolean;
+  say(text: string, cues: readonly BodyCue[]): boolean;
   isSaying(): boolean;
   hush(): void;
   onDropped(askedByPerson: boolean): void;
@@ -49,6 +52,7 @@ interface Pending {
   askedAt: number;
   askedByPerson: boolean;
   text: string | null;
+  cues: BodyCue[];
 }
 
 export class Commentary {
@@ -61,6 +65,7 @@ export class Commentary {
   private dueAfterMs = Infinity;
   private lastTickAt: number | null = null;
   private quietUntil = -Infinity;
+  private readonly remarkCues = new RemarkCues();
 
   constructor(private readonly deps: CommentaryDeps) {}
 
@@ -138,7 +143,7 @@ export class Commentary {
 
   private ask(moment: Moment, askedByPerson: boolean): void {
     const askedAt = this.deps.now();
-    const pending: Pending = { controller: new AbortController(), askedAt, askedByPerson, text: null };
+    const pending: Pending = { controller: new AbortController(), askedAt, askedByPerson, text: null, cues: [] };
     this.pending = pending;
     this.schedule();
     const messages = commentMessages({ title: this.title, position: moment.position, cues: this.cues });
@@ -146,11 +151,17 @@ export class Commentary {
   }
 
   private async collect(pending: Pending, messages: ChatMessage[]): Promise<void> {
+    const tags = new TagStripper();
     let reply = "";
+    const take = (piece: CleanPiece): void => {
+      reply += piece.text;
+      pending.cues.push(...piece.cues.map(({ cue }) => cue));
+    };
     try {
       for await (const event of this.deps.request(messages, pending.controller.signal)) {
         if (this.pending !== pending) return;
-        if (event.type === "text") reply += event.text;
+        if (event.type === "text") take(tags.push(event.text));
+        else if (event.type === "cue") pending.cues.push(event.cue);
         else if (event.type === "tool") return this.drop(pending);
         else if (event.type === "error") return this.fail(pending, event.message);
       }
@@ -159,6 +170,7 @@ export class Commentary {
       return;
     }
     if (this.pending !== pending) return;
+    take(tags.finish());
     pending.text = commentText(reply);
     if (!pending.text) this.drop(pending);
   }
@@ -180,7 +192,7 @@ export class Commentary {
     if (pending.text === null) return;
     if (moment.playing && quietAhead(this.cues, moment.position) < speakingSeconds(pending.text)) return;
     this.pending = null;
-    this.speaking = this.deps.say(pending.text);
+    this.speaking = this.deps.say(pending.text, this.remarkCues.pick(pending.cues, now));
   }
 
   private watchSpeech(moment: Moment): void {

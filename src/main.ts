@@ -297,8 +297,8 @@ const conversation = new Conversation({
     },
     onGesture: (name) => portraitOnly.value || (stage?.avatar.playCuedGesture(name) ?? false),
     onOutfit: (id) => outfitAsk.ask(id),
-    onTurnStart: () => {
-      outfitAsk.dismiss();
+    onTurnStart: (aside) => {
+      if (!aside) outfitAsk.dismiss();
       announcer.reset();
       lastSpoken = "";
       dom.announcer.textContent = "";
@@ -698,13 +698,13 @@ function holdSpeech(spoken: SpokenBox, text: string, notice: string): void {
 function setupComments(): Together {
   return setupTogether({
     toggle: dom.together,
-    request: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true }, messages, signal, SERVER_CHECK_WAIT_MS)),
+    request: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true, outfitIds: [] }, messages, signal, SERVER_CHECK_WAIT_MS)),
     ready: () => config !== null && presence.inRoom,
     busy: () => conversation.isBusy(),
     personSpeaking: () => dom.ptt.dataset.active === "true" || dom.handsFree.dataset.state === "hearing",
-    say: (text) => {
+    say: (text, cues) => {
       turns.forget();
-      return conversation.say(text);
+      return conversation.say(text, cues);
     },
     isSaying: () => conversation.isSayingAside(),
     hush: () => {

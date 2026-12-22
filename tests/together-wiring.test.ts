@@ -26,7 +26,7 @@ vi.mock("../src/addons/browser", () => ({
 }));
 
 interface ChatCall {
-  body: { messages: { content: string }[]; tool_choice?: string };
+  body: { messages: { content: string }[]; tool_choice?: string; reply_tags?: unknown };
   signal: AbortSignal;
   answer(text: string): void;
 }
@@ -141,6 +141,7 @@ describe("a comment from the page", () => {
     await room.sayNow();
     expect(room.calls).toHaveLength(1);
     expect(room.calls[0].body.tool_choice).toBe("none");
+    expect(room.calls[0].body.reply_tags).toEqual({ version: 1, outfits: [] });
     expect(room.calls[0].body.messages).toHaveLength(1);
     expect(room.calls[0].body.messages[0].content).toContain(UNTRUSTED_BEGIN);
   });

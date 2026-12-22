@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../src/brain";
+import type { Cue } from "../src/cues/protocol";
 import type { StreamEvent } from "../src/stream";
 import { Commentary, INTERVAL_SECONDS, LATE_AFTER_MS, PERSON_QUIET_MS, parseFrequency, type CommentaryDeps } from "../src/together/commentary";
 import { MAX_COMMENT_CHARS, MAX_TITLE_CHARS, UNTRUSTED_BEGIN, UNTRUSTED_END, commentMessages, commentText, fileTitle } from "../src/together/prompt";
+import { REMARK_GESTURE_GAP_MS } from "../src/together/remarkcues";
 import { MAX_CUES, MAX_CUE_CHARS, MAX_NEARBY_CHARS, MAX_NEARBY_LINES, nearbyLines, parseSubtitles, quietAhead } from "../src/together/subtitles";
 
 const SRT = "\uFEFF1\r\n00:00:01,500 --> 00:00:03,000\r\n<i>Hello</i> there\r\n\r\n2\r\n00:01:00,000 --> 00:01:02,000\r\n{\\an8}Second line\r\nwraps\r\n";
@@ -106,6 +108,7 @@ interface Rig {
   commentary: Commentary;
   requests: { messages: ChatMessage[]; signal: AbortSignal }[];
   said: string[];
+  moved: (readonly Cue[])[];
   dropped: boolean[];
   failed: string[];
   state: { now: number; busy: boolean; speaking: boolean; saying: boolean; ready: boolean; position: number; hushed: number };
@@ -118,6 +121,7 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 function rig(): Rig {
   const requests: Rig["requests"] = [];
   const said: string[] = [];
+  const moved: (readonly Cue[])[] = [];
   const dropped: boolean[] = [];
   const failed: string[] = [];
   const state = { now: 0, busy: false, speaking: false, saying: false, ready: true, position: 0, hushed: 0 };
@@ -135,8 +139,9 @@ function rig(): Rig {
     ready: () => state.ready,
     busy: () => state.busy || state.saying,
     personSpeaking: () => state.speaking,
-    say: (text) => {
+    say: (text, cues) => {
       said.push(text);
+      moved.push(cues);
       state.saying = true;
       return true;
     },
@@ -156,6 +161,7 @@ function rig(): Rig {
     commentary,
     requests,
     said,
+    moved,
     dropped,
     failed,
     state,
@@ -335,6 +341,39 @@ describe("dropping and stopping", () => {
     r.state.saying = false;
     r.commentary.cancel();
     expect(r.state.hushed).toBe(0);
+  });
+});
+
+describe("feelings and gestures in a remark", () => {
+  async function remarkWith(r: Rig, ...events: StreamEvent[]): Promise<void> {
+    r.state.saying = false;
+    await r.run(1);
+    r.commentary.askNow({ position: r.state.position, playing: true });
+    r.reply(events);
+    await r.run(1);
+  }
+
+  it("takes the tags out of the words and keeps the feeling small", async () => {
+    const r = rig();
+    await remarkWith(r, { type: "text", text: "[[emotion:happy 1 4s]] [[ges" }, { type: "text", text: "ture:nod]] Nice [[outfit:red]] view." });
+    expect(r.said).toEqual(["Nice view."]);
+    expect(r.moved).toEqual([[{ type: "emotion", name: "happy", strength: 0.5, seconds: 4 }, { type: "gesture", name: "nod" }]]);
+  });
+
+  it("reads the same from stream events and uses no large gesture", async () => {
+    const r = rig();
+    await remarkWith(r, { type: "cue", cue: { type: "gesture", name: "wave" } }, { type: "cue", cue: { type: "emotion", name: "curious", strength: 0.2, seconds: 5 } }, ...remark);
+    expect(r.moved).toEqual([[{ type: "emotion", name: "curious", strength: 0.2, seconds: 5 }]]);
+  });
+
+  it("gestures only now and then", async () => {
+    const r = rig();
+    const nodding: StreamEvent = { type: "text", text: "[[gesture:nod]] Nice view." };
+    await remarkWith(r, nodding);
+    await remarkWith(r, nodding);
+    r.state.now += REMARK_GESTURE_GAP_MS;
+    await remarkWith(r, nodding);
+    expect(r.moved.map((cues) => cues.length)).toEqual([1, 0, 1]);
   });
 });
 

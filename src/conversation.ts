@@ -4,7 +4,7 @@ import { MouthDriver, type VolumeSource } from "./mouth";
 import type { StreamEvent } from "./stream";
 import { CLOSED_MOUTH, TextTimedSpeech, type MouthWeights } from "./visemes";
 import { CueDirector, type CueActions } from "./cues/director";
-import type { Emotion } from "./cues/protocol";
+import type { Cue, Emotion } from "./cues/protocol";
 import { TagStripper, type CleanPiece } from "./cues/tags";
 import type { Speech } from "./speech";
 import type { AvatarState } from "./avatar";
@@ -15,7 +15,7 @@ export interface ConversationEvents {
   onState(state: AvatarState): void;
   onCaption(spoken: string, full: string): void;
   onTool(name: string): void;
-  onTurnStart(): void;
+  onTurnStart(aside: boolean): void;
   onError(message: string): void;
   onGesture?: CueActions["playGesture"];
   onOutfit?: CueActions["askOutfit"];
@@ -72,9 +72,10 @@ export class Conversation {
     return this.aside && this.isBusy();
   }
 
-  say(text: string): boolean {
+  say(text: string, cues: readonly Cue[] = []): boolean {
     if (this.isBusy() || !text.trim()) return false;
     this.startReply(true);
+    for (const cue of cues) this.cues.add({ cue, at: 0 });
     this.streamDone = true;
     this.speech.append(text);
     this.speech.end();
@@ -109,7 +110,7 @@ export class Conversation {
     this.streamDone = false;
     this.settled = false;
     this.turn += 1;
-    this.deps.events.onTurnStart();
+    this.deps.events.onTurnStart(aside);
     return this.turn;
   }
 

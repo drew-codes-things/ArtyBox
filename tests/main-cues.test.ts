@@ -86,6 +86,11 @@ vi.mock("../src/audio", () => ({
   },
 }));
 
+vi.mock("../src/together/panel", async (original) => {
+  const real = await original<typeof import("../src/together/panel")>();
+  return { ...real, setupTogether: vi.fn(real.setupTogether) };
+});
+
 vi.mock("../src/visiblearea", () => ({ followViewport: vi.fn() }));
 vi.mock("../src/scenery/control", () => ({ bindScenery: vi.fn(), storedScenery: () => "off" }));
 
@@ -266,6 +271,18 @@ describe("the page and the cues of a reply", () => {
     await act(view);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(view.byId("outfit-ask").hidden).toBe(true);
+  });
+
+  it("leaves the outfit question open when a remark beside a film starts", async () => {
+    const view = await openPage();
+    await view.send("[[outfit:red]] It is noon.");
+    view.play();
+    const { setupTogether } = await import("../src/together/panel");
+    const options = vi.mocked(setupTogether).mock.lastCall![0];
+    expect(options.say("Nice view.", [{ type: "gesture", name: "tilt" }])).toBe(true);
+    expect(view.byId("outfit-ask").hidden).toBe(false);
+    view.play(4);
+    expect(page.avatar!.playCuedGesture.mock.calls).toEqual([["tilt"]]);
   });
 
   it("tells an Arty server that it reads tags and which outfits it can ask for", async () => {

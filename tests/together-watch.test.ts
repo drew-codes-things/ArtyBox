@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { chatRequest } from "../src/brain";
 import type { RoomConfig } from "../src/config";
-import { Conversation } from "../src/conversation";
+import { Conversation, type ConversationEvents } from "../src/conversation";
 import type { StreamEvent } from "../src/stream";
 import { TurnReporter } from "../src/turnreport";
 import { DUCKED_SHARE, MAX_DUCK_MS, Ducker } from "../src/together/duck";
@@ -186,7 +186,7 @@ describe("together session", () => {
   });
 });
 
-function talk() {
+function talk(extra: Partial<ConversationEvents> = {}) {
   const states: string[] = [];
   const requests: unknown[] = [];
   const conversation = new Conversation({
@@ -196,7 +196,7 @@ function talk() {
       requests.push(structuredClone(messages));
       yield { type: "text", text: "Answer." } satisfies StreamEvent;
     },
-    events: { onState: (next) => states.push(next), onCaption: () => undefined, onTool: () => undefined, onTurnStart: () => undefined, onError: () => undefined },
+    events: { onState: (next) => states.push(next), onCaption: () => undefined, onTool: () => undefined, onTurnStart: () => undefined, onError: () => undefined, ...extra },
   });
   return { conversation, states, requests };
 }
@@ -213,6 +213,14 @@ describe("saying a comment", () => {
     conversation.tick(5000);
     expect(requests).toEqual([[{ role: "user", content: "hello" }]]);
     expect(conversation.history.map((message) => message.content)).toEqual(["hello", "Answer."]);
+  });
+
+  it("moves with the feeling and gesture it is given", () => {
+    const onGesture = vi.fn(() => true);
+    const { conversation } = talk({ onGesture });
+    conversation.say("Nice view.", [{ type: "emotion", name: "happy", strength: 0.5, seconds: 5 }, { type: "gesture", name: "nod" }]);
+    expect(conversation.tick(20)).toMatchObject({ emotion: "happy", strength: 0.5 });
+    expect(onGesture).toHaveBeenCalledWith("nod");
   });
 
   it("keeps a stopped comment out of the history and refuses while busy", async () => {
