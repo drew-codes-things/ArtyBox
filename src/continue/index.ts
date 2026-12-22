@@ -1,5 +1,5 @@
 import "./continue.css";
-import type { ChatMessage } from "../brain";
+import type { CarriedMessage } from "../brain";
 import { askToContinue, button, showAllowedSites } from "./dialogs";
 import { considerOffer, olderCount } from "./flow";
 import { claimHandover } from "./handover";
@@ -9,7 +9,7 @@ import { forgetOrigin, trustedOrigins } from "./trusted";
 export interface ContinueHost extends TranscriptPlace {
   isPresent(): boolean;
   isOpen(): boolean;
-  replace(messages: ChatMessage[]): void;
+  replace(messages: CarriedMessage[]): void;
   notify(message: string): void;
 }
 
@@ -39,7 +39,7 @@ export function setupContinue(host: ContinueHost): Continuing {
     if (sites?.hidden) host.fallbackFocus.focus();
   };
 
-  const take = (messages: ChatMessage[], origin: string, omitted: number): void => {
+  const take = (messages: CarriedMessage[], origin: string, omitted: number): void => {
     host.replace(messages);
     transcript ??= new Transcript(host);
     transcript.show(`Continued from ${origin}.${omitted > 0 ? ` Left out: ${olderCount(omitted)}.` : ""}`);

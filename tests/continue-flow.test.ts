@@ -40,7 +40,7 @@ describe("accepting a conversation", () => {
     await box.run();
     expect(box.questions).toEqual([{ origin: ORIGIN, title: "Trip", count: 2, omitted: 0, replaces: false, canTrust: true }]);
     expect(box.replies).toEqual(["taken"]);
-    expect(box.taken).toEqual([DATA.messages]);
+    expect(box.taken).toEqual([DATA.messages.map((message) => ({ ...message, passedOn: true }))]);
     expect(trustedOrigins(box.store)).toEqual([]);
   });
 

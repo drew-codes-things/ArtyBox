@@ -3,6 +3,7 @@ import { CONTINUE_LIMITS, parseOffer, type ParsedOffer } from "../src/continue/o
 
 const user = (content: string) => ({ role: "user", content });
 const assistant = (content: string) => ({ role: "assistant", content });
+const carried = (message: object) => ({ ...message, passedOn: true });
 const offer = (messages: unknown, extra: object = {}) => ({ type: "artybox.continue.offer", version: 1, messages, ...extra });
 
 function accepted(parsed: ParsedOffer) {
@@ -35,7 +36,7 @@ describe("what an offered conversation may hold", () => {
         ),
       ),
     );
-    expect(parsed.messages).toEqual([user("hello"), assistant("hi")]);
+    expect(parsed.messages).toEqual([carried(user("hello")), carried(assistant("hi"))]);
     expect(parsed.omitted).toBe(0);
     expect(Object.keys(parsed).sort()).toEqual(["kind", "messages", "omitted", "title"]);
   });
@@ -94,7 +95,7 @@ describe("the limits", () => {
 
   it("never starts with a reply", () => {
     const parsed = accepted(parseOffer(offer([assistant("welcome"), assistant("again"), user("hi")])));
-    expect(parsed.messages).toEqual([user("hi")]);
+    expect(parsed.messages).toEqual([carried(user("hi"))]);
     expect(parsed.omitted).toBe(2);
   });
 

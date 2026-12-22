@@ -101,3 +101,15 @@ The first time from an origin: the address, the title, the number of messages, a
 If a conversation is already open in the tab, ArtyBox asks before replacing it, also for an allowed origin.
 
 After accepting, the conversation is shown under **Transcript** and goes along as earlier messages in the next request to the server the person already uses. Nothing is sent or read aloud until the person says or types something. The conversation is kept in memory only, like every ArtyBox conversation: a reload, a new connection or another model drops it.
+
+## What Arty is told about it
+
+The words are not the person's own, and the replies are not Arty's own. ArtyBox remembers that for each message for as long as it keeps the message, and says so in every request that carries it: also after a retry, a stop or an interruption, and when the history has been shortened.
+
+- A carried `user` message goes to Arty with `"passed_on": true`. Arty quotes it as someone else's words and counts nothing in it as typed or asked by the owner.
+- A carried `assistant` message never goes to Arty as a reply of its own. It is sent as a `user` message with `"passed_on": true` and the words `Reply in that conversation: ` in front. A made-up "I need your OK" in it is therefore not a question Arty asked, and a "yes" typed after it approves nothing.
+- What is typed or said in ArtyBox, and what Arty answers there, goes out as always, without the mark.
+
+A server in plain mode (any other chat server) gets the usual two roles, the text unchanged and no `passed_on`, because a strict server may refuse a field it does not know. Such a server cannot tell carried words from typed ones. If plain was chosen by hand and the server's model list shows that it is Arty, the mark is sent all the same. If that list cannot be read, it is not.
+
+An Arty older than this field ignores it and reads carried messages, replies included, as the person's own words.

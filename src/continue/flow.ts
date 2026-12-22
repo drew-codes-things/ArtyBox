@@ -1,4 +1,4 @@
-import type { ChatMessage } from "../brain";
+import type { CarriedMessage } from "../brain";
 import type { KeyValueStore } from "../config";
 import type { IncomingOffer } from "./handover";
 import { parseOffer } from "./offer";
@@ -20,7 +20,7 @@ export interface FlowDeps {
   isPresent(): boolean;
   isOpen(): boolean;
   ask(question: Question): Promise<Choice>;
-  take(messages: ChatMessage[], origin: string, omitted: number): void;
+  take(messages: CarriedMessage[], origin: string, omitted: number): void;
   notify(message: string): void;
 }
 

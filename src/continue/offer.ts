@@ -1,5 +1,5 @@
 import { stripHiddenFormatting } from "../addons/format";
-import type { ChatMessage } from "../brain";
+import type { CarriedMessage, ChatMessage } from "../brain";
 import { TagStripper } from "../cues/tags";
 import { MAX_HISTORY_MESSAGES } from "../conversation";
 
@@ -14,7 +14,7 @@ export const CONTINUE_LIMITS = {
   titleCharacters: 120,
 } as const;
 
-export type ParsedOffer = { kind: "offer"; title: string; messages: ChatMessage[]; omitted: number } | { kind: "refused"; reason: string };
+export type ParsedOffer = { kind: "offer"; title: string; messages: CarriedMessage[]; omitted: number } | { kind: "refused"; reason: string };
 
 const NEWER_VERSION = "That page uses a newer version of Continue in ArtyBox than this ArtyBox understands. Update ArtyBox, then try again.";
 const NOT_UNDERSTOOD = "ArtyBox did not understand what the page sent.";
@@ -68,8 +68,8 @@ function readMessages(list: unknown[]): ChatMessage[] | string {
   return read;
 }
 
-function newestThatFit(read: ChatMessage[]): { messages: ChatMessage[]; omitted: number } {
-  const newestFirst: ChatMessage[] = [];
+function newestThatFit(read: ChatMessage[]): { messages: CarriedMessage[]; omitted: number } {
+  const newestFirst: CarriedMessage[] = [];
   let characters = 0;
   let next = read.length - 1;
   for (; next >= 0 && newestFirst.length < CONTINUE_LIMITS.keptMessages; next -= 1) {
@@ -77,7 +77,7 @@ function newestThatFit(read: ChatMessage[]): { messages: ChatMessage[]; omitted:
     if (!content) continue;
     if (characters + content.length > CONTINUE_LIMITS.totalCharacters) break;
     characters += content.length;
-    newestFirst.push({ role: read[next].role, content });
+    newestFirst.push({ role: read[next].role, content, passedOn: true });
   }
   const messages = newestFirst.reverse();
   let omitted = next + 1;
