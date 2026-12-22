@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { loadEnv, type Plugin } from "vite";
+import { BUNDLED_ANIMATIONS } from "./bundled-animations.ts";
 import { BUNDLED_AVATARS } from "./bundled-avatars.ts";
 
 export const KEY_ENV_NAME = "VITE_ARTY_API_KEY";
@@ -12,6 +13,7 @@ const PLACEHOLDER_KEYS = new Set(["", "replace-me"]);
 const KEY_SHAPES = [/\bsk-[A-Za-z0-9_-]{20,}/, /Bearer\s+[A-Za-z0-9._~+/=-]{20,}/];
 const MODEL_EXTENSION = /\.vrma?$/i;
 const SKIPPED_DIRECTORY = ".git";
+const BUNDLED_MODEL_FILES = [...BUNDLED_AVATARS, ...BUNDLED_ANIMATIONS];
 
 export class DistLeakError extends Error {
   constructor(readonly problems: string[]) {
@@ -66,8 +68,8 @@ function listFiles(directory: string): string[] {
   return found;
 }
 
-function isBundledAvatar(name: string, bytes: Buffer): boolean {
-  const pinned = BUNDLED_AVATARS.find((avatar) => avatar.path === name.split(sep).join("/"));
+function isBundledModelFile(name: string, bytes: Buffer): boolean {
+  const pinned = BUNDLED_MODEL_FILES.find((bundled) => bundled.path === name.split(sep).join("/"));
   return pinned !== undefined && createHash("sha256").update(bytes).digest("hex") === pinned.sha256;
 }
 
@@ -82,7 +84,7 @@ export function findLeaks(outDir: string, secrets: readonly string[]): Leak[] {
   for (const file of listFiles(outDir)) {
     const name = relative(outDir, file);
     const bytes = readFileSync(file);
-    if (MODEL_EXTENSION.test(file) && !isBundledAvatar(name, bytes)) leaks.push({ file, problem: `${name} is a character or animation file` });
+    if (MODEL_EXTENSION.test(file) && !isBundledModelFile(name, bytes)) leaks.push({ file, problem: `${name} is a character or animation file` });
     if (name === LOCAL_CONFIG_FILE) leaks.push({ file, problem: `${name} must not be published` });
     const text = bytes.toString("latin1");
     for (const secret of checked) if (text.includes(secret)) leaks.push({ file, problem: `${name} contains the configured API key` });

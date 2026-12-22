@@ -60,6 +60,7 @@ import { HoldTracker, abandonHold } from "./hold";
 import { GestureTracker } from "./gestures";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
+import { wireDirection } from "./directorpanel";
 import type { VisibilityRules } from "./addons/outfit";
 
 const REDUCED_MOTION_KEY = "artybox.reduced-motion";
@@ -192,6 +193,7 @@ let liteTimer = 0;
 let greeted = false;
 let modelSelection: ModelSelection | null = null;
 let modelListVersion = 0;
+let characterChanged = (): void => undefined;
 let addons: AddonBrowser | null = null;
 
 const shellSession = SHELL ? new ShellSession(SHELL, () => localStorage.getItem(STORED_BASE_URL_KEY) ?? config?.baseUrl ?? "", () => showNotice(KEY_NOT_KEPT_NOTICE)) : null;
@@ -280,6 +282,13 @@ const speech = new VoicedSpeech({
   },
 });
 
+const direction = wireDirection({
+  stage: () => stage,
+  inView: () => !portraitOnly.value,
+  reducedMotion: () => reducedMotion.value,
+  notify: showNotice,
+});
+
 const conversation = new Conversation({
   audio,
   speech,
@@ -341,14 +350,21 @@ function frame(now: number): void {
   if (stage && presence.inRoom && !portraitOnly.value) {
     stage.avatar.setMouth(result.mouth);
     stage.avatar.setFeeling(result);
+    direction.tick(deltaSeconds);
     stage.avatar.setSpeech(result.level, lastSpoken);
     stage.avatar.update(deltaSeconds);
     stage.room.setAmbience(result.level);
     stage.room.setMood(result.emotion);
     stage.room.setWaving(stage.avatar.isWaving());
     stage.room.render(deltaSeconds);
+    showCameraMode(stage.room);
   }
   frameHandle = requestAnimationFrame(frame);
+}
+
+function showCameraMode(room: Room): void {
+  const pressed = String(room.mode() === "full");
+  if (dom.camera.getAttribute("aria-pressed") !== pressed) dom.camera.setAttribute("aria-pressed", pressed);
 }
 
 function showMouthSource(): void {
@@ -405,6 +421,7 @@ function ensureStage(): Stage | null {
     if (room.appliedBackground.id !== requested) commitBackground(room.appliedBackground, requested);
     room.setScenery(storedScenery(localStorage));
     const avatar = new Avatar({ reducedMotion: reducedMotion.value });
+    avatar.onReadyChange = () => characterChanged();
     room.scene.add(avatar.root);
     avatar.bodyMotionStrength = BODY_MOTION_STRENGTH[parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY))];
     stage = { room, avatar };
@@ -417,6 +434,7 @@ function ensureStage(): Stage | null {
 }
 
 function frameModel(active: Stage): void {
+  direction.figureLoaded();
   active.room.frame(active.avatar.headHeight(), active.avatar.bodyHeight(), active.avatar.verticalExtent());
 }
 
@@ -503,10 +521,12 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
     resolved = await resolveModelSource(requested, rules, isCurrent, pick);
   } catch (error) {
     showNotice(`Could not load the character: ${(error as Error).message}. Portrait mode is still available.`);
+    active.avatar.settleLoad(ticket);
     characterStage.failed(ticket);
     return false;
   }
   if (resolved === null || !isCurrent()) {
+    active.avatar.settleLoad(ticket);
     characterStage.failed(ticket);
     return false;
   }
@@ -545,6 +565,7 @@ function setPortraitMode(on: boolean): void {
     if (active && !active.avatar.hasModel && config) void loadModel(config.vrmUrl, null, OWN_AVATARS.model);
     if (active) active.room.resize();
   }
+  direction.viewChanged();
   startLoops();
 }
 
@@ -665,9 +686,14 @@ function applyReducedMotion(on: boolean): void {
     stage.avatar.reducedMotion = on;
     stage.room.reducedMotion = on;
   }
+  direction.motionChanged();
 }
 
 const submit = presence.whenPresent((text: string): void => {
+  if (direction.command(text)) {
+    dom.message.value = "";
+    return;
+  }
   if (!config) {
     showNotice("ArtyBox has no usable config. See the README.");
     return;
@@ -679,6 +705,7 @@ const submit = presence.whenPresent((text: string): void => {
 function stopReply(reason: "stop" | "exit" | "barge-in"): InterruptRecord | null {
   const record = conversation.stop(reason);
   outfitAsk.dismiss();
+  direction.halt();
   stage?.avatar.stopSpeechMotion();
   dom.stop.hidden = true;
   if (record && record.failures.length > 0) showNotice(`Stopped, but part of it did not stop cleanly: ${record.failures.join("; ")}`);
@@ -807,8 +834,9 @@ function enterRoom(): void {
 function changeOrbit(change: (state: OrbitState) => OrbitState): void {
   const active = ensureStage();
   if (!active) return;
+  direction.cameraTouched();
   active.room.setOrbit(change(active.room.orbitState()));
-  dom.camera.setAttribute("aria-pressed", String(active.room.mode() === "full"));
+  showCameraMode(active.room);
 }
 
 const KEYBOARD_HOLD = "keyboard";
@@ -842,6 +870,7 @@ function wireCameraGestures(): void {
     "wheel",
     (event) => {
       event.preventDefault();
+      direction.cameraTouched();
       apply(gestures.wheel(event.deltaY, event.deltaMode));
     },
     { passive: false },
@@ -885,9 +914,10 @@ function wireControls(): void {
   dom.camera.addEventListener("click", () => {
     const active = ensureStage();
     if (!active) return;
-    const full = active.room.mode() === "close";
-    active.room.setCameraMode(full ? "full" : "close");
-    dom.camera.setAttribute("aria-pressed", String(full));
+    const next = active.room.mode() === "close" ? "full" : "close";
+    direction.cameraTouched();
+    active.room.setCameraMode(next);
+    showCameraMode(active.room);
   });
   dom.toolsToggle.addEventListener("click", () => {
     const open = dom.header.dataset.menu !== "open";
@@ -943,6 +973,9 @@ function wireControls(): void {
       setBackground,
       orbit: () => stage?.room.orbitState() ?? initialOrbit(),
       setOrbit: (orbit) => changeOrbit(() => orbit),
+      watchCharacter: (changed) => {
+        characterChanged = changed;
+      },
     },
     window,
     { nativeApp: AUTH_MODE === "native" },
@@ -951,6 +984,7 @@ function wireControls(): void {
   dom.toolsToggle.addEventListener("click", () => {
     if (dom.header.dataset.menu !== "open") browser.close();
   });
+  dom.exit.addEventListener("click", () => browser.leaveRoom());
   dom.connection.addEventListener("click", () => void changeConnection());
   window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", (event) => {
     if (localStorage.getItem(REDUCED_MOTION_KEY) === null) applyReducedMotion(event.matches);

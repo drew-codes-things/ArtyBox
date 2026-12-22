@@ -49,6 +49,8 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Feelings and gestures that match what is said, sent by the server as tags in the reply or as events, and outfit changes that always ask first (see [Feelings, gestures and outfits](#feelings-gestures-and-outfits)).
 - Body movement while speaking: small arm, head, shoulder and torso beats follow the loudness of the voice (or the text timing when there is no voice), with nods and tilts at the end of sentences and a few words such as yes and no. It sits on top of the idle pose, gives way to gestures and animations, and ends on Stop. The Body movement picker (Off, Gentle, Normal, Lively) is saved in `localStorage` as `artybox.body-motion`; reduced motion turns it off.
 - Procedural idle and gestures (tilt, check, wave, bounce) with no clip files needed. VRMA clips override them when present.
+- Camera director (off by default, the Director box in the menu, saved as `artybox.camera-director`): cuts slowly between face, waist-up and full length from what the character is doing. Moving the view yourself pauses it for 20 seconds; the Auto button gives the camera back at once, or takes it from the director until pressed again. With reduced motion it keeps one waist-up framing.
+- With the camera director on, Step closer, Step back, Walk around and Come back move the character inside a small area, from the menu buttons or when a typed or spoken message is exactly one of those phrases (case, full stops, exclamation marks and "please" are ignored). Such a message is not sent to the brain. With the director off the buttons are hidden, the character stays at home and every message goes to the brain. Stop, talking over a reply and Exit end a walk. The buttons are disabled in portrait mode, and reduced motion keeps the character in place.
 - Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
 - One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
 
@@ -78,7 +80,7 @@ A key sent over plain http to a host that is not loopback triggers a notice. The
 
 ### Build
 
-`npm run build` never ships the key or your own characters, only the two bundled defaults. Local files live outside `public/` (`config.local.json` and `local-assets/` in the project root) and are served by a dev-only middleware, so the build never copies them. The dist guard (`build/dist-guard.ts`) is a safety net: it refuses an `outDir` outside the project (links are followed) or overlapping `public/`, `src/`, `local-assets/` and other project folders, and after the bundle is written it fails the build and names the files, if a `.vrm` or `.vrma` file other than the two bundled defaults at their pinned paths with their pinned sha256 (`build/bundled-avatars.ts`), `config.local.json`, the configured key (16 characters or longer) or a value shaped like a bearer token is in the output. It removes an offending file only if that same build wrote it (a bundle file or a copy from `public/`). Any other file it finds, such as one you placed by hand in a kept output folder, is named in the error and left alone, and anything inside a `.git` folder is ignored. A built copy asks for the brain address and key on first load, shows the bundled default character, and other characters come from Load VRM.
+`npm run build` never ships the key or your own characters, only the two bundled defaults and the starter animations. Local files live outside `public/` (`config.local.json` and `local-assets/` in the project root) and are served by a dev-only middleware, so the build never copies them. The dist guard (`build/dist-guard.ts`) is a safety net: it refuses an `outDir` outside the project (links are followed) or overlapping `public/`, `src/`, `local-assets/` and other project folders, and after the bundle is written it fails the build and names the files, if a `.vrm` or `.vrma` file other than the two bundled defaults and the starter animations at their pinned paths with their pinned sha256 (`build/bundled-avatars.ts`, `build/bundled-animations.ts`), `config.local.json`, the configured key (16 characters or longer) or a value shaped like a bearer token is in the output. It removes an offending file only if that same build wrote it (a bundle file or a copy from `public/`). Any other file it finds, such as one you placed by hand in a kept output folder, is named in the error and left alone, and anything inside a `.git` folder is ignored. A built copy asks for the brain address and key on first load, shows the bundled default character, and other characters come from Load VRM.
 
 ### Request shape
 
@@ -120,13 +122,19 @@ When ArtyBox is served by Arty, the brain decides the character: the owner's fol
 
 ### Animation clips
 
-Drop VRMA files into `local-assets/clips/` (gitignored, dev only: a built copy uses the procedural gestures) and add `local-assets/clips/manifest.json`:
+Drop VRMA files into `local-assets/clips/` (gitignored, dev only: a built copy uses the procedural gestures for these) and add `local-assets/clips/manifest.json`:
 
 ```
 { "idle": "idle.vrma", "wave": "wave.vrma", "tilt": "tilt.vrma", "bounce": "bounce.vrma" }
 ```
 
 Any subset works. `idle` loops; the others play once when that gesture fires.
+
+### Starter animations
+
+The Add-ons panel lists fifteen clips that ship with ArtyBox next to your own: three idles, a wave, a bow, a thumbs up, a clap, a laugh, a thinking pose, a shrug, a stretch, a sit and stand, and three dances. Idles and dances loop until you press Stop animation; the rest play once. An animation of your own with the same id or name replaces the bundled one in the list. With reduced motion on, a dance is held as a still pose. They move the body only, so speech keeps the face and mouth, and a clip is fetched the first time you play it.
+
+They are the project's own, under the Apache License 2.0 (see NOTICE). `python scripts/motion/build_pack.py` rebuilds `public/animations/` and its checksum list (`build/bundled-animations.ts`) with Python's standard library only. `node scripts/motion/contact-sheets.mjs <folder outside the repository>` draws every clip on both bundled characters in a headless browser (set `CHROME_BIN` if Chrome is not on PATH).
 
 ---
 
