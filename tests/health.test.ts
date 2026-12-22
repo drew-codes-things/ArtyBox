@@ -17,6 +17,34 @@ describe("brain probe", () => {
   });
 });
 
+const APP_KEYED_PATHS = ["/v1/chat/completions", "/v1/artybox/character", "/v1/artybox/characters"];
+const releasedApp = async (url: string) => {
+  const status = APP_KEYED_PATHS.includes(new URL(url).pathname) ? 200 : 401;
+  return { ok: status < 400, status, json: async () => ({ characters: [] }) };
+};
+
+describe("brain probe in the apps", () => {
+  it("asks on a path the released apps sign, so it is not shown as signed out", async () => {
+    expect(await probeBrain(CONFIG, releasedApp, "app")).toBe("ok");
+  });
+
+  it("still sees a refused key", async () => {
+    expect(await probeBrain(CONFIG, answering(401), "app")).toBe("signed-out");
+  });
+
+  it("does not take a web page for a working brain", async () => {
+    const page = async () => ({ ok: true, status: 200, json: async () => JSON.parse("<!doctype html>") as unknown });
+    expect(await probeBrain(CONFIG, page)).toBe("unreachable");
+  });
+
+  it("does not blame the voice service in an app that may not sign voice requests", () => {
+    const health = new Health("app");
+    health.heardVoiceAnswer("failed");
+    expect(health.troubles()[0].fix).toMatch(/app/);
+    expect(health.troubles()[0].fix).not.toMatch(/service is running/);
+  });
+});
+
 describe("health light", () => {
   it("is green only once the brain answered and nothing else is wrong", () => {
     const changed = vi.fn();

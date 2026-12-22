@@ -1,7 +1,8 @@
 import { BrainError } from "./brain";
 import type { RoomConfig } from "./config";
 import type { HandsFreeProblem } from "./handsfree";
-import { fetchModelListing, type ModelFetch } from "./models";
+import { HOSTED_CHARACTERS_PATH } from "./hosted";
+import { fetchModelListing, MODELS_PATH, type ModelFetch } from "./models";
 import type { VoiceAnswer } from "./voice";
 
 export type BrainHealth = "ok" | "no-address" | "unreachable" | "signed-out";
@@ -15,14 +16,14 @@ export interface Trouble {
 
 const REFUSED = [401, 403];
 const NO_LIST = [404, 405, 501];
+const PROBE_PATHS: Record<SignInHint, string> = { connection: MODELS_PATH, app: HOSTED_CHARACTERS_PATH };
 
-export async function probeBrain(config: RoomConfig | null, fetchImpl?: ModelFetch): Promise<BrainHealth> {
+export async function probeBrain(config: RoomConfig | null, fetchImpl?: ModelFetch, signIn: SignInHint = "connection"): Promise<BrainHealth> {
   if (!config) return "no-address";
   try {
-    await fetchModelListing(config, fetchImpl);
+    await fetchModelListing(config, fetchImpl, PROBE_PATHS[signIn]);
     return "ok";
   } catch (error) {
-    if (error instanceof SyntaxError) return "ok";
     const status = error instanceof BrainError ? error.status : 0;
     if (REFUSED.includes(status)) return "signed-out";
     return NO_LIST.includes(status) ? "ok" : "unreachable";
@@ -49,6 +50,11 @@ const MIC_TROUBLES: Record<HandsFreeProblem, Trouble> = {
 const VOICE_TROUBLES: Record<Exclude<VoiceHealth, "ok">, Trouble> = {
   down: { what: "The voice service is not answering, so replies show as captions only.", fix: "Check that Arty's voice service is running. This clears when a sentence is spoken again." },
   absent: { what: "This brain has no voice, so replies show as captions only.", fix: "Set up Arty's voice service, or carry on reading the captions." },
+};
+
+const APP_VOICE_TROUBLE: Trouble = {
+  what: "The voice did not answer, so replies show as captions only.",
+  fix: "This version of the Arty app may not be able to ask for the voice. Carry on reading the captions, or open ArtyBox in a browser.",
 };
 
 const SOUND_TROUBLE: Trouble = { what: "The browser is blocking sound.", fix: "Press this light or send a message to let sound play, and check this page's sound setting." };
@@ -110,7 +116,7 @@ export class Health {
     const found: Trouble[] = [];
     if (this.brain && this.brain !== "ok") found.push(this.brainTrouble(this.brain));
     if (this.mic) found.push(micTrouble(this.mic));
-    if (this.voice !== "ok") found.push(VOICE_TROUBLES[this.voice]);
+    if (this.voice !== "ok") found.push(this.voiceTrouble(this.voice));
     if (this.soundBlocked) found.push(SOUND_TROUBLE);
     return found;
   }
@@ -118,6 +124,10 @@ export class Health {
   private brainTrouble(brain: Exclude<BrainHealth, "ok">): Trouble {
     const trouble = BRAIN_TROUBLES[brain];
     return brain === "signed-out" && this.signIn === "app" ? { ...trouble, fix: APP_SIGN_IN_FIX } : trouble;
+  }
+
+  private voiceTrouble(voice: Exclude<VoiceHealth, "ok">): Trouble {
+    return voice === "down" && this.signIn === "app" ? APP_VOICE_TROUBLE : VOICE_TROUBLES[voice];
   }
 
   private update(change: () => void): void {

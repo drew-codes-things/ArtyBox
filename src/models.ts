@@ -35,10 +35,12 @@ export function isArtyListing(raw: unknown): boolean {
   return auto !== null && typeof auto === "object" && !Array.isArray(auto);
 }
 
-export async function fetchModelListing(config: RoomConfig, fetchImpl: ModelFetch = (url, init) => fetch(url, init)): Promise<unknown> {
+export const MODELS_PATH = "/v1/models";
+
+export async function fetchModelListing(config: RoomConfig, fetchImpl: ModelFetch = (url, init) => fetch(url, init), path: string = MODELS_PATH): Promise<unknown> {
   const headers: Record<string, string> = { Accept: "application/json", ...config.accessHeaders };
   if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
-  const response = await fetchImpl(`${config.baseUrl}/v1/models`, {
+  const response = await fetchImpl(`${config.baseUrl}${path}`, {
     headers, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(MODEL_LIST_TIMEOUT_MS),
   });
   if (!response.ok) {

@@ -53,7 +53,7 @@ export function setupHealthLight(deps: HealthLightDeps): HealthLight {
   const check = async (): Promise<void> => {
     const version = ++latest;
     health.setSoundBlocked(deps.soundBlocked());
-    const brain = await probeBrain(deps.config());
+    const brain = await probeBrain(deps.config(), undefined, deps.signIn);
     if (version === latest) health.setBrain(brain);
   };
   deps.button.addEventListener("click", () => {
