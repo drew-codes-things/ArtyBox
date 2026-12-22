@@ -5,6 +5,9 @@ export const RED_SHARE = 0.8;
 export const RED_STEP = 20;
 const RED_SCALE = 320;
 const LISTED_CELLS = 4;
+const VIEW_FIELD = { width: 341, height: 256 };
+const WIDE_WINDOW = 1920;
+export const LARGEST_SAFE_SHARE = 0.25;
 
 export interface FlashReport {
   luminance: number;
@@ -12,6 +15,7 @@ export interface FlashReport {
   cellsOver: number;
   cells: number;
   where: string[];
+  share: number;
 }
 
 function linear(value: number): number {
@@ -51,6 +55,11 @@ export function worstInWindow(swings: readonly number[], windowFrames: number): 
     worst = Math.max(worst, Math.ceil((last - first + 1) / 2));
   }
   return worst;
+}
+
+function flashesTooFastAt(swings: readonly number[], frame: number, windowFrames: number): boolean {
+  const recent = swings.filter((swing) => swing <= frame && frame - swing < windowFrames).length;
+  return Math.ceil(recent / 2) > MAX_FLASHES_PER_SECOND;
 }
 
 export class FlashMeter {
@@ -103,6 +112,23 @@ export class FlashMeter {
     follow(this.red[cell]!, redness, this.frames, RED_STEP, () => true);
   }
 
+  private largestShare(over: readonly number[]): number {
+    const scale = this.width / WIDE_WINDOW / this.cellSize;
+    const field = { columns: VIEW_FIELD.width * scale, rows: VIEW_FIELD.height * scale };
+    let most = 0;
+    for (let frame = 0; frame < this.frames; frame += 1) {
+      const fast = over.filter((cell) => [this.light, this.red].some((tracks) => flashesTooFastAt(tracks[cell]!.swings, frame, this.framesPerSecond)));
+      for (const corner of fast) most = Math.max(most, this.countInField(fast, corner % this.columns, field));
+    }
+    return Math.min(1, most / (field.columns * field.rows));
+  }
+
+  private countInField(cells: readonly number[], left: number, field: { columns: number; rows: number }): number {
+    const beside = cells.filter((cell) => cell % this.columns >= left && cell % this.columns < left + field.columns);
+    const rowOf = (cell: number): number => Math.floor(cell / this.columns);
+    return Math.max(...beside.map((top) => beside.filter((cell) => rowOf(cell) >= rowOf(top) && rowOf(cell) < rowOf(top) + field.rows).length));
+  }
+
   report(): FlashReport {
     const windowFrames = this.framesPerSecond;
     const light = this.light.map((track) => worstInWindow(track.swings, windowFrames));
@@ -113,6 +139,7 @@ export class FlashMeter {
       red: Math.max(0, ...red),
       cellsOver: over.length,
       cells: light.length,
+      share: this.largestShare(over),
       where: over.slice(0, LISTED_CELLS).map((cell) => `${cell % this.columns},${Math.floor(cell / this.columns)}`),
     };
   }

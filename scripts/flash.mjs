@@ -25,7 +25,7 @@ const failures = [];
 
 function judge(name, report) {
   const passed = report.luminance <= LIMIT && report.red <= LIMIT;
-  console.log(`${passed ? "PASS" : "FAIL"} ${name}: flashes/s light ${report.luminance}, red ${report.red}, cells over ${report.cellsOver} of ${report.cells}${report.cellsOver > 0 ? `, first at ${report.where.join(" ")}` : ""}`);
+  console.log(`${passed ? "PASS" : "FAIL"} ${name}: flashes/s light ${report.luminance}, red ${report.red}, cells over ${report.cellsOver} of ${report.cells} (${Math.round(report.share * 100)}% of a view field)${report.cellsOver > 0 ? `, first at ${report.where.join(" ")}` : ""}`);
   if (!passed) failures.push(name);
 }
 

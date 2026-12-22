@@ -2,15 +2,20 @@ import { Avatar } from "../../src/avatar";
 import { BACKGROUNDS, type BackgroundId } from "../../src/backgrounds";
 import { showCaption } from "../../src/captions";
 import { EMOTIONS } from "../../src/cues/protocol";
-import { Room } from "../../src/room";
+import { MOVE_LIMITS, type MoveStep } from "../../src/moves/format";
+import { PHOTO_EXPRESSIONS, PHOTO_POSES } from "../../src/photo";
+import { Room, type CameraMode } from "../../src/room";
 import { SCENERY_CHOICES, type SceneryChoice } from "../../src/scenery/mood";
 import { seededRandom } from "../../src/scenes/kit";
+import { STARTER_CLIPS } from "../../src/starterpack";
 import { TextTimedSpeech } from "../../src/visemes";
 import { FlashMeter, type FlashReport } from "./meter";
 
 const FRAMES_PER_SECOND = 30;
 const CELL_PIXELS = Number(new URLSearchParams(window.location.search).get("cell") ?? 10);
 const SETTLE_SECONDS = 3;
+const STARTER_SECONDS = 6;
+const LIVELY_CLIPS = new Set(["laugh", "clap", "bow", "stretch", "dance-sway", "dance-step", "dance-twist"].map((name) => `starter:${name}`));
 const OPEN_MOUTH = 0.3;
 const MOUTH_SHAPES = ["aa", "ih", "ou", "ee", "oh"] as const;
 const DEFAULT_AVATAR = "/avatars/default.vrm";
@@ -41,10 +46,14 @@ function sample(meter: FlashMeter, source: CanvasImageSource | null): void {
 
 const SPOKEN = "Oh my, what a lovely day for a walk, is it not? Yes! Absolutely, we should go. ".repeat(6);
 
-function draw(): boolean {
+function draw(shown = true): boolean {
   avatar.update(1 / FRAMES_PER_SECOND);
   room.setWaving(avatar.isWaving());
-  return room.render(1 / FRAMES_PER_SECOND, true, avatar.look);
+  return room.render(1 / FRAMES_PER_SECOND, shown, avatar.look);
+}
+
+function letTimePass(): void {
+  for (let frame = 0; frame < SETTLE_SECONDS * FRAMES_PER_SECOND; frame += 1) draw(frame === 0);
 }
 
 async function show(url: string): Promise<void> {
@@ -61,16 +70,16 @@ async function measure(seconds: number, step: (frame: number) => void | Promise<
   return meter.report();
 }
 
-async function settle(background: BackgroundId, scenery: SceneryChoice): Promise<void> {
+async function settle(background: BackgroundId, scenery: SceneryChoice, view: CameraMode = "close"): Promise<void> {
   avatar.stopClips();
   room.resize();
   room.setBackground(background);
   room.setScenery(scenery);
   room.setMood("neutral");
-  room.setCameraMode("close");
+  room.setCameraMode(view);
   if (!avatar.hasModel) await show(DEFAULT_AVATAR);
   room.frame(avatar.headHeight(), avatar.bodyHeight(), avatar.verticalExtent());
-  for (let frame = 0; frame < SETTLE_SECONDS * FRAMES_PER_SECOND; frame += 1) draw();
+  letTimePass();
 }
 
 const every = (frames: number, action: (turn: number) => void | Promise<void>) => (frame: number) => (frame % frames === 0 ? action(frame / frames) : undefined);
@@ -100,9 +109,7 @@ for (const { id } of BACKGROUNDS) {
     return measure(10);
   };
   scenarios[`scene ${id} full length`] = async () => {
-    await settle(id, "off");
-    room.setCameraMode("full");
-    for (let frame = 0; frame < SETTLE_SECONDS * FRAMES_PER_SECOND; frame += 1) draw();
+    await settle(id, "off", "full");
     return measure(6);
   };
   for (const scenery of SCENERY_CHOICES) {
@@ -225,6 +232,49 @@ for (const rate of [10, 4]) {
     });
   };
 }
+
+for (const { id, name, file } of STARTER_CLIPS.filter((clip) => LIVELY_CLIPS.has(clip.id))) {
+  for (const background of BRIGHT_AND_DARK) {
+    scenarios[`starter animation ${id.replace("starter:", "")} on ${background}`] = async () => {
+      await settle(background, "off");
+      await avatar.loadUserClip(name, await file.blob());
+      avatar.playUserClip(name);
+      return measure(STARTER_SECONDS);
+    };
+  }
+}
+
+const armAt = (raise: number) => ({ rightArm: { raise, forward: 10, elbow: 80 }, leftArm: { raise, forward: 10, elbow: 80 } });
+const QUICK_MOVES: Record<string, [MoveStep, MoveStep]> = {
+  "small arm swings": [{ seconds: 0.1, ...armAt(95) }, { seconds: 0.1, ...armAt(75) }],
+  "wide arm swings": [{ seconds: 0.1, ...armAt(110) }, { seconds: 0.1, ...armAt(70) }],
+};
+
+for (const [name, steps] of Object.entries(QUICK_MOVES)) {
+  scenarios[`described move with ${name} asked for on every frame on beach`] = async () => {
+    await settle("beach", "off");
+    const move = { steps: Array.from({ length: MOVE_LIMITS.maxSteps }, (_, index) => steps[index % 2]!) };
+    const report = await measure(5, () => void avatar.playMove(move));
+    avatar.stopMove();
+    return report;
+  };
+}
+
+scenarios["touches 10 a second on beach"] = async () => {
+  await settle("beach", "off");
+  return measure(5, every(3, (turn) => void avatar.react((["head", "arm", "body"] as const)[turn % 3]!, turn % 2 === 0 ? "left" : "right")));
+};
+
+scenarios["photo choices changing 10 a second"] = async () => {
+  await settle("beach", "off");
+  const report = await measure(5, every(3, (turn) => {
+    avatar.holdForPhoto({ pose: PHOTO_POSES[turn % PHOTO_POSES.length]!, expression: PHOTO_EXPRESSIONS[turn % PHOTO_EXPRESSIONS.length]! });
+    room.setPhotoBackdrop("plain", turn % 2 === 0 ? "#ffffff" : "#000000");
+  }));
+  avatar.releasePhoto();
+  room.setPhotoBackdrop("scene", "#000000");
+  return report;
+};
 
 for (const gesture of ["wave", "bounce", "nod", "shake", "tilt"] as const) {
   scenarios[`built-in ${gesture} on beach`] = async () => {
