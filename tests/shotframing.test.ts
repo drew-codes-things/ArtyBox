@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { cameraPose, type CameraPose } from "../src/orbit";
+import { closeUpFraming, fullLengthFraming } from "../src/framing";
+import { PITCH_LIMIT, cameraPose, type CameraPose } from "../src/orbit";
 import { MAX_TOP_INSET, barInset, keepHeadInFrame, shotFraming, type Figure, type Lens } from "../src/shotframing";
 import type { ShotName } from "../src/shots";
 import { STEP_LENGTH, WALK_AREA, type Spot } from "../src/walk";
@@ -77,6 +78,40 @@ describe.each(Object.entries(FIGURES))("a %s character", (_name, figure) => {
         }
       }
     }
+  });
+});
+
+describe("a walked character under a tilted view", () => {
+  it("is never cropped, however steep the view", () => {
+    const cropped: string[] = [];
+    for (const [name, figure] of Object.entries(FIGURES)) {
+      for (const aspect of ASPECTS) {
+        for (const topInset of INSETS) {
+          const lens = { fov: FOV, aspect, topInset };
+          const close = closeUpFraming(figure.headY, figure.bodyHeight, FOV, aspect);
+          const full = fullLengthFraming(figure.footY, figure.topY, FOV, aspect);
+          for (const pitch of [-PITCH_LIMIT, -0.25, 0, 0.25, PITCH_LIMIT]) {
+            for (const zoom of [0, 0.5, 1]) {
+              for (const yaw of YAWS) {
+                for (const spot of SPOTS.slice(1)) {
+                  const orbit = cameraPose(
+                    { lookY: close.lookY, distance: close.distance, rise: close.cameraY - close.lookY },
+                    { lookY: full.lookY, distance: full.distance, rise: 0 },
+                    { zoom, yaw, pitch },
+                  );
+                  const pose = keepHeadInFrame(orbit, figure, spot, lens);
+                  const outside = headOnScreen(pose, figure, spot, aspect).some(
+                    (point) => Math.abs(point.x) > 1 || point.y > 1 - 2 * topInset + 1e-6 || point.y < -1 || point.z >= 1,
+                  );
+                  if (outside) cropped.push(`${name} ${aspect.toFixed(2)} ${topInset} ${pitch} ${zoom} ${yaw} ${spot.x},${spot.z}`);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(cropped).toEqual([]);
   });
 });
 

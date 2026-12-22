@@ -26,6 +26,7 @@ const MIN_USABLE_SHARE = 0.45;
 const WIDTH_MARGIN = 1.15;
 const EDGE_SHARE = 0.9;
 const MIN_SCALE = 0.5;
+const WIDTH_PASSES = 4;
 
 export function barInset(barBottom: number, canvasTop: number, canvasHeight: number): number {
   if (canvasHeight <= 0) return FULL_LENGTH_TOP_INSET;
@@ -64,25 +65,42 @@ export function keepHeadInFrame(pose: CameraPose, figure: Figure, spot: Spot, le
   const right = { x: Math.cos(yaw), z: -Math.sin(yaw) };
   const toward = spot.x * Math.sin(yaw) + spot.z * Math.cos(yaw);
   const lateral = spot.x * right.x + spot.z * right.z;
+  const flat = Math.hypot(pose.x, pose.z);
+  const tilt = Math.atan2(pose.y - pose.lookY, flat);
+  const cos = Math.cos(tilt);
+  const sin = Math.sin(tilt);
   const tangent = halfTangent(lens.fov);
   const upperShare = (1 - 2 * lens.topInset) * tangent;
   const lowerShare = EDGE_SHARE * tangent;
   const sideShare = EDGE_SHARE * tangent * lens.aspect;
   const chinY = figure.headY - CHIN_BELOW_HEAD_BONE * scaleOf(figure);
   const halfWidth = figure.headHalfWidth;
-  const neededDepth = Math.max((figure.topY - chinY) / (upperShare + lowerShare), halfWidth / (tangent * lens.aspect));
   const nearSide = toward + halfWidth;
-  const flat = Math.hypot(pose.x, pose.z);
-  const distance = Math.max(flat, nearSide + neededDepth);
-  const depth = distance - nearSide;
-  const slack = Math.max(0, depth * sideShare - halfWidth - FOLLOW_LAG);
+  const farSide = toward - halfWidth;
+  const upperSlope = cos + upperShare * sin;
+  const lowerSlope = cos - lowerShare * sin;
+  const upperReach = Math.min(nearSide * (sin - upperShare * cos), farSide * (sin - upperShare * cos));
+  const lowerReach = Math.max(nearSide * (lowerShare * cos + sin), farSide * (lowerShare * cos + sin));
+  const neededForHeight = (figure.topY - chinY - upperReach / upperSlope + lowerReach / lowerSlope) / (upperShare / upperSlope + lowerShare / lowerSlope);
+  const neededForWidth = halfWidth / (tangent * lens.aspect);
+  const lookAt = (distance: number): number => {
+    const lowest = figure.topY - (upperShare * distance + upperReach) / upperSlope;
+    const highest = chinY + (lowerShare * distance - lowerReach) / lowerSlope;
+    return Math.min(highest, Math.max(lowest, pose.lookY));
+  };
+  const depthAt = (distance: number): number => {
+    const lookY = lookAt(distance);
+    return distance - nearSide * cos - Math.max((figure.topY - lookY) * sin, (chinY - lookY) * sin);
+  };
+  let distance = Math.max(Math.hypot(flat, pose.y - pose.lookY), neededForHeight);
+  for (let pass = 0; pass < WIDTH_PASSES; pass += 1) distance += Math.max(0, neededForWidth - depthAt(distance));
+  const slack = Math.max(0, depthAt(distance) * sideShare - halfWidth - FOLLOW_LAG);
   const pan = lateral - Math.min(slack, Math.max(-slack, lateral));
-  const lookY = Math.min(chinY + depth * lowerShare, Math.max(figure.topY - depth * upperShare, pose.lookY));
-  const reach = flat > 0 ? distance / flat : 1;
+  const lookY = lookAt(distance);
   return {
-    x: pose.x * reach + right.x * pan,
-    y: pose.y - pose.lookY + lookY,
-    z: pose.z * reach + right.z * pan,
+    x: Math.sin(yaw) * distance * cos + right.x * pan,
+    y: lookY + distance * sin,
+    z: Math.cos(yaw) * distance * cos + right.z * pan,
     lookY,
     lookX: right.x * pan,
     lookZ: right.z * pan,
