@@ -5,7 +5,7 @@ import { visibleArea } from "./visiblearea";
 import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type OrbitState } from "./orbit";
 import { SceneryLayer } from "./scenery/layer";
 import type { SceneryChoice } from "./scenery/mood";
-import type { Emotion } from "./speech";
+import type { Emotion } from "./cues/protocol";
 
 export type CameraMode = "close" | "full";
 

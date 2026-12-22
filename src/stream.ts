@@ -1,7 +1,10 @@
+import { cuesFromEvent, type Cue } from "./cues/protocol";
+
 export type StreamEvent =
   | { type: "working" }
   | { type: "text"; text: string }
   | { type: "tool"; name: string }
+  | { type: "cue"; cue: Cue }
   | { type: "done"; steps: number }
   | { type: "error"; message: string };
 
@@ -17,7 +20,7 @@ interface ChunkChoice {
 
 interface Chunk {
   choices?: ChunkChoice[];
-  arty?: { steps?: unknown };
+  arty?: { steps?: unknown; cues?: unknown };
   error?: unknown;
 }
 
@@ -49,6 +52,7 @@ function describeError(error: unknown): string {
 function eventsFromChunk(chunk: Chunk): StreamEvent[] {
   const events: StreamEvent[] = [];
   if (chunk.error !== undefined && chunk.error !== null && chunk.error !== false) events.push({ type: "error", message: describeError(chunk.error) });
+  for (const cue of cuesFromEvent(chunk.arty?.cues)) events.push({ type: "cue", cue });
   for (const choice of chunk.choices ?? []) {
     const content = choice.delta?.content;
     if (typeof content === "string" && content) events.push({ type: "text", text: content });

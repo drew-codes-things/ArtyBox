@@ -28,11 +28,12 @@ Remaining:
 
 ## Item 5: expressive face
 
-Done: three states, blink, breathing, glance, tool-call "checking" gesture, small acknowledgment on send, audio-driven or text-timed mouth, rare large gestures with a cooldown, VRMA loading, static portrait mode.
+Done: three states, blink, breathing, glance, tool-call "checking" gesture, small acknowledgment on send, audio-driven or text-timed mouth, rare large gestures with a cooldown, VRMA loading, static portrait mode, feelings and gestures that follow the sentences.
 
 Remaining:
 - Try the prototype on a phone and tune the slow-device threshold (automatic portrait fallback).
-- Licensed VRM for Arty and an original character; expression presets beyond the mouth (happy, relaxed).
+- Licensed VRM for Arty and an original character.
+- The server side of feelings, gestures and outfit changes (contract in [emotions.md](emotions.md)).
 - Real clip pack for idle and gestures.
 - Streamed tool events: the brain's stream only reports client tool calls and a final step count, so live "checking" for server tools needs a stream event from the brain.
 - Visemes from real phonemes once a TTS provides timings.
