@@ -341,7 +341,7 @@ export class Avatar {
 
   react(area: TouchArea, side: TouchSide): ReactionShown | null {
     if (!this.vrm || this.photo || this.gesture) return null;
-    const body = !this.clipIsDriving();
+    const body = !this.isGesturing() && !this.bodyHeld;
     const face = this.state !== "speaking";
     if ((!body && !face) || !this.reactions.start(area, side)) return null;
     if (body && face) return "all";
@@ -652,7 +652,7 @@ export class Avatar {
     this.updateBlink(deltaSeconds);
     this.updateGlance(deltaSeconds);
     this.ageGesture(deltaSeconds);
-    if (this.clipIsDriving()) this.layerGestureOverClip();
+    if (this.clipIsDriving()) this.layerOverClip();
     else this.updatePose(deltaSeconds);
     this.updateSpeechMotion(deltaSeconds);
     this.clipFade.apply(deltaSeconds);
@@ -807,7 +807,7 @@ export class Avatar {
 
   private addReaction(target: Pose): void {
     const reaction = this.reactions.frame(this.reducedMotion);
-    if (!reaction) return;
+    if (!reaction || this.keepsTheBody() || this.bodyHeld) return;
     for (const [bone, angles] of Object.entries(reaction.bones)) {
       const rotation = target.rotations.get(bone as VRMHumanBoneName)!;
       rotation.x += angles.x;
@@ -815,6 +815,14 @@ export class Avatar {
       rotation.z += angles.z;
     }
     target.hipsLift += reaction.hipsLift;
+  }
+
+  private layerOverClip(): void {
+    this.layerGestureOverClip();
+    if (!this.reactions.isActive) return;
+    const offsets = emptyPose();
+    this.addReaction(offsets);
+    this.addOffsetsOverClip(offsets);
   }
 
   private layerGestureOverClip(): void {
