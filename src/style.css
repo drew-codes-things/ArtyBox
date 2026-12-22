@@ -253,6 +253,8 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
   white-space: nowrap;
 }
 
+body[data-mode="portrait"] .touch-keys { display: none; }
+
 .photo-panel {
   display: flex;
   flex-wrap: wrap;
