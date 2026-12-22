@@ -56,6 +56,8 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
 - Together mode: play a video or music file beside the character, with an occasional spoken remark (see [Together](#together)).
 
+The mouth follows sounds, not only loudness. While a voice plays, the vowel shape (aa, ih, ou, ee, oh) is worked out from the audio's formant bands, adjusted to that voice as it speaks, and blended with the words of the sentence; hiss keeps it narrow, silence shuts it, and when the sound is unclear and the words give no vowel it follows loudness alone. Text without sound uses English spelling rules (digraphs, silent letters, lips shut on m, b and p); text that does not look English keeps the one-letter-per-shape rule. Shapes move at a limited speed, a smile lowers how far the mouth opens, a model that lacks a shape uses the nearest one, and the audio is not analysed while the page is hidden (loudness still moves the mouth).
+
 ---
 
 ## Setup
@@ -237,6 +239,7 @@ ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefo
 - `src/stream.ts` SSE parser. `src/brain.ts` request and streaming.
 - `src/conversation.ts` turn state, history, speech clock. `src/interrupt.ts` the interruption function.
 - `src/visemes.ts` text-timed fallback. `src/volume.ts` and `src/audio.ts` audio-driven mouth.
+- `src/phonetics.ts` and `src/mouthtrack.ts` shapes from spelling. `src/vowels.ts` shapes from sound. `src/mouthshape.ts` blending and limits.
 - `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
 - `src/cues/` feelings, gestures and outfits asked for by the reply: `protocol.ts` the names and limits, `tags.ts` removes the tags, `director.ts` times them by the spoken text, `gesturegate.ts` keeps gestures apart, `outfitask.ts` asks before an outfit change. `src/folderwardrobe.ts` the outfits of a character served by Arty.
 - `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.

@@ -10,6 +10,7 @@ import { ARM_DOWN_ANGLE, T_POSE_REST, armSpreadFor, inFrame, isMirroredFrame, me
 import { CROWN_ABOVE_HEAD_BONE, REFERENCE_BODY_HEIGHT } from "./framing";
 import { halfWidthInBand } from "./bodywidth";
 import { CLOSED_MOUTH, type MouthWeights } from "./visemes";
+import { nearestShapes } from "./mouthshape";
 import { ModelFaces, NEUTRAL_FACE, easeFace, type FaceWeights } from "./expression";
 import { NO_FEELING, type CueGesture, type Feeling } from "./cues/protocol";
 import { GestureGate } from "./cues/gesturegate";
@@ -822,6 +823,7 @@ export class Avatar {
   private applyMouth(): void {
     const expressions = this.vrm?.expressionManager;
     if (!expressions) return;
-    for (const shape of ["aa", "ih", "ou", "ee", "oh"] as const) expressions.setValue(shape, this.mouth[shape]);
+    const mouth = nearestShapes(this.mouth, expressions.expressionMap);
+    for (const shape of ["aa", "ih", "ou", "ee", "oh"] as const) expressions.setValue(shape, mouth[shape]);
   }
 }

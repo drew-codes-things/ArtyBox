@@ -1,0 +1,347 @@
+import { describe, expect, it, vi } from "vitest";
+import { AudioQueue } from "../src/audio";
+import { Conversation } from "../src/conversation";
+import { MouthDriver, type VolumeSource } from "../src/mouth";
+import { CLOSE_MS, OPEN_MS, fitMouth, limitMouth, nearestShapes, smileOpening, soundedMouth } from "../src/mouthshape";
+import { GrowingMouthTrack, SentenceMouth, buildMouthTrack } from "../src/mouthtrack";
+import { englishSounds, looksEnglish } from "../src/phonetics";
+import { CLOSED_MOUTH, TextTimedSpeech, buildTimeline, timelineDurationMs, type MouthWeights, type TimedViseme } from "../src/visemes";
+import { VoicedSpeech } from "../src/voiced";
+import { VowelListener, type Spectrum, type VowelShape } from "../src/vowels";
+import { installProgressEvent, makeRig, placeholderVrm } from "./helpers/addon-rig";
+
+const SAMPLE_RATE = 48000;
+const SIZE = 1024;
+const BIN_HZ = SAMPLE_RATE / SIZE;
+const FRAME_MS = 1000 / 60;
+const SPOKEN_VOWELS: Record<VowelShape, [number, number, number]> = {
+  aa: [730, 1090, 2440],
+  ih: [270, 2290, 3010],
+  ou: [300, 870, 2240],
+  ee: [530, 1840, 2480],
+  oh: [500, 880, 2500],
+};
+const VOWELS = Object.keys(SPOKEN_VOWELS) as VowelShape[];
+
+function formantGain(frequency: number, formants: number[]): number {
+  return formants.reduce((gain, formant, index) => {
+    const width = [80, 100, 160][index];
+    return gain * ((formant * formant) / Math.hypot(formant * formant - frequency * frequency, width * frequency));
+  }, 1);
+}
+
+function spectrumOf(samples: Float64Array): Spectrum {
+  const decibels = new Float32Array(SIZE / 2);
+  for (let bin = 0; bin < decibels.length; bin += 1) {
+    let real = 0;
+    let imaginary = 0;
+    for (let index = 0; index < SIZE; index += 1) {
+      const window = 0.42 - 0.5 * Math.cos((2 * Math.PI * index) / SIZE) + 0.08 * Math.cos((4 * Math.PI * index) / SIZE);
+      real += samples[index] * window * Math.cos((2 * Math.PI * bin * index) / SIZE);
+      imaginary -= samples[index] * window * Math.sin((2 * Math.PI * bin * index) / SIZE);
+    }
+    decibels[bin] = 20 * Math.log10(Math.hypot(real, imaginary) / SIZE);
+  }
+  return { decibels, binHz: BIN_HZ };
+}
+
+function voiced(formants: number[], pitch: number): Spectrum {
+  const samples = new Float64Array(SIZE);
+  for (let harmonic = pitch; harmonic < 5000; harmonic += pitch) {
+    const amplitude = (0.02 * formantGain(harmonic, formants)) / Math.max(1, harmonic / 400);
+    for (let index = 0; index < SIZE; index += 1) samples[index] += amplitude * Math.sin((2 * Math.PI * harmonic * index) / SAMPLE_RATE + harmonic);
+  }
+  return spectrumOf(samples);
+}
+
+function hiss(): Spectrum {
+  let state = 7;
+  let previous = 0;
+  const samples = new Float64Array(SIZE).map(() => {
+    state = (state * 16807) % 2147483647;
+    const white = state / 2147483647 - 0.5;
+    const high = white - previous;
+    previous = white;
+    return high * 0.2;
+  });
+  return spectrumOf(samples);
+}
+
+function flat(decibels: number): Spectrum {
+  return { decibels: new Float32Array(SIZE / 2).fill(decibels), binHz: BIN_HZ };
+}
+
+const open = (mouth: MouthWeights): number => Math.max(...Object.values(mouth));
+const shapeOf = (entry: TimedViseme | null): string => entry?.shape ?? "none";
+const text = (word: string): string => englishSounds(word).map((sound) => sound.shape).join(" ");
+
+describe("English sounds", () => {
+  it("reads digraphs as one sound", () => {
+    expect(text("moon")).toBe("closed ou ih");
+    expect(text("see")).toBe("ih ih");
+    expect(text("sea")).toBe(text("see"));
+    expect(text("out")).toBe("aa ou ih");
+    expect(englishSounds("she")).toHaveLength(2);
+    expect(englishSounds("chat")).toHaveLength(3);
+    expect(englishSounds("this")).toHaveLength(3);
+  });
+
+  it("leaves silent letters out and stretches the vowel before a silent e", () => {
+    expect(text("make")).toBe("closed ee ih aa");
+    expect(text("home")).toBe("aa oh closed");
+    expect(text("knee")).toBe("ih ih");
+    expect(text("liked")).toBe("ih aa ih aa ih");
+    expect(englishSounds("he")).toHaveLength(2);
+  });
+
+  it("shuts the lips for m, b and p and nearly shuts them for f and v", () => {
+    for (const letter of ["m", "b", "p"]) expect(englishSounds(letter)).toMatchObject([{ shape: "closed", lipsShut: true }]);
+    for (const letter of ["f", "v"]) expect(englishSounds(letter)[0].strength).toBeLessThanOrEqual(0.1);
+  });
+
+  it("leaves other languages to the letter rule", () => {
+    expect(looksEnglish("The weather is nice today.")).toBe(true);
+    expect(looksEnglish("Hello there!")).toBe(true);
+    for (const sentence of ["Ich bin nicht sicher.", "Je ne sais pas.", "Où est la gare ?", "Привет, как дела?", "Kurdish makes long wandering sentences without anything familiar"]) {
+      expect(looksEnglish(sentence)).toBe(false);
+    }
+    const sentence = "Das ist nicht meine Katze.";
+    expect(buildMouthTrack(sentence, 50)).toEqual(buildTimeline(sentence, 50));
+  });
+});
+
+describe("buildMouthTrack", () => {
+  it("keeps the length of the letter timeline, with vowels longer than consonants and no gap between words", () => {
+    const sentence = "Please see the moon.";
+    const track = buildMouthTrack(sentence, 50);
+    expect(timelineDurationMs(track)).toBeCloseTo(timelineDurationMs(buildTimeline(sentence, 50)));
+    const gaps = track.slice(1).filter((entry, index) => entry.startMs - track[index].endMs > 1e-6);
+    expect(gaps).toEqual([]);
+    const length = (entry: TimedViseme) => entry.endMs - entry.startMs;
+    const moon = track.slice(-4, -1);
+    expect(length(moon[1])).toBeGreaterThan(length(moon[2]));
+  });
+
+  it("builds the same track when the text arrives in pieces", () => {
+    const reply = "I see the moon. It is 3.5 times smaller!\nAh 😀 yes. Ich bin hier. Home again";
+    const growing = new GrowingMouthTrack();
+    for (let end = 1; end <= reply.length; end += 3) growing.build(reply.slice(0, end), buildTimeline(reply.slice(0, end), 50), 50);
+    const track = growing.build(reply, buildTimeline(reply, 50), 50);
+    const whole = buildMouthTrack(reply, 50);
+    expect(track.map((entry) => entry.shape)).toEqual(whole.map((entry) => entry.shape));
+    track.forEach((entry, index) => expect(entry.startMs).toBeCloseTo(whole[index].startMs));
+  });
+
+  it("blends from one shape to the next", () => {
+    const speech = new TextTimedSpeech(100);
+    speech.append("ao");
+    speech.advance(95);
+    const mouth = speech.mouth();
+    expect(mouth.aa).toBeGreaterThan(0);
+    expect(mouth.oh).toBeGreaterThan(0);
+  });
+
+  it("closes in the pause after a sentence", () => {
+    const speech = new TextTimedSpeech(100);
+    speech.append("So. Go");
+    speech.advance(410);
+    expect(open(speech.mouth())).toBe(0);
+  });
+});
+
+describe("VowelListener", () => {
+  it.each([120, 220])("hears the five vowels at %i Hz", (pitch) => {
+    for (const shape of VOWELS) expect(new VowelListener().hear(voiced(SPOKEN_VOWELS[shape], pitch))).toEqual({ kind: "vowel", shape });
+  });
+
+  it("keeps hearing a long held vowel", () => {
+    const listener = new VowelListener();
+    const sound = voiced(SPOKEN_VOWELS.aa, 120);
+    for (let frame = 0; frame < 600; frame += 1) expect(listener.hear(sound)).toEqual({ kind: "vowel", shape: "aa" });
+  });
+
+  it("learns a voice with a duller tone while it speaks", () => {
+    const dull = (spectrum: Spectrum): Spectrum => ({ ...spectrum, decibels: spectrum.decibels.map((level, bin) => level - (7 * bin * BIN_HZ) / 3000) });
+    const listener = new VowelListener();
+    for (let turn = 0; turn < 20; turn += 1) for (const shape of VOWELS) listener.hear(dull(voiced(SPOKEN_VOWELS[shape], 120)));
+    for (const shape of VOWELS) expect(listener.hear(dull(voiced(SPOKEN_VOWELS[shape], 120)))).toEqual({ kind: "vowel", shape });
+  });
+
+  it("tells silence and hiss apart and does not guess at a sound with no formants", () => {
+    const listener = new VowelListener();
+    expect(listener.hear(flat(-Infinity))).toEqual({ kind: "silent" });
+    expect(listener.hear(hiss())).toEqual({ kind: "noise" });
+    expect(listener.hear(flat(-40))).toEqual({ kind: "unsure" });
+  });
+});
+
+describe("sound blended with the words", () => {
+  it("falls back to loudness only when unsure and no words are known", () => {
+    expect(soundedMouth({ kind: "unsure" }, null)).toEqual({ ...CLOSED_MOUTH, aa: 0.9 });
+  });
+
+  it("takes the written shape when unsure and shuts the lips on m, b and p", () => {
+    const [vowelSound, lips] = [buildMouthTrack("oo", 100)[0], buildMouthTrack("mom", 100)[0]];
+    expect(soundedMouth({ kind: "unsure" }, vowelSound).ou).toBeGreaterThan(0);
+    expect(soundedMouth({ kind: "unsure" }, buildMouthTrack("tea", 100)[0])).toEqual({ ...CLOSED_MOUTH, aa: 0.9 });
+    expect(open(soundedMouth({ kind: "vowel", shape: "aa" }, lips))).toBeLessThan(0.1);
+    expect(open(soundedMouth({ kind: "silent" }, vowelSound))).toBe(0);
+  });
+
+  it("follows the text in order and lets the sound move the timing", () => {
+    const sentence = "so we saw all";
+    const early = new SentenceMouth(sentence, 100);
+    const plain = new SentenceMouth(sentence, 100);
+    let heardAhead: TimedViseme | null = null;
+    for (let frame = 0; frame < 20; frame += 1) heardAhead = early.soundAt(0.28, "ih");
+    expect(shapeOf(heardAhead)).toBe("ih");
+    expect(shapeOf(plain.soundAt(0.28, null))).not.toBe("ih");
+  });
+
+  it("is offered for the sentence being played, using the clip length", async () => {
+    let position = 0;
+    const speech = new VoicedSpeech({
+      player: { enqueue: async () => 2, isPlaying: () => true, position: () => position, canPlay: () => true, stop: () => undefined },
+      fetchVoice: async () => ({ kind: "audio", audio: new ArrayBuffer(8) }),
+      voiceKey: () => "voice",
+    });
+    speech.reset();
+    speech.append("Moo ah.");
+    speech.end();
+    expect(speech.textSound(null)).toBeNull();
+    await Promise.resolve();
+    speech.advance(1);
+    await Promise.resolve();
+    position = 0.6;
+    expect(shapeOf(speech.textSound(null))).toBe("ou");
+    position = 1.4;
+    expect(shapeOf(speech.textSound(null))).toBe("aa");
+    speech.stop();
+    expect(speech.textSound(null)).toBeNull();
+  });
+});
+
+describe("mouth limits", () => {
+  it("opens and closes no faster than a mouth can", () => {
+    const wide = { ...CLOSED_MOUTH, aa: 0.9 };
+    expect(limitMouth(CLOSED_MOUTH, wide, 9).aa).toBeCloseTo(9 / OPEN_MS);
+    expect(limitMouth(wide, CLOSED_MOUTH, 15).aa).toBeCloseTo(0.9 - 15 / CLOSE_MS);
+    expect(limitMouth(wide, CLOSED_MOUTH, 1000)).toEqual(CLOSED_MOUTH);
+  });
+
+  it("keeps each weight and their sum between 0 and 1", () => {
+    const mouth = fitMouth({ aa: 2, ih: -1, ou: Number.NaN, ee: 0.8, oh: 0.7 });
+    expect(Object.values(mouth).every((weight) => weight >= 0 && weight <= 1)).toBe(true);
+    expect(Object.values(mouth).reduce((sum, weight) => sum + weight)).toBeLessThanOrEqual(1 + 1e-9);
+  });
+
+  it("opens less under a big smile", () => {
+    expect(smileOpening({ emotion: "laughing", strength: 1 })).toBeCloseTo(0.6);
+    expect(smileOpening({ emotion: "sad", strength: 1 })).toBe(1);
+  });
+
+  it("gives a shape the model lacks to the nearest one it has", () => {
+    const only = { aa: { binds: [{}] }, ou: { binds: [{}] }, ee: { binds: [] } };
+    const mouth = nearestShapes({ aa: 0, ih: 0.3, ou: 0, ee: 0.2, oh: 0.4 }, only);
+    expect(mouth).toEqual({ aa: 0.5, ih: 0, ou: 0.4, ee: 0, oh: 0 });
+    const any = { ...CLOSED_MOUTH, ee: 0.5 };
+    expect(nearestShapes(any, undefined)).toEqual(any);
+  });
+});
+
+function playing(spectrum: () => Spectrum | null, volume = () => 0.3): VolumeSource {
+  return { isPlaying: () => true, volume, spectrum };
+}
+
+const quiet = new TextTimedSpeech();
+
+function settle(driver: MouthDriver): MouthWeights {
+  let mouth = driver.frame(FRAME_MS);
+  for (let frame = 0; frame < 30; frame += 1) mouth = driver.frame(FRAME_MS);
+  return mouth;
+}
+
+describe("MouthDriver with sound shapes", () => {
+  it("opens the vowel it hears and shuts at once on stop", () => {
+    const sound = voiced(SPOKEN_VOWELS.ou, 120);
+    const driver = new MouthDriver(playing(() => sound), quiet);
+    const mouth = settle(driver);
+    expect(mouth.ou).toBeGreaterThan(0.5);
+    expect(mouth.aa).toBe(0);
+    driver.stop();
+    expect(driver.frame(FRAME_MS)).toEqual(CLOSED_MOUTH);
+    expect(driver.level()).toBe(0);
+  });
+
+  it("does not analyse silence or a hidden page", () => {
+    const spectrum = vi.fn(() => flat(-40));
+    settle(new MouthDriver(playing(spectrum, () => 0), quiet));
+    const hidden = settle(new MouthDriver(playing(spectrum), quiet, () => true));
+    expect(spectrum).not.toHaveBeenCalled();
+    expect(hidden.aa).toBeGreaterThan(0);
+  });
+
+  it("closes smoothly to fully shut when the sound ends", () => {
+    let isPlaying = true;
+    const driver = new MouthDriver({ isPlaying: () => isPlaying, volume: () => 0.3 }, quiet);
+    settle(driver);
+    isPlaying = false;
+    expect(driver.frame(FRAME_MS).aa).toBeGreaterThan(0);
+    expect(settle(driver)).toEqual(CLOSED_MOUTH);
+  });
+
+  it("opens less while a happy reply is shown", () => {
+    const widest = (reply: string): number => {
+      const conversation = new Conversation({
+        audio: { isPlaying: () => true, volume: () => 0.3, stop: () => undefined },
+        stream: async function* () {},
+        events: { onState: () => undefined, onCaption: () => undefined, onTool: () => undefined, onTurnStart: () => undefined, onError: () => undefined },
+      });
+      conversation.say(reply, [{ type: "emotion", name: reply.endsWith("!") ? "laughing" : "calm", strength: 1, seconds: 15 }]);
+      let most = 0;
+      for (let frame = 0; frame < 40; frame += 1) most = Math.max(most, conversation.tick(FRAME_MS).mouth.aa);
+      return most;
+    };
+    expect(widest("Hurray and hurray and hurray!")).toBeLessThan(widest("Hurray and hurray and hurray.") * 0.9);
+  });
+});
+
+describe("AudioQueue spectrum", () => {
+  it("gives nothing while the context is suspended or nothing plays, and leaves the sound path alone", async () => {
+    const connected: unknown[] = [];
+    const read = vi.fn();
+    const context = {
+      state: "running",
+      sampleRate: SAMPLE_RATE,
+      currentTime: 0,
+      destination: {},
+      createAnalyser: () => ({ fftSize: 0, smoothingTimeConstant: 0, connect: (node: unknown) => connected.push(node), getFloatFrequencyData: read }),
+      createGain: () => ({ gain: { value: 1 }, connect: () => undefined }),
+      createBufferSource: () => ({ connect: () => undefined, start: () => undefined, stop: () => undefined }),
+      decodeAudioData: async () => ({ duration: 1 }),
+    };
+    const queue = new AudioQueue(() => context as unknown as AudioContext);
+    queue.unlock();
+    expect(queue.spectrum()).toBeNull();
+    await queue.enqueue(new ArrayBuffer(4));
+    expect(queue.spectrum()?.binHz).toBe(BIN_HZ);
+    context.state = "suspended";
+    expect(queue.spectrum()).toBeNull();
+    expect(read).toHaveBeenCalledOnce();
+    expect(connected).toHaveLength(1);
+  });
+});
+
+describe("a model that lacks mouth shapes", () => {
+  it("is driven through the shape it has", async () => {
+    installProgressEvent();
+    const { avatar } = makeRig();
+    await avatar.loadFromFile(new File([(await placeholderVrm()) as Uint8Array<ArrayBuffer>], "pal.vrm"));
+    const values = new Map<string, number>();
+    const manager = { expressionMap: { aa: { binds: [{}] } }, setValue: (name: string, value: number) => values.set(name, value), update: () => undefined };
+    Object.assign(avatar.vrm!, { expressionManager: manager });
+    avatar.setMouth({ ...CLOSED_MOUTH, oh: 0.6 });
+    avatar.update(1 / 60);
+    expect(values.get("aa")).toBe(0.6);
+  });
+});
