@@ -50,6 +50,18 @@ describe("tap or drag", () => {
   });
 });
 
+describe("a cancelled pinch", () => {
+  it.each([1, 2])("does not turn the finger left after cancelling finger %i into a tap", (cancelled) => {
+    const tracker = new TapTracker();
+    tracker.down(at(1, 0, 0, 0, "touch"));
+    tracker.down(at(2, 50, 0, 10, "touch"));
+    tracker.cancel(cancelled);
+    expect(tracker.up(at(3 - cancelled, cancelled === 1 ? 50 : 0, 0, 20, "touch"))).toBeNull();
+    tracker.down(at(3, 0, 0, 40, "touch"));
+    expect(tracker.up(at(3, 0, 0, 60, "touch"))).not.toBeNull();
+  });
+});
+
 describe("pointers the tracker does not hold", () => {
   it("ignores a release or a cancel for a pointer that never pressed", () => {
     const tracker = new TapTracker();

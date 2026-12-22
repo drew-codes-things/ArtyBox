@@ -203,6 +203,23 @@ describe("saving a photo", () => {
     }
   });
 
+  it("keeps the picture's address long enough for the browser to take it", async () => {
+    const { elements, save } = rig();
+    elements.open.click();
+    await save();
+    expect(page.view.setTimeout).toHaveBeenCalledWith(expect.any(Function), expect.any(Number));
+    expect(page.view.setTimeout.mock.calls[0][1]).toBeGreaterThanOrEqual(10_000);
+  });
+
+  it("takes the old message away while the next picture is still being made", async () => {
+    const { elements, room, save } = rig();
+    elements.open.click();
+    await save();
+    room.snapshot.mockReturnValue(new Promise(() => undefined));
+    await save();
+    expect(elements.status.textContent).toBe("");
+  });
+
   it("reports why there is no picture and downloads nothing", async () => {
     const { elements, room, save } = rig();
     elements.open.click();
