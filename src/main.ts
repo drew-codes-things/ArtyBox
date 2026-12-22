@@ -301,9 +301,13 @@ function askableOutfitIds(): string[] {
   return folderWardrobe.ids(stage.avatar.modelGeneration);
 }
 
+function canShowMove(): boolean {
+  return !portraitOnly.value && (stage?.avatar.canShowMoves() ?? false);
+}
+
 function turnConfig(toolsOff: boolean): RoomConfig | null {
   const turn = turns.tag(config, handsFree?.isOn() ?? false);
-  return turn && { ...turn, toolsOff, outfitIds: askableOutfitIds() };
+  return turn && { ...turn, toolsOff, outfitIds: askableOutfitIds(), moves: canShowMove() };
 }
 
 const speech = new VoicedSpeech({

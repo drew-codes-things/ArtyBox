@@ -6,6 +6,8 @@ A move is a short list of steps. ArtyBox turns it into a smooth motion on any VR
 
 ## Sending one with a reply
 
+Send one only when the request has `"moves": true` in `reply_tags` (see [emotions.md](emotions.md)). One move is taken from each reply, the first valid one; the rest are ignored. It starts when the text after the event is heard, as other cues do. A move that is not valid is dropped and the reply goes on.
+
 A move is a cue of type `move` in the event described in [emotions.md](emotions.md):
 
 ```

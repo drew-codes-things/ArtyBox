@@ -26,7 +26,7 @@ export function chatRequest(config: RoomConfig, messages: ChatMessage[], signal:
   if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`;
   const toolChoice = config.toolsOff && !config.plain ? "none" : undefined;
   const isPrivate = config.unremembered && !config.plain ? true : undefined;
-  const replyTags = config.plain || !config.outfitIds ? undefined : { version: CUE_PROTOCOL_VERSION, outfits: config.outfitIds };
+  const replyTags = config.plain || !config.outfitIds ? undefined : { version: CUE_PROTOCOL_VERSION, outfits: config.outfitIds, moves: config.moves || undefined };
   const body = JSON.stringify({ model: config.model, messages, stream: true, turn_id: config.turnId, tool_choice: toolChoice, private: isPrivate, reply_tags: replyTags });
   const heldId = config.holdBody?.(body);
   if (heldId) headers[HELD_BODY_HEADER] = heldId;

@@ -40,6 +40,7 @@ vi.mock("../src/avatar", () => ({
     triggerGesture = vi.fn(() => true);
     playCuedGesture = vi.fn(() => true);
     playCuedMove = vi.fn(() => true);
+    canShowMoves = vi.fn(() => true);
     stopMove = vi.fn();
     reserveLoad = () => 1;
     isCurrentLoad = () => true;
@@ -373,9 +374,16 @@ describe("the page and the cues of a reply", () => {
     view.choose("portrait-mode", true);
     await view.send("Hi.");
     expect(view.bodies.map((body) => body.reply_tags)).toEqual([
-      { version: 1, outfits: ["evening", "day"] },
+      { version: 1, outfits: ["evening", "day"], moves: true },
       { version: 1, outfits: [] },
     ]);
+  });
+
+  it("leaves moves out while the character cannot show one", async () => {
+    const view = await openPage();
+    page.avatar!.canShowMoves.mockReturnValue(false);
+    await view.send("Hi.");
+    expect(view.bodies[0].reply_tags).toEqual({ version: 1, outfits: ["evening", "day"] });
   });
 
   it("asks for no reply tags when the Moves panel asks for a move", async () => {

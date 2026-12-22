@@ -126,6 +126,28 @@ describe("a described move on the character", () => {
     expect(avatar.isGesturing()).toBe(false);
   });
 
+  it("can be shown only by a loaded character whose body is free", async () => {
+    expect(new Avatar({ reducedMotion: false }).canShowMoves()).toBe(false);
+    const avatar = await loaded();
+    expect(avatar.canShowMoves()).toBe(true);
+    avatar.triggerGesture("nod");
+    expect(avatar.canShowMoves()).toBe(true);
+    avatar.bodyHeld = true;
+    expect(avatar.canShowMoves()).toBe(false);
+    avatar.bodyHeld = false;
+    avatar.reducedMotion = true;
+    expect(avatar.canShowMoves()).toBe(false);
+    avatar.reducedMotion = false;
+    avatar.addUserClip("still", new THREE.AnimationClip("still", 1, [new THREE.QuaternionKeyframeTrack(`${joint(avatar, "head").name}.quaternion`, [0, 1], [0, 0, 0, 1, 0, 0, 0, 1])]));
+    avatar.playUserClip("still");
+    expect(avatar.canShowMoves()).toBe(true);
+    avatar.playUserClip("still", { loop: true, holdsStill: false, calm: false });
+    expect(avatar.canShowMoves()).toBe(false);
+    avatar.reserveLoad();
+    avatar.stopClips();
+    expect(avatar.canShowMoves()).toBe(false);
+  });
+
   it("ends when it is stopped", async () => {
     const avatar = await loaded();
     const rest = armAngle(avatar);

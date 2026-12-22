@@ -83,7 +83,7 @@ data: {"object":"chat.completion.chunk","choices":[],"arty":{"cues":[{"type":"ou
 
 Unknown types, names, ids and fields are ignored, never shown and never an error.
 
-A cue of type `move` describes a new motion; see [gestures.md](gestures.md).
+A cue of type `move` describes a new motion. It has no tag, so it can only be sent as an event; see [gestures.md](gestures.md).
 
 ## What ArtyBox does with a cue
 
@@ -99,11 +99,19 @@ A character that lacks a face gets the nearest one it has. A face named like the
 
 ## How a server knows the page reads tags
 
-When the server type is Arty, every chat request body from ArtyBox carries one extra field. A plain server is sent nothing, and a server that does not know the field can ignore it.
+When the server type is Arty, the chat request for a reply carries one extra field. A film remark request carries it too, and the request the Moves panel makes does not. A plain server is sent nothing, and a server that does not know the field can ignore it.
 
 ```json
 {"reply_tags":{"version":1,"outfits":["day","evening"]}}
 ```
+
+When the page can show a move at that moment, the field also holds `"moves": true`:
+
+```
+{"reply_tags":{"version":1,"outfits":["day","evening"],"moves":true}}
+```
+
+It is there only while a character is loaded, nothing else holds its body, reduced motion is off and the page is not in portrait mode. Otherwise it is left out, never `false`. Film remarks never carry it. Send a `move` cue only for a request that has it, and only when the person asks for a move or one clearly fits. The format, an example event and the limits are in [gestures.md](gestures.md).
 
 `outfits` holds the ids the reply can ask for at that moment: outfits without `items` of the character served by Arty that is on screen, including the one being worn. They are plain ids (the form described above), at most 32. The list is empty in portrait mode, for a character loaded from a file or an add-on folder, and before a character has loaded. Ids from add-ons a person opened in the browser are never sent.
 

@@ -41,6 +41,18 @@ describe("chatRequest", () => {
     expect(body({})).not.toHaveProperty("reply_tags");
   });
 
+  it("says it can show moves only when told so, and leaves the field out otherwise", () => {
+    const body = (extra: object) => chatRequest({ ...config, ...extra }, [], new AbortController().signal)[1].body as string;
+    expect(JSON.parse(body({ outfitIds: [], moves: true })).reply_tags).toEqual({ version: 1, outfits: [], moves: true });
+    expect(body({ outfitIds: [], moves: false })).toBe('{"model":"arty","messages":[],"stream":true,"reply_tags":{"version":1,"outfits":[]}}');
+    expect(body({ moves: true })).not.toContain("moves");
+  });
+
+  it("sends a plain server the same bytes whether or not a move could be shown", () => {
+    const [, init] = chatRequest({ ...config, plain: true, outfitIds: ["evening"], moves: true }, [], new AbortController().signal);
+    expect(init.body).toBe('{"model":"arty","messages":[],"stream":true}');
+  });
+
   it("omits Authorization without a key", () => {
     const [, init] = chatRequest({ ...config, apiKey: "" }, [], new AbortController().signal);
     expect((init.headers as Record<string, string>).Authorization).toBeUndefined();

@@ -10,6 +10,7 @@ export interface RoomConfig {
   toolsOff?: boolean;
   unremembered?: boolean;
   outfitIds?: readonly string[];
+  moves?: boolean;
 }
 
 export const DEFAULT_VRM_URL = `${import.meta.env.BASE_URL}avatars/default.vrm`;
