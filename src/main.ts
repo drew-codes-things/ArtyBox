@@ -259,6 +259,7 @@ const continuing = setupContinue({
   toggleAfter: dom.connection,
   panelBefore: dom.captions,
   fallbackFocus: dom.message,
+  bar: dom.header,
 });
 
 function announce(sentences: string[]): void {

@@ -23,8 +23,8 @@
   display: flex;
   flex-direction: column;
   flex: 0 1 auto;
-  width: min(92vw, 44rem);
-  min-height: 7rem;
+  width: min(100%, 44rem);
+  min-height: 8.5rem;
   max-height: min(18rem, 34vh);
   padding: 0.5rem 1rem;
   background: var(--panel-solid);
@@ -40,9 +40,29 @@
 .transcript-list strong { display: block; font-size: 0.8rem; color: var(--dim); }
 
 body[data-transcript="open"] .captions { display: none; }
+body[data-transcript="open"] .bottom { max-height: calc(100vh - var(--bar-bottom, 0px)); max-height: calc(100dvh - var(--bar-bottom, 0px)); justify-content: flex-end; }
+body[data-transcript="open"] .bottom > :not(.transcript) { flex-shrink: 0; }
 
-@media (max-height: 560px) {
-  .transcript { position: fixed; top: 0.5rem; bottom: 5rem; min-height: 0; max-height: none; z-index: 5; }
+@media (min-width: 601px) {
+  .transcript { width: min(100% - 9rem, 44rem); }
+}
+
+@media (max-height: 620px) {
+  .transcript {
+    position: fixed;
+    inset: var(--bar-bottom, 0) 0 8rem;
+    width: min(100% - 2rem, 44rem);
+    min-height: 0;
+    max-height: none;
+    margin-inline: auto;
+    overflow-y: auto;
+    z-index: 5;
+  }
+  .transcript-list { min-height: 2.5rem; }
+}
+
+@media (max-height: 620px) and (min-width: 601px) {
+  .transcript { width: min(100% - 11rem, 44rem); }
 }
 
 main[inert] .transcript { display: none; }

@@ -8,6 +8,7 @@ export interface TranscriptPlace {
   toggleAfter: Element;
   panelBefore: Element;
   fallbackFocus: HTMLElement;
+  bar: Element;
 }
 
 function isOverlapping(first: Element, second: Element): boolean {
@@ -41,6 +42,8 @@ export class Transcript {
       event.stopPropagation();
       this.close();
     });
+    this.followBar();
+    new ResizeObserver(() => this.followBar()).observe(place.bar);
   }
 
   show(note: string): void {
@@ -64,6 +67,10 @@ export class Transcript {
     this.toggle.hidden = true;
     this.list.replaceChildren();
     this.note.textContent = "";
+  }
+
+  private followBar(): void {
+    document.body.style.setProperty("--bar-bottom", `${Math.ceil(this.place.bar.getBoundingClientRect().bottom)}px`);
   }
 
   private isHiding(element: Element | null): boolean {

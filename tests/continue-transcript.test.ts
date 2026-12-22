@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "../src/brain";
 import { Transcript, type TranscriptPlace } from "../src/continue/transcript";
-import { installSmallPage, type SmallElement, type SmallPage } from "./helpers/small-dom";
+import { installSmallPage, resized, type SmallElement, type SmallPage } from "./helpers/small-dom";
 
 const MARKUP = '<img src=x onerror="window.injected = 1"><b>bold</b>';
+const BAR = { left: 0, top: 0, right: 1000, bottom: 260.4 };
 const PANEL = { left: 100, top: 300, right: 900, bottom: 600 };
 
 let page: SmallPage;
@@ -13,18 +14,21 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 function open(messages: ChatMessage[] = [{ role: "user", content: MARKUP }, { role: "assistant", content: MARKUP }]) {
+  const bar = page.getElementById("bar");
+  bar.box = BAR;
   const place = {
     messages: () => messages,
     toggleAfter: page.getElementById("connection"),
     panelBefore: page.getElementById("captions"),
     fallbackFocus: page.getElementById("message"),
+    bar,
   };
   const transcript = new Transcript(place as unknown as TranscriptPlace);
   transcript.show(`Continued from ${MARKUP}`);
   const panel = page.body.find((element) => element.id === "transcript");
   const list = panel.querySelector("ol") as SmallElement;
   const toggle = page.body.find(({ tag, textContent }) => tag === "button" && textContent === "Transcript");
-  return { transcript, panel, list, toggle };
+  return { transcript, panel, list, bar, toggle };
 }
 
 describe("the transcript", () => {
@@ -55,6 +59,14 @@ describe("the transcript", () => {
     expect(heard).toHaveBeenCalledTimes(1);
     page.getElementById("message").fire("keydown", "Escape");
     expect(heard).toHaveBeenCalledTimes(2);
+  });
+
+  it("knows where the bar ends, also after the bar changes", () => {
+    const { bar } = open();
+    expect(page.body.styles.get("--bar-bottom")).toBe("261px");
+    bar.box = { ...BAR, bottom: 90 };
+    resized.forEach((changed) => changed());
+    expect(page.body.styles.get("--bar-bottom")).toBe("90px");
   });
 
   it("closes when the focus moves to something it covers", () => {
