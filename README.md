@@ -72,15 +72,17 @@ The aim is that no part of the picture flashes more than three times in any seco
 
 What is held back:
 
-- Switching background, character, outfit or add-on item, also while the window is being resized: the 3D view draws at most three new looks in any second. The picture stands still, for about a second at most, and then shows the newest one.
+- Switching background, character, outfit or add-on item, the pose, face and backdrop in photo mode, the status badge and the job helper, also while the window is being resized. They share one limit: at most three new looks in any second, counted together. The picture stands still, for about a second at most, and then shows the newest one. Hiding the badge or the helper is immediate. A photo is taken from the next picture drawn.
 - Starting an animation: it waits until two seconds after the last one started, and only the last one you chose is played. Stop is immediate.
-- The stream page holds the character, outfit, items, framing, size, sudden lighting changes and showing the character again the same way. Hiding it is immediate.
+- A described move gives each of its steps at least half a second, and no new move or gesture starts while one is running. A touch reaction takes 1.4 seconds, and the next one starts only after it.
+- Weather and its light fade over about a second, and the last choice wins.
+- The stream page holds the character, outfit, items, photo pose, framing, size, sudden lighting changes and showing the character again the same way. Hiding it is immediate.
 
 Not covered:
 
-- What a character file, add-on item or animation draws by itself (blinking textures, fast clips, flashing expressions). Some starter animations do this: Laugh, Clap, Bow, Stretch and two of the dances read four or five a second in a few small squares, and switching among them can too.
-- The page's own switches that you press yourself (Portrait mode, Reduce motion, camera steps with Reduce motion on), and the film you open under Together.
-- Not measured from pixels: the stream page, the camera director, walking, the job helper's figure and bubbles (they change when the job list is read, every two seconds or so), and a mouth shaped by a real voice.
+- What a character file, add-on item or animation draws by itself (blinking textures, fast clips, flashing expressions). Clap, Stretch, the dances and Laugh still read four or five a second in a few small squares where an arm or the head passes. That is movement, not a flash by the guideline, which counts only more than a quarter of a 10 degree view changing at once: the most measured was 14% on a desktop window and less on a phone. Laugh went over it and was slowed down. `npm run flash` therefore judges starter animations by that area and everything else by every single square.
+- The page's own switches that you press yourself (Portrait mode, Reduce motion, opening and closing photo mode, camera steps with Reduce motion on), the character and its outfit in the room view (holding the picture there would make it lag behind your head), and the film you open under Together.
+- Not measured from pixels: the stream page, the camera director, walking, the status badge, the job helper's figure and bubbles, and a mouth shaped by a real voice.
 
 This is not a medical guarantee.
 
