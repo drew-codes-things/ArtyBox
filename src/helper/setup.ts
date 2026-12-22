@@ -3,11 +3,12 @@ import { followViewport } from "../visiblearea";
 import type { HelperView } from "./board";
 import { fetchJobs } from "./feed";
 import { createFigure } from "./figure";
-import { placeHelper } from "./layout";
+import { HELPER_GAP_PX, placeHelper } from "./layout";
 import { JobWatcher } from "./watcher";
 
 export const HELPER_KEY = "artybox.helper";
 const FILM_PANEL = "together";
+const LIST_LEAST_PX = 48;
 
 export interface HelperSetup {
   config(): RoomConfig | null;
@@ -45,6 +46,15 @@ function lowestEdgeAbove(stack: DOMRect, covers: readonly HTMLElement[]): number
   return Math.max(0, ...edges);
 }
 
+function stopListBelowFilm(panel: HTMLElement): void {
+  panel.style.maxHeight = "";
+  const film = document.getElementById(FILM_PANEL);
+  if (panel.hidden || !film) return;
+  const list = panel.getBoundingClientRect();
+  const filmEdge = lowestEdgeAbove(list, [film]);
+  if (filmEdge > list.top) panel.style.maxHeight = `${Math.max(LIST_LEAST_PX, Math.floor(list.bottom - filmEdge - HELPER_GAP_PX))}px`;
+}
+
 function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElement, panel: HTMLElement): HelperScreen {
   const root = document.createElement("div");
   root.className = "helper";
@@ -64,6 +74,7 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
   const openList = (open: boolean): void => {
     panel.hidden = !open;
     badge.setAttribute("aria-expanded", String(open));
+    stopListBelowFilm(panel);
   };
   const offerList = (offered: boolean): void => {
     badge.hidden = !offered;
@@ -82,6 +93,7 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
     root.style.maxHeight = `${placement.room}px`;
     badge.style.position = "";
     offerList(placement.size === "none" && waiting > 0);
+    stopListBelowFilm(panel);
   };
   badge.addEventListener("click", () => openList(panel.hidden === true));
   document.addEventListener("keydown", (event) => {

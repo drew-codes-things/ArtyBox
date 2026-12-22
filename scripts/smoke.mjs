@@ -87,6 +87,9 @@ const nextDrawnFrames = `new Promise((resolve) => { let left = ${DRAWN_FRAMES}; 
 const MAX_TOOLBAR_ROWS = 3;
 const SIDEWAYS_PHONE = { width: 640, height: 360, mobile: true };
 const SLIM_HEADER_PX = 64;
+const MIN_LIST_PX = 40;
+const LISTED_JOBS = 4;
+const SAY_NOW_UNCOVERED = `(() => { const b = document.querySelector('[data-part="now"]'); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return hit === b || b.contains(hit); })()`;
 const NARROW_PHONES = [320, 360].map((width) => ({ width, height: 640, mobile: true }));
 const GL_COUNTER_SOURCE = `(() => { const counts = { created: 0, deleted: 0, programs: 0 }; window.__gl = counts; for (const name of ["WebGLRenderingContext", "WebGL2RenderingContext"]) { const proto = window[name] && window[name].prototype; if (!proto) continue; const makeProgram = proto.createProgram; proto.createProgram = function () { counts.programs += 1; return makeProgram.apply(this, arguments); }; const create = proto.createBuffer; const remove = proto.deleteBuffer; proto.createBuffer = function () { counts.created += 1; return create.apply(this, arguments); }; proto.deleteBuffer = function (buffer) { if (buffer) counts.deleted += 1; return remove.apply(this, arguments); }; } })()`;
 const ROW_GAP_PX = 10;
@@ -219,6 +222,27 @@ async function sidewaysPhone(cdp) {
     check(`sideways phone: Menu shows ${id}`, insideViewport(await cdp.evaluate(rectOf(id)), SIDEWAYS_PHONE) && (await cdp.evaluate(topmostIs(id))), JSON.stringify(await cdp.evaluate(rectOf(id))));
   }
   await cdp.screenshot("sideways-phone-menu.png");
+}
+
+async function jobListBesideFilm(cdp) {
+  for (const viewport of NARROW_PHONES) {
+    const name = `job list ${viewport.width}`;
+    await openPage(cdp, viewport, false);
+    await cdp.evaluate("document.getElementById('together-toggle').click()");
+    for (let job = 0; job < LISTED_JOBS; job += 1) {
+      await cdp.evaluate(typeAndSend("background job approve"));
+      await sleep(300);
+    }
+    await cdp.waitFor("!document.getElementById('jobs-waiting').hidden", "jobs waiting", 40000);
+    await cdp.evaluate("document.getElementById('jobs-waiting').click()");
+    await sleep(300);
+    await cdp.evaluate(`document.querySelector('[data-part="now"]').scrollIntoView({ block: "nearest" })`);
+    const list = await cdp.evaluate(rectOf("jobs-panel"));
+    check(`${name}: the job list is on screen and readable`, insideViewport(list, viewport) && list.height >= MIN_LIST_PX && (await cdp.evaluate(topmostIs("jobs-panel"))), JSON.stringify(list));
+    check(`${name}: Say something now stays uncovered`, await cdp.evaluate(SAY_NOW_UNCOVERED), JSON.stringify([list, await cdp.evaluate(`document.querySelector('[data-part="now"]').getBoundingClientRect().toJSON()`)]));
+    await cdp.screenshot(`job-list-${viewport.width}.png`);
+    await cdp.evaluate("document.getElementById('stop').click()");
+  }
 }
 
 async function run(cdp, brain, mode) {
@@ -567,6 +591,7 @@ async function main() {
     await phone(session.cdp);
     await phoneNarrow(session.cdp);
     await sidewaysPhone(session.cdp);
+    await jobListBesideFilm(session.cdp);
     await handsFreePhase(session.cdp, brain);
     await checkBackgrounds(session.cdp);
     await connectionPhase(session.cdp, keyed);

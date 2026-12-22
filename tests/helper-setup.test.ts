@@ -266,6 +266,27 @@ describe("job helper on the page", () => {
     expect([root().dataset.size, badge.hidden, badge.style.position]).toEqual(["full", true, ""]);
   });
 
+  it.each([
+    ["stops the open list below a film panel above it", { top: 100, bottom: 400, left: 8, right: 380 }, "92px"],
+    ["keeps a few lines of the list when the film panel leaves no room", { top: 100, bottom: 500, left: 8, right: 380 }, "48px"],
+    ["leaves the list alone beside a film panel", { top: 100, bottom: 400, left: 400, right: 800 }, ""],
+    ["leaves the list alone under a film panel it does not reach", { top: 100, bottom: 250, left: 8, right: 380 }, ""],
+  ])("%s", async (_name, film, height) => {
+    const { world, start, byId } = page();
+    const panel = byId["jobs-panel"];
+    byId.together = new FakeElement();
+    Object.assign(byId.together.box, film);
+    Object.assign(byId.bottom.box, { top: 450, left: 8, right: 380 });
+    Object.assign(panel.box, { top: 300, bottom: 500, left: 8, right: 380 });
+    world.state = "approval";
+    start();
+    await pass(0);
+    byId["jobs-waiting"].fire("click");
+    expect(panel.style.maxHeight ?? "").toBe(height);
+    byId["jobs-waiting"].fire("click");
+    expect(panel.style.maxHeight).toBe("");
+  });
+
   it("has no count while the bubble is shown", async () => {
     const { world, start, byId, root } = page();
     world.state = "approval";
