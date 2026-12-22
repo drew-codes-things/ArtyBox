@@ -21,12 +21,13 @@ export class OutfitAsk {
     elements.decline.addEventListener("click", () => this.dismiss());
   }
 
-  ask(id: string): void {
+  ask(id: string): boolean {
     const outfit = this.find(id);
-    if (!outfit) return;
+    if (!outfit) return false;
     this.asked = { id, name: outfit.name };
     this.elements.box.hidden = false;
     this.elements.question.textContent = `Change into the outfit "${outfit.name}"?`;
+    return true;
   }
 
   dismiss(): void {

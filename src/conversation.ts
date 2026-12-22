@@ -59,7 +59,7 @@ export class Conversation {
     this.mouth = new MouthDriver(deps.audio, this.speech);
     this.cues = new CueDirector({
       playGesture: (name) => deps.events.onGesture?.(name) ?? true,
-      askOutfit: (id) => deps.events.onOutfit?.(id),
+      askOutfit: (id) => deps.events.onOutfit?.(id) ?? false,
     });
   }
 

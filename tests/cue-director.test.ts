@@ -9,7 +9,7 @@ const SECOND_AT = 13;
 function rig(canPlay = true) {
   const state = { canPlay };
   const playGesture = vi.fn(() => state.canPlay);
-  const askOutfit = vi.fn();
+  const askOutfit = vi.fn((id: string) => id !== "unknown");
   return { director: new CueDirector({ playGesture, askOutfit }), playGesture, askOutfit, state };
 }
 
@@ -73,6 +73,19 @@ describe("feelings in time", () => {
     director.add({ cue: cue("emotion", "sad"), at: 0 });
     expect(director.advance(16, "One", false, "neutral").emotion).toBe("happy");
     expect(askOutfit.mock.calls).toEqual([["red"]]);
+  });
+});
+
+describe("the one outfit question of a reply", () => {
+  it("is not used up by an id nobody knows", () => {
+    const { director, askOutfit } = rig();
+    for (const id of ["unknown", "red", "blue"]) director.add({ cue: cue("outfit", id), at: 0 });
+    director.advance(16, "One", false, "neutral");
+    expect(askOutfit.mock.calls).toEqual([["unknown"], ["red"]]);
+    director.clear();
+    director.add({ cue: cue("outfit", "blue"), at: 0 });
+    director.advance(16, "One", false, "neutral");
+    expect(askOutfit).toHaveBeenLastCalledWith("blue");
   });
 });
 

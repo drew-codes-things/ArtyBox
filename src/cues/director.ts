@@ -7,7 +7,7 @@ const MS_PER_SECOND = 1000;
 
 export interface CueActions {
   playGesture(name: CueGesture): boolean;
-  askOutfit(id: string): void;
+  askOutfit(id: string): boolean;
 }
 
 interface Timed<Value> {
@@ -20,7 +20,7 @@ export class CueDirector {
 
   private queue: PlacedCue[] = [];
   private accepted = 0;
-  private outfits = 0;
+  private outfitsAsked = 0;
   private carriesEmotion = false;
   private feeling: Timed<Feeling> | null = null;
   private gesture: Timed<CueGesture> | null = null;
@@ -29,8 +29,6 @@ export class CueDirector {
 
   add({ cue, at }: PlacedCue): void {
     if (this.accepted >= CUE_LIMITS.maxCuesPerReply) return;
-    if (cue.type === "outfit" && this.outfits >= CUE_LIMITS.maxOutfitsPerReply) return;
-    if (cue.type === "outfit") this.outfits += 1;
     if (cue.type === "emotion") this.carriesEmotion = true;
     this.accepted += 1;
     this.queue.push({ cue, at });
@@ -39,7 +37,7 @@ export class CueDirector {
   clear(): void {
     this.queue = [];
     this.accepted = 0;
-    this.outfits = 0;
+    this.outfitsAsked = 0;
     this.carriesEmotion = false;
     this.feeling = null;
     this.gesture = null;
@@ -64,6 +62,6 @@ export class CueDirector {
   private start(cue: Cue): void {
     if (cue.type === "emotion") this.feeling = { value: { emotion: cue.name, strength: cue.strength }, leftMs: cue.seconds * MS_PER_SECOND };
     else if (cue.type === "gesture") this.gesture = { value: cue.name, leftMs: GESTURE_PATIENCE_MS };
-    else this.actions.askOutfit(cue.id);
+    else if (this.outfitsAsked < CUE_LIMITS.maxOutfitsPerReply && this.actions.askOutfit(cue.id)) this.outfitsAsked += 1;
   }
 }

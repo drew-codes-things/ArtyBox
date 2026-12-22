@@ -41,7 +41,7 @@ function rig(stream: (messages: ChatMessage[], signal: AbortSignal) => AsyncIter
       onTurnStart: () => {},
       onError: (message) => log.errors.push(message),
       onGesture: (name) => log.gestures.push([name, heard()]) > 0,
-      onOutfit: (id) => void log.outfits.push([id, heard()]),
+      onOutfit: (id) => log.outfits.push([id, heard()]) > 0,
     },
   });
   return { conversation, log };
