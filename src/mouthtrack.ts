@@ -10,7 +10,10 @@ const DRIFT_FOLLOW = 0.3;
 
 const SENTENCE = /[^.!?\n]*[.!?\n]*/g;
 const WORD_LETTER = /^[a-z'’]$/i;
-const SENTENCE_BREAK = /[.!?]+\s|\n/g;
+const SENTENCE_END = /[.!?]/;
+const SPACE = /\s/;
+const LONG_SENTENCE_UNITS = 400;
+const LONGEST_SENTENCE_UNITS = LONG_SENTENCE_UNITS * 2;
 
 function englishFlags(characters: string[]): boolean[] {
   const flags: boolean[] = [];
@@ -42,7 +45,37 @@ function spreadWord(word: string, startMs: number, endMs: number): TimedViseme[]
   });
 }
 
-export function buildMouthTrack(text: string, msPerChar?: number): TimedViseme[] {
+function isHighSurrogate(unit: number): boolean {
+  return unit >= 0xd800 && unit <= 0xdbff;
+}
+
+function endsPart(text: string, index: number, length: number): boolean {
+  const character = text[index];
+  if (character === "\n") return true;
+  if (SPACE.test(character)) return length >= LONG_SENTENCE_UNITS || SENTENCE_END.test(text[index - 1] ?? "");
+  return length >= LONGEST_SENTENCE_UNITS && !isHighSurrogate(text.charCodeAt(index));
+}
+
+class PartScanner {
+  private scanned = 0;
+  private start = 0;
+
+  ends(text: string): number[] {
+    const ends: number[] = [];
+    for (; this.scanned < text.length; this.scanned += 1) {
+      if (!endsPart(text, this.scanned, this.scanned + 1 - this.start)) continue;
+      this.start = this.scanned + 1;
+      ends.push(this.start);
+    }
+    return ends;
+  }
+}
+
+function append(track: TimedViseme[], entries: TimedViseme[], offsetMs = 0): void {
+  for (const entry of entries) track.push({ ...entry, startMs: entry.startMs + offsetMs, endMs: entry.endMs + offsetMs });
+}
+
+function buildPart(text: string, msPerChar?: number): TimedViseme[] {
   const timeline = buildTimeline(text, msPerChar);
   const characters = Array.from(text);
   const english = englishFlags(characters);
@@ -56,37 +89,38 @@ export function buildMouthTrack(text: string, msPerChar?: number): TimedViseme[]
       continue;
     }
     const last = joinsNextWord(characters, end) ? end : end - 1;
-    track.push(...spreadWord(characters.slice(index, end).join(""), timeline[index].startMs, timeline[last].endMs));
+    append(track, spreadWord(characters.slice(index, end).join(""), timeline[index].startMs, timeline[last].endMs));
     index = last + 1;
   }
   return track;
 }
 
-function settledLength(text: string): number {
-  let end = 0;
-  for (const match of text.matchAll(SENTENCE_BREAK)) end = match.index + match[0].length;
-  return end;
+export function buildMouthTrack(text: string, msPerChar?: number): TimedViseme[] {
+  return new GrowingMouthTrack().build(text, buildTimeline(text, msPerChar), msPerChar);
 }
 
 export class GrowingMouthTrack {
-  private settled: TimedViseme[] = [];
+  private readonly scanner = new PartScanner();
+  private readonly track: TimedViseme[] = [];
+  private settledEntries = 0;
   private settledUnits = 0;
   private settledCharacters = 0;
 
-  build(text: string, timeline: TimedViseme[], msPerChar: number): TimedViseme[] {
-    const from = this.settledUnits;
-    const upTo = Math.max(from, settledLength(text));
-    const added = text.slice(from, upTo);
-    this.settled = this.settled.concat(this.placed(added, timeline, msPerChar));
-    this.settledUnits = upTo;
-    this.settledCharacters += Array.from(added).length;
-    return this.settled.concat(this.placed(text.slice(upTo), timeline, msPerChar));
+  build(text: string, timeline: TimedViseme[], msPerChar?: number): TimedViseme[] {
+    this.track.length = this.settledEntries;
+    for (const end of this.scanner.ends(text)) {
+      const part = text.slice(this.settledUnits, end);
+      this.place(part, timeline, msPerChar);
+      this.settledEntries = this.track.length;
+      this.settledUnits = end;
+      this.settledCharacters += Array.from(part).length;
+    }
+    this.place(text.slice(this.settledUnits), timeline, msPerChar);
+    return this.track;
   }
 
-  private placed(part: string, timeline: TimedViseme[], msPerChar: number): TimedViseme[] {
-    if (!part) return [];
-    const offset = timeline[this.settledCharacters].startMs;
-    return buildMouthTrack(part, msPerChar).map((entry) => ({ ...entry, startMs: entry.startMs + offset, endMs: entry.endMs + offset }));
+  private place(part: string, timeline: TimedViseme[], msPerChar?: number): void {
+    if (part) append(this.track, buildPart(part, msPerChar), timeline[this.settledCharacters].startMs);
   }
 }
 

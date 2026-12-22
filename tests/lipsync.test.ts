@@ -110,6 +110,40 @@ describe("English sounds", () => {
   });
 });
 
+describe("long text", () => {
+  const streamed = (reply: string): TextTimedSpeech => {
+    const speech = new TextTimedSpeech(50);
+    for (let start = 0; start < reply.length; start += 4) speech.append(reply.slice(start, start + 4));
+    return speech;
+  };
+  const elapsedMs = (work: () => void): number => {
+    const started = performance.now();
+    work();
+    return performance.now() - started;
+  };
+
+  it("takes a long run of dots in one piece without stalling", () => {
+    expect(elapsedMs(() => new TextTimedSpeech(50).append(".".repeat(50000)))).toBeLessThan(2000);
+  });
+
+  it("takes a long run of dots in small pieces without stalling", () => {
+    expect(elapsedMs(() => streamed(".".repeat(4000)))).toBeLessThan(2000);
+  });
+
+  it("takes a long reply with no punctuation in small pieces without stalling", () => {
+    expect(elapsedMs(() => streamed("the moon ".repeat(900)))).toBeLessThan(3000);
+  });
+
+  it.each(["the moon and you ".repeat(200), "a".repeat(2000), "😀".repeat(900), "Hello there.\n".repeat(80)])("builds the same long track in pieces as at once", (reply) => {
+    const growing = new GrowingMouthTrack();
+    let track: TimedViseme[] = [];
+    for (let end = 7; end < reply.length + 7; end += 7) track = growing.build(reply.slice(0, end), buildTimeline(reply.slice(0, end), 50), 50);
+    const whole = buildMouthTrack(reply, 50);
+    expect(track.map((entry) => entry.shape)).toEqual(whole.map((entry) => entry.shape));
+    expect(timelineDurationMs(track)).toBeCloseTo(timelineDurationMs(whole));
+  });
+});
+
 describe("buildMouthTrack", () => {
   it("keeps the length of the letter timeline, with vowels longer than consonants and no gap between words", () => {
     const sentence = "Please see the moon.";
