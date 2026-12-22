@@ -29,6 +29,18 @@ describe("measuring a loaded character", () => {
     expect(figure.headHalfWidth).toBeLessThanOrEqual(0.6);
   });
 
+  it("measures the arm spread the same in the middle of a turn", async () => {
+    const avatar = await loaded(new Uint8Array(readFileSync(join(import.meta.dirname, "..", "public", "avatars", "default.vrm"))));
+    const spread = (): number => (avatar as unknown as { armSpread: number }).armSpread;
+    const straight = spread();
+    avatar.root.rotation.y = -Math.PI / 3;
+    avatar.root.position.set(0.45, 0, -0.6);
+    avatar.applyVisibilityRules(null);
+    expect(spread()).toBeCloseTo(straight, 9);
+    expect(avatar.root.rotation.y).toBeCloseTo(-Math.PI / 3, 9);
+    expect(avatar.root.position.toArray()).toEqual([0.45, 0, -0.6]);
+  });
+
   it("measures the bundled default character", async () => {
     const avatar = await loaded(new Uint8Array(readFileSync(join(import.meta.dirname, "..", "public", "avatars", "default.vrm"))));
     const figure = measureFigure(avatar.vrm!);
