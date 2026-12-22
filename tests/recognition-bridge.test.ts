@@ -22,6 +22,7 @@ class BrowserRecognition {
   onresult: ((event: { results: unknown }) => void) | null = null;
   onerror: ((event: { error: string }) => void) | null = null;
   onend: (() => void) | null = null;
+  onaudiostart: (() => void) | null = null;
   started = 0;
   stopped = 0;
   aborted = 0;
@@ -55,12 +56,14 @@ function talkWithBoth(bridge: FakeBridge) {
   const heard: Array<[string, boolean]> = [];
   const ended: string[] = [];
   const errors: string[] = [];
+  const working = vi.fn();
   const talk = new PushToTalk(Recognition, {
     onTranscript: (text, final) => heard.push([text, final]),
     onEnd: (text) => ended.push(text),
     onError: (message) => errors.push(message),
+    onWorking: working,
   }, "en-GB");
-  return { talk, heard, ended, errors };
+  return { talk, heard, ended, errors, working };
 }
 
 function talkWith(bridge: FakeBridge) {
@@ -109,6 +112,23 @@ describe("recognitionConstructor and the app's voice bridge", () => {
       expect(bridge.sent).toEqual(["start", "start"]);
     });
   }
+
+  it("passes on that the browser API has started hearing sound", () => {
+    const { talk, working } = talkWithBoth(new FakeBridge());
+    talk.start();
+    expect(working).not.toHaveBeenCalled();
+    BrowserRecognition.made[0].onaudiostart?.();
+    expect(working).toHaveBeenCalledTimes(1);
+  });
+
+  it("hears nothing more from the browser API it has given up on", () => {
+    const { talk, working } = talkWithBoth(new FakeBridge());
+    talk.start();
+    BrowserRecognition.made[0].fail("not-allowed");
+    BrowserRecognition.made[0].onaudiostart?.();
+    expect(working).not.toHaveBeenCalled();
+    expect(BrowserRecognition.made[0].onaudiostart).toBeNull();
+  });
 
   it("does not fall back for other browser errors", () => {
     const bridge = new FakeBridge();

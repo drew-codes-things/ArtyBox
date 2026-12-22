@@ -298,8 +298,9 @@ describe("job helper on the page", () => {
     expect(panel.style.maxHeight).toBe("");
   });
 
-  async function openListUnderFilm() {
+  async function openListUnderFilm(beforeStart = (): unknown => undefined) {
     const made = page();
+    beforeStart();
     const panel = made.byId["jobs-panel"];
     made.byId.together = new FakeElement();
     Object.assign(made.byId.together.box, { top: 100, bottom: 400, left: 8, right: 380 });
@@ -338,6 +339,33 @@ describe("job helper on the page", () => {
     film.box.top = 0;
     layOutAgain();
     expect(panel.style.maxHeight).toBe("");
+  });
+
+  it("watches the film panel and lays the list out again when it changes", async () => {
+    const watchers: { layOut: () => void; watched: unknown[] }[] = [];
+    const observe = () => vi.stubGlobal("ResizeObserver", class {
+      private readonly watcher = { layOut: () => {}, watched: [] as unknown[] };
+      constructor(layOut: () => void) {
+        this.watcher.layOut = layOut;
+        watchers.push(this.watcher);
+      }
+      observe(target: unknown): void {
+        this.watcher.watched.push(target);
+      }
+      disconnect(): void {
+        this.watcher.watched.length = 0;
+      }
+    });
+    const { panel, film, world, byId } = await openListUnderFilm(observe);
+    expect(watchers).toHaveLength(1);
+    expect(watchers[0].watched).toContain(film);
+    film.box.bottom = 420;
+    watchers[0].layOut();
+    expect(panel.style.maxHeight).toBe("72px");
+    world.present = false;
+    byId["job-helper"].checked = false;
+    byId["job-helper"].fire("change");
+    expect(watchers[0].watched).toEqual([]);
   });
 
   it("has no count while the bubble is shown", async () => {
