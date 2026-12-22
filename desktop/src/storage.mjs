@@ -3,6 +3,8 @@ import { dirname } from "node:path";
 
 const OWNER_ONLY = 0o600;
 
+const partialOf = (file) => `${file}.partial`;
+
 export function readIfPresent(file) {
   try {
     return readFileSync(file);
@@ -13,12 +15,17 @@ export function readIfPresent(file) {
 }
 
 export function writeWhole(file, content) {
-  const partial = `${file}.partial`;
+  const partial = partialOf(file);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(partial, content, { mode: OWNER_ONLY });
-  renameSync(partial, file);
+  try {
+    writeFileSync(partial, content, { mode: OWNER_ONLY });
+    renameSync(partial, file);
+  } catch (error) {
+    rmSync(partial, { force: true });
+    throw error;
+  }
 }
 
 export function removeFile(file) {
-  rmSync(file, { force: true });
+  for (const name of [partialOf(file), file]) rmSync(name, { force: true });
 }
