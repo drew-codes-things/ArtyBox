@@ -35,6 +35,8 @@ function headerClearance(header: HTMLElement, left: number, right: number): numb
 export class StatusBadge {
   private enabled: boolean;
   private drawn: Activity | null = null;
+  private wanted: Activity | null = null;
+  private look = 0;
   private readonly path: SVGPathElement;
 
   constructor(
@@ -59,7 +61,18 @@ export class StatusBadge {
   }
 
   hide(): void {
+    this.wanted = null;
     this.setHidden(true);
+  }
+
+  wantedLook(now: number): number {
+    const activity = this.enabled ? this.tracker.current(now) : null;
+    if (!activity) this.hide();
+    else if (activity !== this.wanted) {
+      this.wanted = activity;
+      this.look += 1;
+    }
+    return this.look;
   }
 
   private setHidden(hidden: boolean): void {
@@ -75,7 +88,7 @@ export class StatusBadge {
     const box = canvas.getBoundingClientRect();
     const head = headOnScreen(avatar, camera, box);
     if (!head) {
-      this.hide();
+      this.setHidden(true);
       return;
     }
     if (this.drawn !== activity) {

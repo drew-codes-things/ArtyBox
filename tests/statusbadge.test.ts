@@ -155,4 +155,23 @@ describe("status badge", () => {
     badge.hide();
     expect(node.hidden).toBe(true);
   });
+
+  it("is a new look when it appears, changes or comes back, and hides without waiting", () => {
+    const { badge, node, tracker, frame } = rig();
+    const idle = badge.wantedLook(0);
+    const turn = tracker.begin(0);
+    const thinking = badge.wantedLook(0);
+    expect(thinking).not.toBe(idle);
+    expect(badge.wantedLook(16)).toBe(thinking);
+    frame(16);
+    tracker.observe(turn, { type: "tool", name: "web_search" }, 1000);
+    const searching = badge.wantedLook(1000);
+    expect(searching).not.toBe(thinking);
+    frame(1000);
+    tracker.clear();
+    expect(badge.wantedLook(1016)).toBe(searching);
+    expect(node.hidden).toBe(true);
+    tracker.begin(1032);
+    expect(badge.wantedLook(1032)).not.toBe(searching);
+  });
 });

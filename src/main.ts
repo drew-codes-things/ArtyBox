@@ -529,7 +529,7 @@ function advance(now: number, draw: boolean): void {
     stage.room.setAmbience(result.level);
     stage.room.setMood(result.emotion);
     stage.room.setWaving(stage.avatar.isWaving());
-    const drawn = stage.room.render(deltaSeconds, draw, stage.avatar.look, elapsedMs / 1000);
+    const drawn = stage.room.render(deltaSeconds, draw, stage.avatar.look + badge.wantedLook(now), elapsedMs / 1000);
     pictureHeld = draw && !drawn;
     showCameraMode(stage.room);
     if (drawn) showWithPicture(stage, now);
