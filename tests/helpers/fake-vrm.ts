@@ -17,6 +17,7 @@ export function fakeVrm(without: readonly string[] = []) {
     scene,
     meta: { metaVersion: "1" },
     humanoid: {
+      humanBones: Object.fromEntries([...nodes].map(([name, node]) => [name, { node }])),
       normalizedHumanBones: Object.fromEntries([...BONES, "jaw"].map((name) => [name, {}])),
       getNormalizedBoneNode: (name: string) => nodes.get(name) ?? null,
       getRawBoneNode: (name: string) => nodes.get(name) ?? null,

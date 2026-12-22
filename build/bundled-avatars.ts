@@ -1,9 +1,9 @@
-export interface BundledAvatar {
+export interface BundledFile {
   path: string;
   sha256: string;
 }
 
-export const BUNDLED_AVATARS: readonly BundledAvatar[] = [
+export const BUNDLED_AVATARS: readonly BundledFile[] = [
   { path: "avatars/default.vrm", sha256: "12c2b97e95e700783a6a550dc0eee2d7880aeedccef9ae67bc4c5a2f0f2631a2" },
   { path: "avatars/placeholder.vrm", sha256: "a3562338754784990ec5f10a81871fd11aa1459f36785a03a899a5fe3a24aa99" },
 ];

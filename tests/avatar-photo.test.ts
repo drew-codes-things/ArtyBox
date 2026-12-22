@@ -23,7 +23,7 @@ describe("freezing for a photo", () => {
     const held = bone("chest").quaternion.toArray();
     const face = [...weights.entries()];
     avatar.setMouth({ ...CLOSED_MOUTH, aa: 1 });
-    avatar.setEmotion("happy");
+    avatar.setFeeling({ emotion: "happy", strength: 1 });
     run(avatar, 1.3);
     expect(bone("chest").quaternion.toArray()).toEqual(held);
     expect([...weights.entries()].filter(([, value]) => value !== 0)).toEqual(face.filter(([, value]) => value !== 0));

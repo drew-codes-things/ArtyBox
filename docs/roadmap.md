@@ -17,21 +17,23 @@ Remaining:
 
 Done: `interruptReply` stops audio, mouth and the reply stream together and records spoken text and character counts. Wired to Stop, Escape, Exit, page hide, push-to-talk press (barge-in) and sending while busy.
 
+Done: hands-free voice with talk-over (speech found from loudness, echo cancellation and a higher bar while a reply is spoken), and the heard text sent to the brain with a server-side stop on talk-over.
+
 Remaining:
-- Send the spoken-so-far record back to the brain so the next turn knows what was heard (the history already holds only the spoken part).
-- Server-side stop for the running turn, if the brain offers one.
-- Voice barge-in detection (reuse the voice branch's barge-in logic), echo handling and a nearby second speaker.
+- Report what was heard for Stop and hold-to-talk too, not only for a hands-free talk-over.
+- A nearby second speaker, and checking talk-over with real speakers and microphones.
 - Mid-sentence correction and thoughtful-pause handling.
 - Measure end-of-speech to first audible word, and interruption to silence.
-- Continuous or wake mode alongside hold-to-talk; captions are already shown.
+- A wake word for hands-free.
 
 ## Item 5: expressive face
 
-Done: three states, blink, breathing, glance, tool-call "checking" gesture, small acknowledgment on send, audio-driven or text-timed mouth, rare large gestures with a cooldown, VRMA loading, static portrait mode.
+Done: three states, blink, breathing, glance, tool-call "checking" gesture, small acknowledgment on send, audio-driven or text-timed mouth, rare large gestures with a cooldown, VRMA loading, static portrait mode, feelings and gestures that follow the sentences.
 
 Remaining:
 - Try the prototype on a phone and tune the slow-device threshold (automatic portrait fallback).
-- Licensed VRM for Arty and an original character; expression presets beyond the mouth (happy, relaxed).
+- Licensed VRM for Arty and an original character.
+- The server side of feelings, gestures and outfit changes (contract in [emotions.md](emotions.md)).
 - Real clip pack for idle and gestures.
 - Streamed tool events: the brain's stream only reports client tool calls and a final step count, so live "checking" for server tools needs a stream event from the brain.
 - Visemes from real phonemes once a TTS provides timings.

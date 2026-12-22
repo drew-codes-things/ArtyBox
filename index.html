@@ -14,6 +14,7 @@
       <div class="title">
         <strong>ArtyBox</strong>
         <span class="badge" id="ai-badge">Arty is an AI assistant, not a person</span>
+        <button type="button" id="health" class="health" data-status="checking" aria-expanded="false" aria-controls="health-panel" aria-label="Status: checking"></button>
       </div>
       <div class="tools">
         <button type="button" id="tools-toggle" class="tools-toggle" aria-expanded="false" aria-controls="tools-more">Menu</button>
@@ -24,18 +25,23 @@
       <div class="tools tools-more" id="tools-more">
         <label class="check"><input type="checkbox" id="reduced-motion" /> Reduce motion</label>
         <label class="check"><input type="checkbox" id="portrait-mode" /> Portrait mode</label>
+        <label class="check">Body movement <select id="body-motion"><option value="off">Off</option><option value="gentle">Gentle</option><option value="normal" selected>Normal</option><option value="lively">Lively</option></select></label>
         <label class="check">AI model <select id="ai-model" disabled><option value="arty">Arty</option></select></label>
         <label class="check">Background <select id="background"></select></label>
+        <label class="check">Scenery <select id="scenery"></select></label>
         <label class="check" id="character-choice" hidden>Character <select id="character"></select></label>
         <button type="button" id="load-vrm">Load VRM</button>
         <button type="button" id="addons-toggle" aria-expanded="false" aria-controls="addons">Add-ons</button>
         <button type="button" id="connection">Connection</button>
         <label class="check"><input type="checkbox" id="status-badge-setting" /> Status badge</label>
         <button type="button" id="photo-open">Photo mode</button>
+        <label class="check"><input type="checkbox" id="face-guess" checked /> Guess feelings</label>
         <input type="file" id="vrm-file" accept=".vrm" hidden />
       </div>
       <p id="status" class="status" role="status" aria-live="polite">Listening</p>
     </header>
+
+    <section id="health-panel" class="health-panel" role="status" hidden></section>
 
     <section id="addons" class="addons" role="region" aria-label="Add-ons" hidden>
       <div class="addons-head">
@@ -62,6 +68,11 @@
 
     <main class="bottom" id="bottom">
       <p id="notice" class="notice" role="alert" hidden></p>
+      <div id="outfit-ask" class="outfit-ask" role="group" aria-label="Outfit change" hidden>
+        <p id="outfit-question" role="status"></p>
+        <button type="button" id="outfit-accept">Yes, change</button>
+        <button type="button" id="outfit-decline">No</button>
+      </div>
       <div id="camera-controls" class="camera-controls" role="group" aria-label="Camera view">
         <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
         <button type="button" id="zoom-out" aria-label="Zoom out">&minus;</button>
@@ -108,6 +119,8 @@
       </section>
       <p id="captions" class="captions" aria-hidden="true" data-testid="captions"></p>
       <p id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="false"></p>
+      <p id="handsfree-note" class="handsfree-note" hidden>Hands-free keeps the mic open. Your browser or app may send the audio to its speech service.</p>
+      <button type="button" id="handsfree" class="handsfree" data-state="off" aria-pressed="false" hidden>Hands-free: off</button>
       <form id="composer" class="composer" autocomplete="off">
         <button type="button" id="ptt" class="ptt" hidden aria-label="Hold to talk">Hold to talk</button>
         <input id="message" type="text" placeholder="Say something to Arty" aria-label="Message to Arty" maxlength="2000" />

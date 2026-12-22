@@ -4,7 +4,17 @@ import { fileURLToPath } from "node:url";
 export const DEFAULT_PORT = 8787;
 export const CANNED_REPLY = "Hello, I'm Arty. I'm an AI assistant and this is a canned reply from the fake brain. How are you getting on today?";
 export const TOOL_TRIGGER = /\b(check|weather|look up)\b/i;
+export const FEELING_TRIGGER = /\b(feelings?|emotions?)\b/i;
+export const EXPRESSIVE_REPLY = [
+  "[[emotion:happy 0.8 4s]] [[gesture:nod]] It is good to see you. ",
+  "[[emotion:worried 0.6]] The rain worried me a little. ",
+  { cues: [{ type: "emotion", name: "laughing", strength: 0.9, seconds: 3 }] },
+  "Then I saw a duck wearing a tiny hat! ",
+  { cues: [{ type: "emotion", name: "curious" }, { type: "outfit", id: "evening" }] },
+  "[[emotion:hapy]] Shall I dress up too?",
+];
 const TOOL_NAME = "web_search";
+const TURN_STOP_PATH = /^\/v1\/chat\/turns\/([^/]+)\/stop$/;
 
 export const MAX_BODY_BYTES = 1024 * 1024;
 export const SPEECH_PATH = "/v1/speech";
@@ -68,6 +78,14 @@ function pieces(text) {
   return text.match(/\S+\s*/g) ?? [];
 }
 
+function replyParts(reply) {
+  return [reply].flat().flatMap((part) => (typeof part === "string" ? pieces(part) : [part]));
+}
+
+function cueChunk(cues) {
+  return `data: ${JSON.stringify({ id: "chatcmpl-fake", object: "chat.completion.chunk", choices: [], arty: { cues } })}\n\n`;
+}
+
 function pause(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
@@ -85,6 +103,22 @@ async function answerSpeech(request, response, cors, speakMsPerChar, speeches) {
   response.end(toneWav(text.length * speakMsPerChar));
 }
 
+async function answerStop(request, response, cors, turnId, { apiKey, stops }) {
+  if (apiKey && request.headers.authorization !== `Bearer ${apiKey}`) {
+    response.writeHead(401, { ...cors, "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "bad key" } }));
+    return;
+  }
+  let heard;
+  try {
+    heard = JSON.parse(await readBody(request)).heard;
+  } catch {
+    response.writeHead(400, { ...cors, "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "bad json" } }));
+    return;
+  }
+  stops.push({ turnId, heard });
+  response.writeHead(200, { ...cors, "Content-Type": "application/json" }).end(JSON.stringify({ stopped: true }));
+}
+
 export function createFakeBrain({
   apiKey = process.env.FAKE_BRAIN_KEY ?? "",
   delayMs = Number(process.env.FAKE_BRAIN_DELAY_MS ?? 60),
@@ -94,6 +128,7 @@ export function createFakeBrain({
 } = {}) {
   const requests = [];
   const speeches = [];
+  const stops = [];
   const stats = { aborted: 0 };
   const server = createServer(async (request, response) => {
     const cors = corsHeaders(request.headers.origin);
@@ -113,6 +148,11 @@ export function createFakeBrain({
     }
     if (speaks) {
       await answerSpeech(request, response, cors, speakMsPerChar, speeches);
+      return;
+    }
+    const stopped = request.method === "POST" ? TURN_STOP_PATH.exec(request.url ?? "") : null;
+    if (stopped) {
+      await answerStop(request, response, cors, decodeURIComponent(stopped[1]), { apiKey, stops });
       return;
     }
     if (request.method !== "POST" || request.url !== "/v1/chat/completions") {
@@ -147,9 +187,14 @@ export function createFakeBrain({
       await pause(toolHoldMs);
     }
     let first = true;
-    for (const piece of pieces(reply)) {
+    const isAboutFeelings = FEELING_TRIGGER.test(String(lastUser?.content ?? ""));
+    for (const piece of replyParts(isAboutFeelings ? EXPRESSIVE_REPLY : reply)) {
       await pause(delayMs);
       if (hungUp) return;
+      if (typeof piece !== "string") {
+        response.write(cueChunk(piece.cues));
+        continue;
+      }
       response.write(chunk(first ? { role: "assistant", content: piece } : { content: piece }));
       first = false;
     }
@@ -157,7 +202,7 @@ export function createFakeBrain({
     response.write("data: [DONE]\n\n");
     response.end();
   });
-  return { server, requests, stats, speeches };
+  return { server, requests, stats, speeches, stops };
 }
 
 const invokedDirectly = process.argv[1] === fileURLToPath(import.meta.url);

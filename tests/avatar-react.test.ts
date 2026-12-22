@@ -54,7 +54,7 @@ describe("reacting to a touch", () => {
     avatar.setState("speaking");
     expect(avatar.react("head", null)).toBe("body");
     run(avatar, REACTION_SECONDS / 2);
-    expect(weights.get("happy")).toBe(0);
+    expect(weights.get("happy") ?? 0).toBe(0);
   });
 
   it("changes only the face while a clip holds the body", () => {

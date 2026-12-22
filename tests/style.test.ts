@@ -94,6 +94,12 @@ describe("add-ons panel", () => {
   });
 });
 
+describe("feelings setting", () => {
+  it("comes after the add-ons button, so it does not push that button under the open panel on a phone", () => {
+    expect(HTML.indexOf('id="face-guess"')).toBeGreaterThan(HTML.indexOf('id="connection"'));
+  });
+});
+
 describe("camera buttons", () => {
   it("sit in the bottom stack above the caption, so a caption of any length cannot cover them", () => {
     const stack = /<main class="bottom"[\s\S]*?<\/main>/.exec(HTML)![0];
@@ -121,5 +127,13 @@ describe("status badge, touch buttons and photo mode", () => {
   it("hides the whole interface in photo mode", () => {
     const hidden = /body\[data-photo="on"\] :is\(([^)]*)\)\s*\{\s*display:\s*none !important/.exec(CSS)?.[1].split(", ");
     expect(hidden).toEqual([".bar", ".addons", ".status-badge", ".notice", ".captions", ".composer", ".touch-keys"]);
+  });
+});
+
+describe("status light and its explanation", () => {
+  it("stays round on a small screen and opens below the top bar, so Exit stays reachable", () => {
+    const block = mobileBlock();
+    expect(block).toMatch(/\.health\s*\{\s*width:\s*40px;\s*height:\s*40px/);
+    expect(block).toMatch(/\.health-panel\s*\{\s*top:\s*15\.5rem/);
   });
 });

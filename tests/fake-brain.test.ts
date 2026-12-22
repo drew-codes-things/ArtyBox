@@ -10,6 +10,7 @@ interface FakeBrain {
   requests: unknown[];
   stats: { aborted: number };
   speeches: string[];
+  stops: { turnId: string; heard: string }[];
 }
 
 let running: FakeBrain | null = null;
@@ -71,5 +72,14 @@ describe("fake brain voice", () => {
   it("has no voice unless asked, like an Arty without one", async () => {
     const base = await start();
     expect((await speak(base, "Hello.")).status).toBe(404);
+  });
+});
+
+describe("fake brain turn stop", () => {
+  it("keeps what a talk-over says was heard", async () => {
+    const base = await start();
+    const response = await fetch(`${base}/v1/chat/turns/turn-7/stop`, { method: "POST", body: JSON.stringify({ heard: "Hello" }) });
+    expect(response.status).toBe(200);
+    expect(running?.stops).toEqual([{ turnId: "turn-7", heard: "Hello" }]);
   });
 });

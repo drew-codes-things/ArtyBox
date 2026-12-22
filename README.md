@@ -2,7 +2,7 @@
 
 # ArtyBox
 
-**A web client for talking with Arty through an animated VRM character: captions, hold-to-talk, six procedural 3D backgrounds and a static portrait mode, with two freely licensed default characters bundled and no key in the build.**
+**A web client for talking with Arty through an animated VRM character: captions, hold-to-talk or hands-free voice, six procedural 3D backgrounds and a static portrait mode, with two freely licensed default characters bundled and no key in the build.**
 
 [![TypeScript](https://img.shields.io/badge/typescript-7-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
@@ -38,12 +38,16 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 ## What it does
 
 - Full-window scene: one VRM character, close-up camera with a switch to full length, and a Background picker with six procedural 3D scenes: Starry night (the default), Cosy room, Neon rooftop, Forest at dusk, Beach sunset and Goth chapel. The picker is a native select, so the arrow keys change it; the choice is saved in `localStorage` as `artybox.background` and applies live with no reload. Every scene is built from code (no downloaded models or textures), shares the same neutral key and fill light on the character so her skin looks the same everywhere, and respects the reduced motion option by standing still.
+- Scenery picker, saved as `artybox.scenery`: Off (the default), Automatic, Petals, Rain, Snow or Fireflies. Each tints the lights and draws one set of particles behind the character. Automatic follows the current feeling, from the reply's own tags or guessed from the words (happy, laughing and proud bring petals, sad and worried rain, surprised, curious or a guessed question fireflies, every other feeling nothing), holds each mood for at least five seconds and waits four quiet seconds before clearing. With reduced motion only the lighting changes. A device that draws frames slowly gets fewer particles.
 - Spoken replies with Arty's own voice, one sentence at a time (see [Speaking](#speaking)). Captions under the character are revealed with the voice, or text-timed when there is no voice.
 - Text box and a hold-to-talk button (browser Web Speech API; inside the Arty Android app, when its WebView offers none or refuses to start it, the app's own speech recogniser through its `ArtyBoxVoice` bridge; the button is hidden where neither is there).
+- Hands-free voice with talk-over, and a status light (see [Hands-free and talk-over](#hands-free-and-talk-over) and [Status light](#status-light)).
 - Mute, Stop (also Escape) and Exit. Each one silences the voice at once; Stop and Exit also drop the sentences still waiting, and Mute shows the rest of the reply as captions only. Exit makes the whole page inert, so nothing behind the "You left ArtyBox" screen can be focused, sent or used to open the microphone.
 - Captions are capped in height and scroll to the newest text. Screen readers hear one sentence at a time from a separate live region, not every revealed character.
 - Character states: listening (breathing, glances, blinking), thinking (small head tilt, "checking" gesture when the stream reports a tool call), speaking (the mouth follows the real audio through the `AudioQueue` analyser, with text-timed visemes when a sentence has no voice), and a light face expression for each spoken sentence.
 - [Status badge](#status-badge) over the character's head, [touch reactions](#touch-reactions) and a [photo mode](#photo-mode).
+- Feelings and gestures that match what is said, sent by the server as tags in the reply or as events, and outfit changes that always ask first (see [Feelings, gestures and outfits](#feelings-gestures-and-outfits)).
+- Body movement while speaking: small arm, head, shoulder and torso beats follow the loudness of the voice (or the text timing when there is no voice), with nods and tilts at the end of sentences and a few words such as yes and no. It sits on top of the idle pose, gives way to gestures and animations, and ends on Stop. The Body movement picker (Off, Gentle, Normal, Lively) is saved in `localStorage` as `artybox.body-motion`; reduced motion turns it off.
 - Procedural idle and gestures (tilt, check, wave, bounce) with no clip files needed. VRMA clips override them when present.
 - Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
 - One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
@@ -98,7 +102,7 @@ A key sent over plain http to a host that is not loopback triggers a notice. The
 
 ### Build
 
-`npm run build` never ships the key or your own characters, only the two bundled defaults. Local files live outside `public/` (`config.local.json` and `local-assets/` in the project root) and are served by a dev-only middleware, so the build never copies them. The dist guard (`build/dist-guard.ts`) is a safety net: it refuses an `outDir` outside the project (links are followed) or overlapping `public/`, `src/`, `local-assets/` and other project folders, and after the bundle is written it fails the build and names the files, if a `.vrm` or `.vrma` file other than the two bundled defaults at their pinned paths with their pinned sha256 (`build/bundled-avatars.ts`), `config.local.json`, the configured key (16 characters or longer) or a value shaped like a bearer token is in the output. It removes an offending file only if that same build wrote it (a bundle file or a copy from `public/`). Any other file it finds, such as one you placed by hand in a kept output folder, is named in the error and left alone, and anything inside a `.git` folder is ignored. A built copy asks for the brain address and key on first load, shows the bundled default character, and other characters come from Load VRM.
+`npm run build` never ships the key or your own characters, only the two bundled defaults and the starter animations. Local files live outside `public/` (`config.local.json` and `local-assets/` in the project root) and are served by a dev-only middleware, so the build never copies them. The dist guard (`build/dist-guard.ts`) is a safety net: it refuses an `outDir` outside the project (links are followed) or overlapping `public/`, `src/`, `local-assets/` and other project folders, and after the bundle is written it fails the build and names the files, if a `.vrm` or `.vrma` file other than the two bundled defaults and the starter animations at their pinned paths with their pinned sha256 (`build/bundled-avatars.ts`, `build/bundled-animations.ts`), `config.local.json`, the configured key (16 characters or longer) or a value shaped like a bearer token is in the output. It removes an offending file only if that same build wrote it (a bundle file or a copy from `public/`). Any other file it finds, such as one you placed by hand in a kept output folder, is named in the error and left alone, and anything inside a `.git` folder is ignored. A built copy asks for the brain address and key on first load, shows the bundled default character, and other characters come from Load VRM.
 
 ### Request shape
 
@@ -106,9 +110,29 @@ The client reuses the brain's OpenAI-style streaming chat route: `POST {baseUrl}
 
 ### Speaking
 
-With an Arty brain, ArtyBox splits the streamed reply into sentences and asks `POST {baseUrl}/v1/speech` with `{ text }` for each one, a couple of sentences ahead. Each sentence then travels as one message `{ text, audio, emotion, pauseMs }`, and the next one starts only after the previous audio ended and its pause passed, so the caption, the mouth and the voice always belong to the same sentence. The caption is revealed along the audio's length, the mouth follows the audio's loudness, and the emotion (happy, sad, surprised or neutral) sets a light face expression.
+With an Arty brain, ArtyBox splits the streamed reply into sentences and asks `POST {baseUrl}/v1/speech` with `{ text }` for each one, a couple of sentences ahead. Each sentence then travels as one message `{ text, audio, emotion, pauseMs }`, and the next one starts only after the previous audio ended and its pause passed, so the caption, the mouth and the voice always belong to the same sentence. The caption is revealed along the audio's length, the mouth follows the audio's loudness, and the emotion guessed from the words (happy, sad, surprised or neutral) sets a light face expression when the reply names none.
 
 Sound starts only after a user gesture (sending a message, holding the talk button or unmuting), so the browser never blocks it. Before that, while muted, with a plain chat server, or when the brain has no voice (404 or 501), replies show as text-timed captions just like before. When the voice does not speak a sentence's language (422) or does not answer, that sentence is shown as captions only and a short notice says why. Holding the talk button while ArtyBox speaks stops the voice at once.
+
+### Feelings, gestures and outfits
+
+A reply can say how each sentence feels. The server puts a tag such as `[[emotion:happy 0.8 4s]]` in front of the sentence, or sends the same thing as an event in the stream. ArtyBox removes the tags before anything is shown, spoken, announced or kept in the history, starts each feeling when its sentence is heard, blends it over about 0.3 s and lets it fade. While she speaks the face is kept small, so the mouth shapes win. The exact format, the names and what a server must add are in [docs/emotions.md](docs/emotions.md); the names alone are in [docs/emotions.json](docs/emotions.json).
+
+If a reply says nothing about feelings, ArtyBox guesses a light face from the words. The "Guess feelings" box in the menu turns that off (saved in `localStorage` as `artybox.face-guess`). Reduced motion keeps the faces and drops the gestures. An outfit the server suggests is only put on after you press "Yes, change", each time.
+
+### Hands-free and talk-over
+
+The **Hands-free** button above the message box keeps the microphone open. It is off every time the page loads, and it switches itself off when the page is hidden, when you press Mute or Exit, when the microphone is unplugged and when speech recognition fails. Off means released: every microphone track is stopped and recognition is cancelled. While it is on the button reads "Mic on: listening" or "Mic on: hearing you", and hold-to-talk is disabled. The button is only there when hold-to-talk is (the words come from the same speech recognition).
+
+ArtyBox finds where you start and stop speaking from the microphone's loudness (`src/speechdetect.ts`), above the room's own noise level. About 0.9 s of quiet ends an utterance, which is then sent like a typed message; anything already typed in the box stays there. Speech recognition text that the loudness check did not count as speech is not sent.
+
+Start speaking while ArtyBox is speaking and it stops: the voice, the mouth and the reply stream end together, waiting sentences are dropped, and an Arty brain is told what was heard (`POST /v1/chat/turns/{id}/stop` with `{ heard }`; the turn is named with `turn_id` in the chat request, only while hands-free is on). An older brain without this answers 404 or ignores it, and a plain chat server is sent neither field. So that ArtyBox does not interrupt itself, the microphone is opened with echo cancellation, and while a reply is being spoken your voice has to be louder and last about half a second: a cough or a short "mm-hm" does not stop it. Words are never cut out of what you say, and nothing heard as speech is thrown away: an utterance that may be the reply's own voice (a repeat of it while it plays, or of its last words just after) is left in the message box for you to check and send. If you are already speaking when a reply starts, it stops. With loud speakers and weak echo cancellation, use headphones.
+
+Speech recognition is the browser's, so your browser may send the audio to its own recognition service, the same as with hold-to-talk.
+
+### Status light
+
+The light next to the title is green when everything needed works. Otherwise it shows "!", and pressing it says what is wrong and what to do: no brain address, the brain cannot be reached, signed out (key refused), the microphone blocked, missing, muted or disconnected, speech recognition not working, the voice service not answering or not set up, or the browser blocking sound. The brain is checked with `GET /v1/models` (`GET /v1/artybox/characters` inside the Arty apps, which add the key only on some paths) when the page connects, every 30 s while it is visible, after a failed reply and when you press the light. Microphone and voice problems are noticed when you use them.
 
 ### Characters
 
@@ -120,13 +144,19 @@ When ArtyBox is served by Arty, the brain decides the character: the owner's fol
 
 ### Animation clips
 
-Drop VRMA files into `local-assets/clips/` (gitignored, dev only: a built copy uses the procedural gestures) and add `local-assets/clips/manifest.json`:
+Drop VRMA files into `local-assets/clips/` (gitignored, dev only: a built copy uses the procedural gestures for these) and add `local-assets/clips/manifest.json`:
 
 ```
 { "idle": "idle.vrma", "wave": "wave.vrma", "tilt": "tilt.vrma", "bounce": "bounce.vrma" }
 ```
 
 Any subset works. `idle` loops; the others play once when that gesture fires.
+
+### Starter animations
+
+The Add-ons panel lists fifteen clips that ship with ArtyBox next to your own: three idles, a wave, a bow, a thumbs up, a clap, a laugh, a thinking pose, a shrug, a stretch, a sit and stand, and three dances. Idles and dances loop until you press Stop animation; the rest play once. An animation of your own with the same id or name replaces the bundled one in the list. With reduced motion on, a dance is held as a still pose. They move the body only, so speech keeps the face and mouth, and a clip is fetched the first time you play it.
+
+They are the project's own, under the Apache License 2.0 (see NOTICE). `python scripts/motion/build_pack.py` rebuilds `public/animations/` and its checksum list (`build/bundled-animations.ts`) with Python's standard library only. `node scripts/motion/contact-sheets.mjs <folder outside the repository>` draws every clip on both bundled characters in a headless browser (set `CHROME_BIN` if Chrome is not on PATH).
 
 ---
 
@@ -152,7 +182,7 @@ In plain mode chat streams through `POST /v1/chat/completions` as usual, and the
 
 ## Fake brain
 
-`scripts/fake-brain.mjs` is a tiny Node server that streams a canned reply word by word in the same SSE format. It answers CORS only for http://127.0.0.1 and http://localhost origins and rejects bodies over 1 MB. A message containing "check", "weather" or "look up" first emits a tool call so the checking gesture can be seen. Options by environment: `PORT` (8787), `FAKE_BRAIN_KEY` (require this Bearer key), `FAKE_BRAIN_DELAY_MS` (60). It never contacts a real server.
+`scripts/fake-brain.mjs` is a tiny Node server that streams a canned reply word by word in the same SSE format. It answers CORS only for http://127.0.0.1 and http://localhost origins and rejects bodies over 1 MB. A message containing "check", "weather" or "look up" first emits a tool call so the checking gesture can be seen. A message containing "feelings" or "emotions" gets a reply with example tags and events. Options by environment: `PORT` (8787), `FAKE_BRAIN_KEY` (require this Bearer key), `FAKE_BRAIN_DELAY_MS` (60). It never contacts a real server.
 
 ---
 
@@ -164,7 +194,7 @@ npm run build   typecheck and production build
 npm run smoke   headless Chrome (CDP) against the fake brain
 ```
 
-The smoke test needs Chrome or Chromium on PATH (or `CHROME_BIN`). On macOS it uses `/Applications/Google Chrome.app`; set `CHROME_BIN` to use another Chromium based browser. Set `SMOKE_SHOTS=/some/dir` to save screenshots. It runs the scene mode, the portrait mode and a 390 by 844 phone layout: AI badge visible, caption cap, Load VRM by keyboard, send, Stop, tool event, status badge, taps, photo mode, Exit mid-reply (stream hung up, room inert, no microphone), and the request history after Exit.
+The smoke test needs Chrome or Chromium on PATH (or `CHROME_BIN`). On macOS it uses `/Applications/Google Chrome.app`; set `CHROME_BIN` to use another Chromium based browser. Set `SMOKE_SHOTS=/some/dir` to save screenshots. It runs the scene mode, the portrait mode and a 390 by 844 phone layout: AI badge visible, caption cap, Load VRM by keyboard, send, Stop, tool event, status badge, taps, photo mode, Exit mid-reply (stream hung up, room inert, no microphone), and the request history after Exit. It also runs hands-free, talk-over and the status light with a made-up microphone signal and recognizer; it never opens a real microphone and the browser is muted.
 
 The unit tests run a real `vite build` of this project with a fake key set and assert that `dist/` has no key, model or local config, and build a small temporary project that holds a fake VRM, VRMA and config in the same places to check that none of them is copied or deleted, that a VRM in `public/` fails the build, and that `--outDir ../site` and `--outDir public` are refused without touching anything.
 
@@ -187,7 +217,10 @@ ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefo
 - `src/conversation.ts` turn state, history, speech clock. `src/interrupt.ts` the interruption function.
 - `src/visemes.ts` text-timed fallback. `src/volume.ts` and `src/audio.ts` audio-driven mouth.
 - `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
+- `src/cues/` feelings, gestures and outfits asked for by the reply: `protocol.ts` the names and limits, `tags.ts` removes the tags, `director.ts` times them by the spoken text, `gesturegate.ts` keeps gestures apart, `outfitask.ts` asks before an outfit change. `src/folderwardrobe.ts` the outfits of a character served by Arty.
 - `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.
+- `src/speechdetect.ts` finds speech in loudness frames. `src/micinput.ts` the open microphone. `src/handsfree.ts` and `src/handsfreeui.ts` hands-free voice. `src/echo.ts` judges whether what was heard is the reply itself. `src/spokenbox.ts` shows speech in the message box without losing a draft. `src/turnreport.ts` tells the brain about a talk-over. `src/health.ts` and `src/healthlight.ts` the status light.
+- `src/scenery/mood.ts` scenery choice, mood timing and fading. `src/scenery/particles.ts` particle movement and limits. `src/scenery/layer.ts` draws them and tints the lights. `src/scenery/control.ts` the picker.
 - `src/main.ts` page wiring. `src/recognition.ts` push-to-talk. `src/presence.ts` Exit gate. `src/announcer.ts` sentence-wise screen reader text. `src/captions.ts`, `src/framing.ts` (close-up camera from the head bone), `src/latest.ts` (newest VRM load wins).
 - `build/dist-guard.ts` the Vite plugin that checks `dist/` and refuses unsafe output folders. `build/dev-local.ts` serves `local-assets/` and `config.local.json` in dev only. `src/connection.ts` key and address prompts logic.
 

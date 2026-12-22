@@ -1,5 +1,5 @@
 import type * as THREE from "three";
-import { NEUTRAL_FACE, type FaceWeights } from "./expression";
+import type { FaceWeights } from "./expression";
 
 export const PHOTO_POSES = ["current", "relaxed", "wave", "tilt", "cheer"] as const;
 export type PhotoPose = (typeof PHOTO_POSES)[number];
@@ -16,9 +16,10 @@ export interface PhotoLook {
 }
 
 const PHOTO_FACE_STRENGTH = 0.8;
+export const PHOTO_NEUTRAL_FACE: FaceWeights = { happy: 0, sad: 0, surprised: 0 };
 
 export function photoFace(expression: Exclude<PhotoExpression, "current">): FaceWeights {
-  return expression === "neutral" ? { ...NEUTRAL_FACE } : { ...NEUTRAL_FACE, [expression]: PHOTO_FACE_STRENGTH };
+  return expression === "neutral" ? { ...PHOTO_NEUTRAL_FACE } : { ...PHOTO_NEUTRAL_FACE, [expression]: PHOTO_FACE_STRENGTH };
 }
 
 function parseChoice<Choice extends string>(value: string, choices: readonly Choice[], fallback: Choice): Choice {

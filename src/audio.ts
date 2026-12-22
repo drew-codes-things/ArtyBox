@@ -47,6 +47,10 @@ export class AudioQueue {
     return this.context.state === "running" || (this.waking && this.context.state === "suspended");
   }
 
+  isBlocked(): boolean {
+    return this.context !== null && !this.muted && this.context.state !== "running";
+  }
+
   async enqueue(encoded: ArrayBuffer): Promise<number> {
     const context = this.context;
     if (!context || !this.canPlay()) return 0;
