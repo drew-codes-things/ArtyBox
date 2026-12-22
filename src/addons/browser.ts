@@ -51,6 +51,7 @@ export interface AddonHooks {
   setBackground(id: BackgroundId): void;
   orbit(): OrbitState;
   setOrbit(orbit: OrbitState): void;
+  watchCharacter(changed: () => void): void;
 }
 
 export interface AddonOptions {
@@ -107,6 +108,11 @@ export class AddonBrowser {
     elements.saveSetup.addEventListener("click", () => this.saveSetup());
     elements.loadSetup.addEventListener("click", () => elements.setupFile.click());
     elements.setupFile.addEventListener("change", () => void this.loadSetupFile());
+    hooks.watchCharacter(() => this.renderIfOpen());
+  }
+
+  private renderIfOpen(): void {
+    if (!this.elements.panel.hidden) this.render();
   }
 
   close(): void {
@@ -238,7 +244,7 @@ export class AddonBrowser {
         avatarId: this.avatarId,
         outfitId: this.outfitId,
         itemIds: this.attachedItemIds(),
-        characterLoaded: this.hooks.avatar()?.hasModel ?? false,
+        characterLoaded: this.hooks.avatar()?.isReady ?? false,
         defaultOutfitId: defaultOutfitFor(this.library, this.avatarId)?.id ?? null,
       },
       {

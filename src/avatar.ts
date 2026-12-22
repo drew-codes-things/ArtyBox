@@ -88,6 +88,7 @@ export class Avatar {
   reducedMotion: boolean;
   bodyMotionStrength = 1;
   bodyHeld = false;
+  onReadyChange: () => void = () => undefined;
 
   private readonly speechBody = new SpeechOverlay(new SpeechMotion(Math.floor(Math.random() * 2 ** 32)));
   private speechLevel = 0;
@@ -117,6 +118,7 @@ export class Avatar {
   private loadingManager = new THREE.LoadingManager();
   private loader = new GLTFLoader(this.loadingManager);
   private loads = new LatestOnly();
+  private settledLoad = 0;
 
   constructor(options: AvatarOptions) {
     this.reducedMotion = options.reducedMotion;
@@ -146,32 +148,51 @@ export class Avatar {
   }
 
   reserveLoad(): number {
-    return this.loads.begin();
+    const ticket = this.loads.begin();
+    this.onReadyChange();
+    return ticket;
+  }
+
+  settleLoad(ticket: number): void {
+    if (this.loads.isLatest(ticket)) this.settledLoad = ticket;
+    this.onReadyChange();
+  }
+
+  get isReady(): boolean {
+    return this.vrm !== null && this.loads.isLatest(this.settledLoad);
   }
 
   isCurrentLoad(ticket: number): boolean {
     return this.loads.isLatest(ticket);
   }
 
-  async loadFromUrl(url: string, fallbacks: readonly string[] = [], ticket: number = this.loads.begin()): Promise<boolean> {
+  async loadFromUrl(url: string, fallbacks: readonly string[] = [], ticket: number = this.reserveLoad()): Promise<boolean> {
     let firstError: unknown = null;
-    for (const candidate of [url, ...fallbacks]) {
-      try {
-        return this.adoptLoaded(ticket, await this.loadOwnUrl(candidate), candidate);
-      } catch (error) {
-        firstError ??= error;
+    try {
+      for (const candidate of [url, ...fallbacks]) {
+        try {
+          return this.adoptLoaded(ticket, await this.loadOwnUrl(candidate), candidate);
+        } catch (error) {
+          firstError ??= error;
+        }
       }
+      throw firstError;
+    } finally {
+      this.settleLoad(ticket);
     }
-    throw firstError;
   }
 
   async loadFromFile(
     file: File,
     rules: VisibilityRules | null = null,
     limits: Readonly<ModelLimits> = STANDARD_MODEL_LIMITS,
-    ticket: number = this.loads.begin(),
+    ticket: number = this.reserveLoad(),
   ): Promise<boolean> {
-    return this.adoptLoaded(ticket, await this.loadCheckedBlob(file, limits), file.name, rules);
+    try {
+      return this.adoptLoaded(ticket, await this.loadCheckedBlob(file, limits), file.name, rules);
+    } finally {
+      this.settleLoad(ticket);
+    }
   }
 
   private adoptLoaded(ticket: number, gltf: GLTF, label: string, rules: VisibilityRules | null = null): boolean {

@@ -121,6 +121,7 @@ export function makeRig(options: Partial<AddonOptions> = {}, userAgent = "node r
       setBackground: (id) => (state.background = id),
       orbit: () => state.orbit,
       setOrbit: (orbit) => (state.orbit = orbit),
+      watchCharacter: (changed) => (avatar.onReadyChange = changed),
     },
     windowRef as never,
     options,

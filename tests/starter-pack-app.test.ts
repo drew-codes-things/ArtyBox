@@ -50,10 +50,13 @@ async function openPanel(rig: Rig): Promise<void> {
   await vi.waitFor(() => expect(panel.view).not.toBeNull());
 }
 
+function characterFile(): File {
+  return new File([new Uint8Array(readFileSync(join(PUBLIC_DIR, "avatars", "placeholder.vrm")))], "placeholder.vrm");
+}
+
 async function rigWithCharacter(): Promise<Rig> {
   const rig = makeRig();
-  const bytes = readFileSync(join(PUBLIC_DIR, "avatars", "placeholder.vrm"));
-  await rig.avatar.loadFromFile(new File([new Uint8Array(bytes)], "placeholder.vrm"));
+  await rig.avatar.loadFromFile(characterFile());
   await openPanel(rig);
   return rig;
 }
@@ -214,5 +217,27 @@ describe("the starter pack in the add-on panel", () => {
     await play(rig, "wave");
     actions().stopAnimation();
     expect(rig.avatar.hasClip("wave")).toBe(false);
+  });
+});
+
+describe("the Play buttons while the character changes", () => {
+  it("become usable once a character that was not there at opening is ready", async () => {
+    const rig = makeRig();
+    await openPanel(rig);
+    expect(view().characterLoaded).toBe(false);
+    await rig.avatar.loadFromFile(characterFile());
+    expect(view().characterLoaded).toBe(true);
+  });
+
+  it("are disabled while another character loads, and come back after it loads or fails", async () => {
+    const rig = await rigWithCharacter();
+    const loading = rig.avatar.loadFromFile(characterFile());
+    expect(view().characterLoaded).toBe(false);
+    await loading;
+    expect(view().characterLoaded).toBe(true);
+    const failing = rig.avatar.loadFromFile(new File(["junk"], "junk.vrm"));
+    expect(view().characterLoaded).toBe(false);
+    await expect(failing).rejects.toThrow();
+    expect(view().characterLoaded).toBe(true);
   });
 });

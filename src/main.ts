@@ -186,6 +186,7 @@ let liteTimer = 0;
 let greeted = false;
 let modelSelection: ModelSelection | null = null;
 let modelListVersion = 0;
+let characterChanged = (): void => undefined;
 
 const presence = new Presence([dom.header, dom.main]);
 const announcer = new SentenceAnnouncer();
@@ -363,6 +364,7 @@ function ensureStage(): Stage | null {
     if (room.appliedBackground.id !== requested) commitBackground(room.appliedBackground, requested);
     room.setScenery(storedScenery(localStorage));
     const avatar = new Avatar({ reducedMotion: reducedMotion.value });
+    avatar.onReadyChange = () => characterChanged();
     room.scene.add(avatar.root);
     avatar.bodyMotionStrength = BODY_MOTION_STRENGTH[parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY))];
     stage = { room, avatar };
@@ -459,10 +461,12 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
     resolved = await resolveModelSource(requested, rules, isCurrent, pick);
   } catch (error) {
     showNotice(`Could not load the character: ${(error as Error).message}. Portrait mode is still available.`);
+    active.avatar.settleLoad(ticket);
     characterStage.failed(ticket);
     return false;
   }
   if (resolved === null || !isCurrent()) {
+    active.avatar.settleLoad(ticket);
     characterStage.failed(ticket);
     return false;
   }
@@ -890,6 +894,9 @@ function wireControls(): void {
       setBackground,
       orbit: () => stage?.room.orbitState() ?? initialOrbit(),
       setOrbit: (orbit) => changeOrbit(() => orbit),
+      watchCharacter: (changed) => {
+        characterChanged = changed;
+      },
     },
     window,
     { nativeApp: AUTH_MODE === "native" },
