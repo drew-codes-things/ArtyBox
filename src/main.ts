@@ -25,6 +25,7 @@ import { fetchSentenceAudio } from "./voice";
 import { Presence } from "./presence";
 import { PushToTalk, recognitionConstructor } from "./recognition";
 import { Room } from "./room";
+import { bindScenery, storedScenery } from "./scenery/control";
 import { followViewport } from "./visiblearea";
 import {
   MISSING_VRM_NOTICE,
@@ -266,6 +267,7 @@ function frame(now: number): void {
     stage.avatar.setEmotion(result.emotion);
     stage.avatar.update(deltaSeconds);
     stage.room.setAmbience(result.level);
+    stage.room.setMood(result.emotion);
     stage.room.setWaving(stage.avatar.isWaving());
     stage.room.render(deltaSeconds);
   }
@@ -324,6 +326,7 @@ function ensureStage(): Stage | null {
     const requested = backgroundChoice.value;
     const room = new Room(dom.canvas, reducedMotion.value, requested);
     if (room.appliedBackground.id !== requested) commitBackground(room.appliedBackground, requested);
+    room.setScenery(storedScenery(localStorage));
     const avatar = new Avatar({ reducedMotion: reducedMotion.value });
     room.scene.add(avatar.root);
     stage = { room, avatar };
@@ -713,6 +716,7 @@ function wireCameraGestures(): void {
 
 function wireControls(): void {
   wireCameraGestures();
+  bindScenery(element<HTMLSelectElement>("scenery"), localStorage, (choice) => stage?.room.setScenery(choice));
   dom.composer.addEventListener("submit", (event) => {
     event.preventDefault();
     if (presence.inRoom) audio.unlock();
