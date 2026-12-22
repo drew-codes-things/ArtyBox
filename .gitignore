@@ -11,5 +11,8 @@ public/local-assets/
 !/public/avatars/default.vrm
 !/public/avatars/placeholder.vrm
 *.vrma
+!/public/animations/*.vrma
 .test-dist/
 !examples/addons/**/*.vrma
+.claude/scratchpad.md
+.claude/scratch/

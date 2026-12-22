@@ -7,6 +7,7 @@ import { build } from "vite";
 import { DistLeakError, UnsafeOutDirError, assertSafeOutDir, distGuard, findLeaks } from "../build/dist-guard";
 import { resolveLocalFile } from "../build/dev-local";
 import { BUNDLED_AVATARS } from "../build/bundled-avatars";
+import { BUNDLED_ANIMATIONS } from "../build/bundled-animations";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PUBLIC_DIR = join(REPO_ROOT, "public");
@@ -92,6 +93,20 @@ describe("findLeaks", () => {
   it("passes the bundled default characters at their pinned paths", () => {
     for (const avatar of BUNDLED_AVATARS) put(join(scratch, avatar.path), readFileSync(join(PUBLIC_DIR, avatar.path)));
     expect(findLeaks(scratch, [])).toEqual([]);
+  });
+
+  it("passes the starter pack at its pinned paths", () => {
+    for (const clip of BUNDLED_ANIMATIONS) put(join(scratch, clip.path), readFileSync(join(PUBLIC_DIR, clip.path)));
+    expect(findLeaks(scratch, [])).toEqual([]);
+  });
+
+  it("flags a pinned clip path that holds any other clip, and a pack clip copied elsewhere", () => {
+    put(join(scratch, BUNDLED_ANIMATIONS[0].path), readFileSync(join(PUBLIC_DIR, BUNDLED_ANIMATIONS[1].path)));
+    put(join(scratch, "clips", "idle.vrma"), readFileSync(join(PUBLIC_DIR, BUNDLED_ANIMATIONS[0].path)));
+    expect(findLeaks(scratch, []).map((leak) => leak.problem).sort()).toEqual([
+      expect.stringContaining(BUNDLED_ANIMATIONS[0].path.split("/")[1]),
+      expect.stringContaining("idle.vrma"),
+    ]);
   });
 
   it("flags a pinned path that holds any other character", () => {
@@ -363,7 +378,7 @@ describe("distGuard in a build", () => {
 
 describe("the real app build", () => {
   it(
-    "ships no env key, no local config and no model but the bundled defaults",
+    "ships no env key, no local config and no model or clip but the bundled ones",
     async () => {
       process.env.VITE_ARTY_API_KEY = ENV_CANARY;
       const outDir = join(REPO_ROOT, ".test-dist");
@@ -372,7 +387,7 @@ describe("the real app build", () => {
         expect(dumpOf(outDir)).not.toContain(ENV_CANARY);
         expect(everyFile(outDir).some((file) => file.endsWith("config.local.json"))).toBe(false);
         const models = everyFile(outDir).filter((file) => /\.vrma?$/i.test(file)).map((file) => relative(outDir, file).split(sep).join("/"));
-        expect(models.sort()).toEqual(BUNDLED_AVATARS.map((avatar) => avatar.path).sort());
+        expect(models.sort()).toEqual([...BUNDLED_AVATARS, ...BUNDLED_ANIMATIONS].map((pinned) => pinned.path).sort());
       } finally {
         rmSync(outDir, { recursive: true, force: true });
       }
