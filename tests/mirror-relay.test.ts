@@ -1,4 +1,5 @@
-import { createServer, request, type Server } from "node:http";
+import { EventEmitter } from "node:events";
+import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MirrorRelay, isLocalRequest, relayMiddleware } from "../build/mirror-relay";
@@ -7,11 +8,14 @@ import { PUBLISHER_HEADER } from "../src/mirror/publisher";
 let server: Server;
 let port = 0;
 let clock = 0;
+let relay: MirrorRelay;
+const IDLE_MS = 400;
 const open: AbortController[] = [];
 
 beforeEach(async () => {
   clock = 0;
-  const handle = relayMiddleware(new MirrorRelay(() => clock), "/");
+  relay = new MirrorRelay(() => clock, IDLE_MS);
+  const handle = relayMiddleware(relay, "/");
   server = createServer((incoming, outgoing) => handle(incoming, outgoing, () => outgoing.writeHead(418).end()));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   port = (server.address() as AddressInfo).port;
@@ -138,5 +142,89 @@ describe("the relay", () => {
     clock = 60_000;
     const next = await watch();
     expect(await next()).toEqual(hidden);
+  });
+});
+
+const pause = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds));
+const stored = async (): Promise<number> => (await fetch(`${origin()}/__stream/asset/m-1`)).status;
+
+async function stream(agent: string): Promise<{ text(): Promise<string>; leave(): void }> {
+  const controller = new AbortController();
+  open.push(controller);
+  const response = await fetch(`${origin()}/__stream/events`, { signal: controller.signal, headers: { "user-agent": agent } });
+  const reader = response.body!.getReader();
+  return { text: async () => new TextDecoder().decode((await reader.read()).value), leave: () => controller.abort() };
+}
+
+async function viewerCount(seq: number): Promise<number> {
+  return ((await (await frame(seq, hidden)).json()) as { viewers: number }).viewers;
+}
+
+function stalledViewer() {
+  const written: string[] = [];
+  const response = Object.assign(new EventEmitter(), {
+    writableNeedDrain: false,
+    writeHead: () => undefined,
+    write: (event: string) => written.push(event),
+    end: () => undefined,
+  });
+  const incoming = { method: "GET", socket: { remoteAddress: "127.0.0.1" }, headers: { host: "127.0.0.1:5173" } };
+  return { written, response, join: () => relay.handle("events", incoming as unknown as IncomingMessage, response as unknown as ServerResponse) };
+}
+
+describe("what the relay keeps and for whom", () => {
+  it("drops the character file when nothing is published for a while, and asks for it again", async () => {
+    await call("claim", "POST");
+    await call("asset/m-1", "PUT", "one", "bytes");
+    for (let seq = 1; seq <= 4; seq += 1) {
+      await pause(IDLE_MS / 2);
+      await frame(seq, scene("still here"));
+    }
+    expect(await stored()).toBe(200);
+    await pause(IDLE_MS * 2);
+    expect(await stored()).toBe(404);
+    expect(await (await frame(5, scene("back"))).json()).toEqual({ viewers: 0, missing: ["m-1"] });
+  });
+
+  it("keeps only the newest picture for a viewer that has stopped reading", async () => {
+    await call("claim", "POST");
+    const viewer = stalledViewer();
+    await viewer.join();
+    viewer.response.writableNeedDrain = true;
+    for (let seq = 1; seq <= 50; seq += 1) await frame(seq, hidden);
+    await call("asset/m-1", "PUT", "one", "bytes");
+    await frame(51, scene("older"));
+    await frame(52, scene("newest"));
+    expect(viewer.written).toHaveLength(1);
+    viewer.response.writableNeedDrain = false;
+    viewer.response.emit("drain");
+    viewer.response.emit("drain");
+    expect(viewer.written).toHaveLength(2);
+    expect(viewer.written[1]).toContain("newest");
+  });
+
+  it("forgets a viewer that goes away", async () => {
+    await call("claim", "POST");
+    const viewer = await stream("obs");
+    await viewer.text();
+    expect(await viewerCount(1)).toBe(1);
+    viewer.leave();
+    await pause(50);
+    expect(await viewerCount(2)).toBe(0);
+  });
+
+  it("limits one browser to four views and everyone to eight, telling the rest why", async () => {
+    await call("claim", "POST");
+    for (let index = 0; index < 4; index += 1) expect(await (await stream("browser")).text()).toContain("data: ");
+    expect(await (await stream("browser")).text()).toBe("event: full\ndata: {}\n\n");
+    for (let index = 0; index < 4; index += 1) expect(await (await stream("obs")).text()).toContain("data: ");
+    expect(await (await stream("another")).text()).toBe("event: full\ndata: {}\n\n");
+    expect(await viewerCount(1)).toBe(8);
+  });
+
+  it("says whether anyone holds the relay when it turns a window away", async () => {
+    expect(await (await frame(1, hidden)).json()).toEqual({ held: false });
+    await call("claim", "POST", "two");
+    expect(await (await frame(2, hidden)).json()).toEqual({ held: true });
   });
 });

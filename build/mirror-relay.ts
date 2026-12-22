@@ -9,6 +9,9 @@ const MAX_ASSET_BYTES = DESKTOP_VRM_BYTES;
 const MAX_STORED_BYTES = DESKTOP_VRM_BYTES + 128 * 1024 * 1024;
 const MAX_ASSETS = 24;
 const MAX_VIEWERS = 8;
+const MAX_VIEWERS_PER_BROWSER = 4;
+export const ASSET_IDLE_MS = 10000;
+const FULL_EVENT = "event: full\ndata: {}\n\n";
 const LOOPBACK_ADDRESS = /^(::1|(::ffff:)?127(\.\d{1,3}){3})$/;
 const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i;
 const FORWARDING_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "cf-connecting-ip"];
@@ -39,26 +42,35 @@ async function readBody(request: IncomingMessage, maxBytes: number): Promise<Buf
   return size <= maxBytes ? Buffer.concat(chunks) : null;
 }
 
+interface Viewer {
+  browser: string;
+  waiting: string | null;
+}
+
 export class MirrorRelay {
   private publisher: string | null = null;
   private sequence = 0;
   private scene: Scene = HIDDEN_SCENE;
   private sceneAt = -Infinity;
   private readonly assets = new Map<string, Buffer>();
-  private readonly viewers = new Set<ServerResponse>();
+  private readonly viewers = new Map<ServerResponse, Viewer>();
+  private idleTimer: NodeJS.Timeout | undefined;
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(
+    private readonly now: () => number = Date.now,
+    private readonly idleMs = ASSET_IDLE_MS,
+  ) {}
 
   async handle(path: string, request: IncomingMessage, response: ServerResponse): Promise<void> {
     const method = request.method ?? "";
     if (!isLocalRequest(method, request.socket.remoteAddress, request.headers)) return answer(response, 403);
     const [route, id] = path.split("?")[0].split("/");
-    if (method === "GET" && route === "events") return this.subscribe(response);
+    if (method === "GET" && route === "events") return this.subscribe(request.headers["user-agent"] ?? "", response);
     if (method === "GET" && route === "asset") return this.serveAsset(id ?? "", response);
     const sender = request.headers[PUBLISHER_HEADER];
     if (typeof sender !== "string" || !ASSET_ID.test(sender)) return answer(response, 400);
     if (method === "POST" && route === "claim") return this.claim(sender, response);
-    if (sender !== this.publisher) return answer(response, 409);
+    if (sender !== this.publisher) return this.refuseSender(response);
     if (method === "POST" && route === "release") return this.release(response);
     if (method === "POST" && route === "frame") return this.acceptFrame(request, response);
     if (method === "PUT" && route === "asset") return this.acceptAsset(id ?? "", request, response);
@@ -68,6 +80,7 @@ export class MirrorRelay {
   private claim(sender: string, response: ServerResponse): void {
     this.reset();
     this.publisher = sender;
+    this.keepFor(this.idleMs);
     answer(response, 200);
   }
 
@@ -78,9 +91,24 @@ export class MirrorRelay {
   }
 
   private reset(): void {
+    clearTimeout(this.idleTimer);
     this.sequence = 0;
+    this.dropPicture();
+  }
+
+  private dropPicture(): void {
     this.assets.clear();
     this.show(HIDDEN_SCENE);
+  }
+
+  private keepFor(milliseconds: number): void {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => this.dropPicture(), milliseconds);
+    this.idleTimer.unref();
+  }
+
+  private refuseSender(response: ServerResponse): void {
+    answer(response, 409, { held: this.publisher !== null });
   }
 
   private async acceptFrame(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -95,7 +123,8 @@ export class MirrorRelay {
     }
     const scene = parseScene(frame?.scene);
     if (!scene || typeof frame?.seq !== "number") return answer(response, 400);
-    if (sender !== this.publisher) return answer(response, 409);
+    if (sender !== this.publisher) return this.refuseSender(response);
+    this.keepFor(this.idleMs);
     if (frame.seq > this.sequence) {
       this.sequence = frame.seq;
       this.show(scene);
@@ -108,7 +137,8 @@ export class MirrorRelay {
     const sender = this.publisher;
     const body = await readBody(request, MAX_ASSET_BYTES);
     if (!body) return answer(response, 413);
-    if (sender !== this.publisher) return answer(response, 409);
+    if (sender !== this.publisher) return this.refuseSender(response);
+    this.keepFor(this.idleMs);
     this.assets.delete(id);
     this.assets.set(id, body);
     this.evict(new Set([id, ...assetsOf(this.scene)]));
@@ -132,18 +162,27 @@ export class MirrorRelay {
     response.end(asset);
   }
 
-  private subscribe(response: ServerResponse): void {
-    if (this.viewers.size >= MAX_VIEWERS) return answer(response, 503);
+  private subscribe(browser: string, response: ServerResponse): void {
     response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
-    this.viewers.add(response);
+    if (this.isFullFor(browser)) {
+      response.end(FULL_EVENT);
+      return;
+    }
+    this.viewers.set(response, { browser, waiting: null });
     response.on("close", () => this.viewers.delete(response));
+    response.on("drain", () => this.flush(response));
     this.write(response, this.now() - this.sceneAt < STALE_AFTER_MS ? this.deliverable(this.scene) : HIDDEN_SCENE);
+  }
+
+  private isFullFor(browser: string): boolean {
+    const sameBrowser = [...this.viewers.values()].filter((viewer) => viewer.browser === browser).length;
+    return this.viewers.size >= MAX_VIEWERS || sameBrowser >= MAX_VIEWERS_PER_BROWSER;
   }
 
   private show(scene: Scene): void {
     this.scene = scene;
     this.sceneAt = this.now();
-    for (const viewer of this.viewers) this.write(viewer, this.deliverable(scene));
+    for (const viewer of this.viewers.keys()) this.write(viewer, this.deliverable(scene));
   }
 
   private deliverable(scene: Scene): Scene {
@@ -152,9 +191,19 @@ export class MirrorRelay {
     return { ...scene, items: scene.items.filter((item) => this.assets.has(item.asset)) };
   }
 
-  private write(viewer: ServerResponse, scene: Scene): void {
-    if (scene.visible && viewer.writableNeedDrain) return;
-    viewer.write(`data: ${JSON.stringify(scene)}\n\n`);
+  private write(response: ServerResponse, scene: Scene): void {
+    const viewer = this.viewers.get(response);
+    if (!viewer) return;
+    viewer.waiting = `data: ${JSON.stringify(scene)}\n\n`;
+    if (!response.writableNeedDrain) this.flush(response);
+  }
+
+  private flush(response: ServerResponse): void {
+    const viewer = this.viewers.get(response);
+    if (!viewer?.waiting) return;
+    const event = viewer.waiting;
+    viewer.waiting = null;
+    response.write(event);
   }
 }
 
