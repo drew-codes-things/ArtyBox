@@ -42,6 +42,7 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Spoken replies with Arty's own voice, one sentence at a time (see [Speaking](#speaking)). Captions under the character are revealed with the voice, or text-timed when there is no voice.
 - Text box and a hold-to-talk button (browser Web Speech API; inside the Arty Android app, when its WebView offers none or refuses to start it, the app's own speech recogniser through its `ArtyBoxVoice` bridge; the button is hidden where neither is there).
 - Hands-free voice with talk-over, and a status light (see [Hands-free and talk-over](#hands-free-and-talk-over) and [Status light](#status-light)).
+- A small job helper beside the character while the server reports background jobs (see [Job helper](#job-helper)).
 - Mute, Stop (also Escape) and Exit. Each one silences the voice at once; Stop and Exit also drop the sentences still waiting, and Mute shows the rest of the reply as captions only. Exit makes the whole page inert, so nothing behind the "You left ArtyBox" screen can be focused, sent or used to open the microphone.
 - Captions are capped in height and scroll to the newest text. Screen readers hear one sentence at a time from a separate live region, not every revealed character.
 - Character states: listening (breathing, glances, blinking), thinking (small head tilt, "checking" gesture when the stream reports a tool call), speaking (the mouth follows the real audio through the `AudioQueue` analyser, with text-timed visemes when a sentence has no voice), and a light face expression for each spoken sentence.
@@ -107,6 +108,12 @@ Start speaking while ArtyBox is speaking and it stops: the voice, the mouth and 
 
 Speech recognition is the browser's, so your browser may send the audio to its own recognition service, the same as with hold-to-talk.
 
+### Job helper
+
+While background jobs or agents run, a small second character appears above the bottom left corner with two speech bubbles: the job's title and a short fixed phrase. It looks thoughtful while a job runs, happy on a result, worried on a problem and surprised on a question or approval. A question or approval only says to answer where the job was started: the helper has no buttons, makes no sound and grants nothing. Several jobs are summed up in one bubble, with the most urgent one below. A result stays for 8 seconds, then the helper goes away when nothing is left. On a narrow phone it keeps to the left third so the face stays free. On a short screen it shrinks to one bubble, and it hides when there is no room between the top bar and the bottom controls; if something is waiting for you then, a small count appears beside the status light and pressing it lists the jobs. Screen readers hear only a new approval and a finish. **Job helper** in the menu switches it off, which also stops the polling; reduced motion stops it bobbing.
+
+It needs a server that sends the job list described in [docs/jobs.md](docs/jobs.md). Today's Arty brain does not, so with it nothing is shown. Plain chat servers are never asked.
+
 ### Status light
 
 The light next to the title is green when everything needed works. Otherwise it shows "!", and pressing it says what is wrong and what to do: no brain address, the brain cannot be reached, signed out (key refused), the microphone blocked, missing, muted or disconnected, speech recognition not working, the voice service not answering or not set up, or the browser blocking sound. The brain is checked with `GET /v1/models` (`GET /v1/artybox/characters` inside the Arty apps, which add the key only on some paths) when the page connects, every 30 s while it is visible, after a failed reply and when you press the light. Microphone and voice problems are noticed when you use them.
@@ -159,7 +166,7 @@ In plain mode chat streams through `POST /v1/chat/completions` as usual, and the
 
 ## Fake brain
 
-`scripts/fake-brain.mjs` is a tiny Node server that streams a canned reply word by word in the same SSE format. It answers CORS only for http://127.0.0.1 and http://localhost origins and rejects bodies over 1 MB. A message containing "check", "weather" or "look up" first emits a tool call so the checking gesture can be seen. A message containing "feelings" or "emotions" gets a reply with example tags and events. Options by environment: `PORT` (8787), `FAKE_BRAIN_KEY` (require this Bearer key), `FAKE_BRAIN_DELAY_MS` (60). It never contacts a real server.
+`scripts/fake-brain.mjs` is a tiny Node server that streams a canned reply word by word in the same SSE format. It answers CORS only for http://127.0.0.1 and http://localhost origins and rejects bodies over 1 MB. A message containing "check", "weather" or "look up" first emits a tool call so the checking gesture can be seen. Options by environment: `PORT` (8787), `FAKE_BRAIN_KEY` (require this Bearer key), `FAKE_BRAIN_DELAY_MS` (60), `FAKE_BRAIN_JOB_STEP_MS` (5000). A message containing "feelings" or "emotions" gets a reply with example tags and events. A message containing "background job" starts an example job on `GET /v1/artybox/jobs`; add "question", "approve" or "fail" to see those states. It never contacts a real server.
 
 ---
 
@@ -197,6 +204,7 @@ ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefo
 - `src/cues/` feelings, gestures and outfits asked for by the reply: `protocol.ts` the names and limits, `tags.ts` removes the tags, `director.ts` times them by the spoken text, `gesturegate.ts` keeps gestures apart, `outfitask.ts` asks before an outfit change. `src/folderwardrobe.ts` the outfits of a character served by Arty.
 - `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.
 - `src/speechdetect.ts` finds speech in loudness frames. `src/micinput.ts` the open microphone. `src/handsfree.ts` and `src/handsfreeui.ts` hands-free voice. `src/echo.ts` judges whether what was heard is the reply itself. `src/spokenbox.ts` shows speech in the message box without losing a draft. `src/turnreport.ts` tells the brain about a talk-over. `src/health.ts` and `src/healthlight.ts` the status light.
+- `src/helper/` the job helper: `feed.ts` the job list shape, `board.ts` phrases and what is shown, `watcher.ts` polling, `layout.ts` room on screen, `figure.ts` and `setup.ts` the drawing.
 - `src/scenery/mood.ts` scenery choice, mood timing and fading. `src/scenery/particles.ts` particle movement and limits. `src/scenery/layer.ts` draws them and tints the lights. `src/scenery/control.ts` the picker.
 - `src/main.ts` page wiring. `src/recognition.ts` push-to-talk. `src/presence.ts` Exit gate. `src/announcer.ts` sentence-wise screen reader text. `src/captions.ts`, `src/framing.ts` (close-up camera from the head bone), `src/latest.ts` (newest VRM load wins).
 - `build/dist-guard.ts` the Vite plugin that checks `dist/` and refuses unsafe output folders. `build/dev-local.ts` serves `local-assets/` and `config.local.json` in dev only. `src/connection.ts` key and address prompts logic.

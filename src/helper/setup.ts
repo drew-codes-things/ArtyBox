@@ -1,0 +1,147 @@
+import type { RoomConfig } from "../config";
+import { followViewport } from "../visiblearea";
+import type { HelperView } from "./board";
+import { fetchJobs } from "./feed";
+import { createFigure } from "./figure";
+import { placeHelper } from "./layout";
+import { JobWatcher } from "./watcher";
+
+export const HELPER_KEY = "artybox.helper";
+
+export interface HelperSetup {
+  config(): RoomConfig | null;
+  settled(): Promise<void>;
+  inRoom(): boolean;
+}
+
+export interface JobHelper {
+  connectionChanged(): void;
+}
+
+interface HelperScreen {
+  show(view: HelperView | null): void;
+  announce(news: string): void;
+}
+
+function required<T extends HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`index.html is missing #${id}`);
+  return found as T;
+}
+
+function paragraph(text: string, className = ""): HTMLParagraphElement {
+  const line = document.createElement("p");
+  line.className = className;
+  line.textContent = text;
+  return line;
+}
+
+function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElement, panel: HTMLElement): HelperScreen {
+  const root = document.createElement("div");
+  root.className = "helper";
+  root.setAttribute("aria-hidden", "true");
+  root.hidden = true;
+  const bubbles = document.createElement("div");
+  bubbles.className = "helper-bubbles";
+  const figure = createFigure();
+  root.append(bubbles, figure.root);
+  const announcer = document.createElement("p");
+  announcer.className = "sr-only";
+  announcer.setAttribute("role", "status");
+  stack.append(root, announcer);
+
+  let drawn = "";
+  let waiting = 0;
+  const openList = (open: boolean): void => {
+    panel.hidden = !open;
+    badge.setAttribute("aria-expanded", String(open));
+  };
+  const offerList = (offered: boolean): void => {
+    badge.hidden = !offered;
+    if (!offered) openList(false);
+  };
+  const place = (): void => {
+    root.style.maxHeight = "";
+    const headerBottom = header.getBoundingClientRect().bottom;
+    const placement = placeHelper(headerBottom, stack.getBoundingClientRect().top, (size) => {
+      root.dataset.size = size;
+      return root.offsetHeight;
+    });
+    root.dataset.size = placement.size;
+    root.style.maxHeight = `${placement.room}px`;
+    offerList(placement.size === "none" && waiting > 0);
+  };
+  badge.addEventListener("click", () => openList(panel.hidden === true));
+  document.addEventListener("keydown", (event) => {
+    if ((event as KeyboardEvent).key === "Escape") openList(false);
+  });
+  const observer = new ResizeObserver(place);
+  let unfollow = (): void => {};
+  const follow = (): void => {
+    observer.observe(header);
+    observer.observe(stack);
+    window.addEventListener("resize", place);
+    unfollow = followViewport(window.visualViewport, place);
+  };
+  const stopFollowing = (): void => {
+    observer.disconnect();
+    window.removeEventListener("resize", place);
+    unfollow();
+  };
+
+  const show = (view: HelperView | null): void => {
+    const next = view ? JSON.stringify(view) : "";
+    if (next === drawn) return;
+    drawn = next;
+    waiting = view?.waiting ?? 0;
+    if (!view) {
+      stopFollowing();
+      root.hidden = true;
+      offerList(false);
+      announcer.textContent = "";
+      return;
+    }
+    bubbles.replaceChildren(...view.bubbles.map((text) => paragraph(text, "helper-bubble")));
+    figure.setMood(view.mood);
+    badge.textContent = String(waiting);
+    badge.setAttribute("aria-label", `${waiting} waiting for you. Show the list`);
+    panel.replaceChildren(...view.jobs.map((text) => paragraph(text)));
+    const appearing = root.hidden;
+    root.hidden = false;
+    place();
+    if (appearing) follow();
+  };
+  return {
+    show,
+    announce: (news) => {
+      announcer.textContent = news;
+    },
+  };
+}
+
+export function setupJobHelper({ config, settled, inRoom }: HelperSetup): JobHelper {
+  const toggle = required<HTMLInputElement>("job-helper");
+  const screen = createScreen(required("bar"), required("bottom"), required("jobs-waiting"), required("jobs-panel"));
+  const watcher = new JobWatcher({
+    config,
+    settled,
+    watching: () => inRoom() && !document.hidden,
+    fetchJobs: (active, stop) => fetchJobs(active, undefined, stop),
+    show: screen.show,
+    announce: screen.announce,
+    now: () => performance.now(),
+  });
+  toggle.checked = localStorage.getItem(HELPER_KEY) !== "0";
+  toggle.addEventListener("change", () => {
+    localStorage.setItem(HELPER_KEY, toggle.checked ? "1" : "0");
+    watcher.setEnabled(toggle.checked);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) watcher.pause();
+    else watcher.wake();
+  });
+  required("exit").addEventListener("click", () => watcher.pause());
+  required("reenter").addEventListener("click", () => watcher.wake());
+  watcher.setEnabled(toggle.checked);
+  return { connectionChanged: () => watcher.reconnect() };
+}

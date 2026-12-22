@@ -121,3 +121,38 @@ describe("status light and its explanation", () => {
     expect(block).toMatch(/\.health-panel\s*\{\s*top:\s*15\.5rem/);
   });
 });
+
+describe("job helper", () => {
+  it("never takes a click or a drag and sits above the bottom stack, not over it", () => {
+    const body = ruleBody(".helper");
+    expect(body).toMatch(/pointer-events:\s*none/);
+    expect(body).toMatch(/bottom:\s*calc\(100% \+ 8px\)/);
+  });
+
+  it("stands still with reduced motion and is not drawn behind the exit screen", () => {
+    expect(CSS).toMatch(/body:has\(#reduced-motion:checked\) \.helper-figure \{ animation: none; \}/);
+    expect(CSS).toMatch(/body:has\(#exited:not\(\[hidden\]\)\) \.helper \{ display: none; \}/);
+    expect(HTML).toMatch(/id="job-helper"/);
+  });
+
+  it("keeps to the left third of a phone so the face stays free", () => {
+    expect(mobileBlock()).toMatch(/\.helper \{ left: 0\.5rem; width: calc\(33vw - 0\.5rem\); \}/);
+  });
+
+  it("has a count and a list the page can open", () => {
+    expect(HTML).toMatch(/id="jobs-waiting"[^>]*aria-controls="jobs-panel"[^>]*hidden/);
+    expect(HTML).toMatch(/id="jobs-panel"[^>]*hidden/);
+    const messageRow = HTML.slice(HTML.indexOf('id="composer"'), HTML.indexOf("</form>"));
+    expect(messageRow).toMatch(/<button type="button" id="jobs-waiting"/);
+  });
+
+  it("lets the message row break on a phone so Stop and the message box always fit", () => {
+    expect(mobileBlock()).toMatch(/\.composer \{ flex-wrap: wrap;/);
+    expect(mobileBlock()).toMatch(/\.composer input \{ flex-basis: 8rem; min-width: 8rem; \}/);
+  });
+
+  it("is told by the page whenever the connection changes", () => {
+    const main = readFileSync(join(import.meta.dirname, "..", "src", "main.ts"), "utf8");
+    expect(main.match(/jobHelper\?\.connectionChanged\(\);/g)).toHaveLength(4);
+  });
+});

@@ -94,6 +94,7 @@ vi.mock("../src/directorpanel", () => ({
 }));
 vi.mock("../src/visiblearea", () => ({ followViewport: vi.fn() }));
 vi.mock("../src/scenery/control", () => ({ bindScenery: vi.fn(), storedScenery: () => "off" }));
+vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
 
 type Handler = (event: object) => void;
 

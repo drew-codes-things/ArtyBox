@@ -9,6 +9,7 @@ import { GESTURE_GAP_S } from "../src/cues/gesturegate";
 import { installProgressEvent } from "./helpers/addon-rig";
 
 const FRAME = 1 / 60;
+const WAITING_STEP = 0.1;
 const MODEL = new Uint8Array(readFileSync(join(import.meta.dirname, "..", "public", "avatars", "default.vrm")));
 
 function parse(): Promise<unknown> {
@@ -30,6 +31,10 @@ function run(avatar: Avatar, seconds: number, each: () => void = () => undefined
     avatar.update(FRAME);
     each();
   }
+}
+
+function letPass(avatar: Avatar, seconds: number): void {
+  for (let step = 0; step < seconds / WAITING_STEP; step += 1) avatar.update(WAITING_STEP);
 }
 
 function weight(avatar: Avatar, name: string): number {
@@ -108,9 +113,10 @@ describe("a gesture asked for by the reply", () => {
     const avatar = await loaded();
     expect(avatar.triggerGesture(name)).toBe(true);
     run(avatar, 2.3);
-    if (name === "wave") run(avatar, 45);
+    if (name === "wave") letPass(avatar, 45);
     expect(avatar.playCuedGesture(name)).toBe(true);
-    run(avatar, GESTURE_GAP_S + 45);
+    run(avatar, 3);
+    letPass(avatar, name === "wave" ? 45 : GESTURE_GAP_S);
     avatar.triggerGesture("check");
     run(avatar, 1.7);
     expect(avatar.playCuedGesture(name)).toBe(false);

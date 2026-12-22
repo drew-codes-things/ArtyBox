@@ -1,0 +1,241 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RoomConfig } from "../src/config";
+import { PHRASES } from "../src/helper/board";
+import { HELPER_KEY, setupJobHelper } from "../src/helper/setup";
+import { ACTIVE_POLL_MS, MAX_RETRY_MS } from "../src/helper/watcher";
+
+const CONFIG: RoomConfig = { baseUrl: "https://arty.example", apiKey: "made-up", model: "arty", vrmUrl: "/x.vrm" };
+
+class FakeElement {
+  hidden = false;
+  checked = false;
+  textContent = "";
+  className = "";
+  offsetHeight = 100;
+  children: FakeElement[] = [];
+  readonly dataset: Record<string, string> = {};
+  readonly style: Record<string, string> = {};
+  readonly attributes: Record<string, string> = {};
+  readonly box = { top: 0, bottom: 0 };
+  private readonly listeners = new Map<string, ((event: unknown) => void)[]>();
+
+  set innerHTML(_markup: string) {
+    throw new Error("titles must never be read as HTML");
+  }
+
+  insertAdjacentHTML(): void {
+    throw new Error("titles must never be read as HTML");
+  }
+
+  addEventListener(type: string, listener: (event: unknown) => void): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+
+  removeEventListener(): void {}
+
+  fire(type: string, event: unknown = {}): void {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes[name] = value;
+  }
+
+  getBoundingClientRect() {
+    return this.box;
+  }
+
+  append(...nodes: FakeElement[]): void {
+    this.children.push(...nodes);
+  }
+
+  replaceChildren(...nodes: FakeElement[]): void {
+    this.children = nodes;
+  }
+}
+
+function page(stored: Record<string, string> = {}) {
+  const ids = ["job-helper", "bar", "bottom", "jobs-waiting", "jobs-panel", "exit", "reenter"];
+  const byId = Object.fromEntries(ids.map((id) => [id, new FakeElement()]));
+  byId["jobs-waiting"].hidden = true;
+  byId["jobs-panel"].hidden = true;
+  byId.bar.box.bottom = 60;
+  byId.bottom.box.top = 700;
+  const document = Object.assign(new FakeElement(), {
+    getElementById: (id: string) => byId[id] ?? null,
+    createElement: () => new FakeElement(),
+    createElementNS: () => new FakeElement(),
+  });
+  const world = { title: "Tidy", state: "running", present: true, signals: [] as AbortSignal[], answer: true };
+  const fetch = vi.fn((_url: string, init: RequestInit) => {
+    world.signals.push(init.signal!);
+    if (!world.answer) return new Promise<never>(() => {});
+    const body = { jobs: [{ id: "a", title: world.title, state: world.state }] };
+    return Promise.resolve({ ok: true, status: 200, json: async () => body });
+  });
+  vi.stubGlobal("document", document);
+  vi.stubGlobal("window", Object.assign(new FakeElement(), { visualViewport: null }));
+  vi.stubGlobal("ResizeObserver", class { observe(): void {} disconnect(): void {} });
+  vi.stubGlobal("fetch", fetch);
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => stored[key] ?? null,
+    setItem: (key: string, value: string) => {
+      stored[key] = value;
+    },
+  });
+  const start = () => setupJobHelper({ config: () => CONFIG, settled: async () => {}, inRoom: () => world.present });
+  const stack = () => byId.bottom.children;
+  const root = () => stack()[0];
+  const bubbles = () => root().children[0].children.map((bubble) => bubble.textContent);
+  const announcer = () => stack()[1].textContent;
+  return { byId, document, world, fetch, stored, start, root, bubbles, announcer };
+}
+
+const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("job helper on the page", () => {
+  it("puts titles on the page as text and never as HTML", async () => {
+    const { world, start, bubbles, byId } = page();
+    world.title = "<img src=x onerror=alert(1)>";
+    start();
+    await pass(0);
+    expect(bubbles()).toEqual([world.title, PHRASES.running]);
+    expect(byId["jobs-panel"].children.map((line) => line.textContent)).toEqual([`${world.title}: ${PHRASES.running}`]);
+  });
+
+  it("speaks an approval once while its title keeps changing", async () => {
+    const { world, start, announcer } = page();
+    start();
+    await pass(0);
+    expect(announcer()).toBe("");
+    world.state = "approval";
+    await pass(ACTIVE_POLL_MS);
+    const said = announcer();
+    expect(said).toBe(`Tidy: ${PHRASES.approval}.`);
+    world.title = "Tidy more";
+    await pass(ACTIVE_POLL_MS);
+    expect(announcer()).toBe(said);
+  });
+
+  it("remembers the switch", async () => {
+    const first = page();
+    first.start();
+    first.byId["job-helper"].checked = false;
+    first.byId["job-helper"].fire("change");
+    expect(first.stored[HELPER_KEY]).toBe("0");
+    const again = page(first.stored);
+    again.start();
+    await pass(MAX_RETRY_MS);
+    expect(again.byId["job-helper"].checked).toBe(false);
+    expect(again.fetch).not.toHaveBeenCalled();
+    again.byId["job-helper"].checked = true;
+    again.byId["job-helper"].fire("change");
+    expect(again.stored[HELPER_KEY]).toBe("1");
+  });
+
+  it("stops and hides on Exit and starts again at once on coming back", async () => {
+    const { world, fetch, start, root, byId } = page();
+    start();
+    await pass(0);
+    world.answer = false;
+    await pass(ACTIVE_POLL_MS);
+    world.present = false;
+    byId.exit.fire("click");
+    expect(root().hidden).toBe(true);
+    expect(world.signals.at(-1)!.aborted).toBe(true);
+    const asked = fetch.mock.calls.length;
+    await pass(MAX_RETRY_MS);
+    expect(fetch).toHaveBeenCalledTimes(asked);
+    expect(vi.getTimerCount()).toBe(0);
+    world.present = true;
+    byId.reenter.fire("click");
+    expect(root().hidden).toBe(true);
+    await pass(0);
+    expect(fetch).toHaveBeenCalledTimes(asked + 1);
+  });
+
+  it("stops in a hidden tab and asks at once when it is shown", async () => {
+    const { world, fetch, document, start, root } = page();
+    start();
+    await pass(0);
+    world.answer = false;
+    await pass(ACTIVE_POLL_MS);
+    document.hidden = true;
+    document.fire("visibilitychange");
+    expect(world.signals.at(-1)!.aborted).toBe(true);
+    expect(root().hidden).toBe(true);
+    await pass(MAX_RETRY_MS);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+    world.answer = true;
+    document.hidden = false;
+    document.fire("visibilitychange");
+    await pass(0);
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(root().hidden).toBe(false);
+  });
+
+  it("asks again at once when told the connection changed", async () => {
+    const { fetch, start } = page();
+    const helper = start();
+    await pass(0);
+    helper.connectionChanged();
+    await pass(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers a count and a list when there is no room for the bubble", async () => {
+    const { world, start, root, byId, document } = page();
+    const badge = byId["jobs-waiting"];
+    const panel = byId["jobs-panel"];
+    byId.bottom.box.top = 100;
+    start();
+    await pass(0);
+    expect(root().dataset.size).toBe("none");
+    expect(badge.hidden).toBe(true);
+    world.state = "approval";
+    await pass(ACTIVE_POLL_MS);
+    expect([badge.hidden, badge.textContent, panel.hidden]).toEqual([false, "1", true]);
+    expect(badge.attributes["aria-label"]).toContain("1 waiting for you");
+    badge.fire("click");
+    expect([panel.hidden, badge.attributes["aria-expanded"]]).toEqual([false, "true"]);
+    expect(panel.children[0].textContent).toBe(`Tidy: ${PHRASES.approval}`);
+    document.fire("keydown", { key: "Escape" });
+    expect(panel.hidden).toBe(true);
+    badge.fire("click");
+    world.state = "running";
+    await pass(ACTIVE_POLL_MS);
+    expect([badge.hidden, panel.hidden]).toEqual([true, true]);
+  });
+
+  it("never takes the count away while it still counts, so the keyboard stays on it", async () => {
+    const { world, start, byId } = page();
+    const badge = byId["jobs-waiting"];
+    byId.bottom.box.top = 100;
+    world.state = "approval";
+    start();
+    await pass(0);
+    const seen: boolean[] = [];
+    let hidden = badge.hidden;
+    Object.defineProperty(badge, "hidden", { get: () => hidden, set: (value: boolean) => { hidden = value; seen.push(value); } });
+    world.title = "Tidy the attic";
+    await pass(ACTIVE_POLL_MS);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).not.toContain(true);
+  });
+
+  it("has no count while the bubble is shown", async () => {
+    const { world, start, byId, root } = page();
+    world.state = "approval";
+    start();
+    await pass(0);
+    expect(root().dataset.size).toBe("full");
+    expect(byId["jobs-waiting"].hidden).toBe(true);
+  });
+});
