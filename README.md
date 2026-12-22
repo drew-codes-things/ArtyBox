@@ -20,6 +20,7 @@
 ## Contents
 
 - [What it does](#what-it-does)
+- [Flashing and sound](#flashing-and-sound)
 - [Setup](#setup)
 - [Run](#run)
 - [Use with any chat server](#use-with-any-chat-server)
@@ -50,6 +51,16 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Procedural idle and gestures (tilt, check, wave, bounce) with no clip files needed. VRMA clips override them when present.
 - Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
 - One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
+
+---
+
+## Flashing and sound
+
+The aim is that no part of the picture flashes more than three times in any second (WCAG 2.3.1). The built-in scenes, weather, feelings, the talking mouth and captions at speaking pace are measured from real pixels with `npm run flash`, in squares of a thirty-second of the width on a 16:9 window. Switching background, character, outfit or add-on item is held back so the 3D view draws at most three new looks in any second: the picture stands still for a moment and then shows the newest one.
+
+Not covered: what a character file, add-on item or animation draws by itself (blinking textures, fast clips, flashing expressions), and the page's own switches that you press yourself (Portrait mode, Reduce motion, camera steps with Reduce motion on). This is not a medical guarantee.
+
+Sound starts only after a click or key press. If the system suspends it (a phone call, sleep, a changed output device, a hidden tab), ArtyBox asks for it back at once, when the tab is visible again and on your next tap or key press. A browser or system that refuses until then stays silent, and replies show as captions.
 
 ---
 
@@ -161,6 +172,8 @@ In plain mode chat streams through `POST /v1/chat/completions` as usual, and the
 npm test        unit tests (vitest)
 npm run build   typecheck and production build
 npm run smoke   headless Chrome (CDP) against the fake brain
+npm run flash   counts flashes from real pixels in headless Chrome (about 45 minutes; pass a pattern to run part of it)
+npm run sound   checks in headless Chrome that sound stops and comes back
 ```
 
 The smoke test needs Chrome or Chromium on PATH (or `CHROME_BIN`). On macOS it uses `/Applications/Google Chrome.app`; set `CHROME_BIN` to use another Chromium based browser. Set `SMOKE_SHOTS=/some/dir` to save screenshots. It runs the scene mode, the portrait mode and a 390 by 844 phone layout: AI badge visible, caption cap, Load VRM by keyboard, send, Stop, tool event, Exit mid-reply (stream hung up, room inert, no microphone), and the request history after Exit. It also runs hands-free, talk-over and the status light with a made-up microphone signal and recognizer; it never opens a real microphone and the browser is muted.
@@ -184,10 +197,10 @@ ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefo
 
 - `src/stream.ts` SSE parser. `src/brain.ts` request and streaming.
 - `src/conversation.ts` turn state, history, speech clock. `src/interrupt.ts` the interruption function.
-- `src/visemes.ts` text-timed fallback. `src/volume.ts` and `src/audio.ts` audio-driven mouth.
+- `src/visemes.ts` text-timed fallback. `src/volume.ts` and `src/audio.ts` audio-driven mouth. `src/keepawake.ts` brings a suspended sound context back.
 - `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
 - `src/cues/` feelings, gestures and outfits asked for by the reply: `protocol.ts` the names and limits, `tags.ts` removes the tags, `director.ts` times them by the spoken text, `gesturegate.ts` keeps gestures apart, `outfitask.ts` asks before an outfit change. `src/folderwardrobe.ts` the outfits of a character served by Arty.
-- `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.
+- `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera. `src/swapgate.ts` limits how often the picture changes its look.
 - `src/speechdetect.ts` finds speech in loudness frames. `src/micinput.ts` the open microphone. `src/handsfree.ts` and `src/handsfreeui.ts` hands-free voice. `src/echo.ts` judges whether what was heard is the reply itself. `src/spokenbox.ts` shows speech in the message box without losing a draft. `src/turnreport.ts` tells the brain about a talk-over. `src/health.ts` and `src/healthlight.ts` the status light.
 - `src/scenery/mood.ts` scenery choice, mood timing and fading. `src/scenery/particles.ts` particle movement and limits. `src/scenery/layer.ts` draws them and tints the lights. `src/scenery/control.ts` the picker.
 - `src/main.ts` page wiring. `src/recognition.ts` push-to-talk. `src/presence.ts` Exit gate. `src/announcer.ts` sentence-wise screen reader text. `src/captions.ts`, `src/framing.ts` (close-up camera from the head bone), `src/latest.ts` (newest VRM load wins).
