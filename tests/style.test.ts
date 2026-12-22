@@ -114,6 +114,29 @@ describe("camera buttons", () => {
   });
 });
 
+describe("status badge, touch buttons and photo mode", () => {
+  it("lets a tap on the badge reach the character", () => {
+    expect(ruleBody(".status-badge")).toMatch(/pointer-events:\s*none/);
+  });
+
+  it("hides the touch buttons only while none of them has focus", () => {
+    expect(ruleBody(".touch-keys:not(:focus-within)")).toMatch(/clip-path:\s*inset\(50%\)/);
+    expect(CSS).not.toMatch(/\n\.touch-keys\s*\{/);
+  });
+
+  it("hides the whole interface in photo mode", () => {
+    const hidden = /body\[data-photo="on"\] :is\(([^)]*)\)\s*\{\s*display:\s*none !important/.exec(CSS)?.[1].split(", ");
+    expect(hidden).toEqual([".bar", ".addons", ".status-badge", ".notice", ".captions", ".composer", ".touch-keys", ".health-panel", ".outfit-ask", ".handsfree", ".handsfree-note", ".heard-line", ".helper", "#camera-director"]);
+  });
+});
+
+describe("the room view", () => {
+  it("leaves out the photo button, the touch buttons and the badge", () => {
+    const hidden = /body\[data-room="ar"\] :is\(([^)]*)\)\s*\{\s*display:\s*none/.exec(CSS)?.[1].split(", ");
+    expect(hidden).toEqual(["#camera-controls", "#camera-toggle", "#stream-toggle", "#room-view", "#photo-open", "#touch-keys", ".status-badge"]);
+  });
+});
+
 describe("status light and its explanation", () => {
   it("stays round on a small screen and opens below the top bar, so Exit stays reachable", () => {
     const block = mobileBlock();

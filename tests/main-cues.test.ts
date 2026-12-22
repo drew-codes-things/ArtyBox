@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const page = vi.hoisted(() => ({
@@ -16,7 +17,12 @@ vi.mock("../src/room", () => ({
     render = vi.fn();
     resize = vi.fn();
     frame = vi.fn();
+    camera = null as unknown;
+    orbit = { yaw: 0, pitch: 0, zoom: 1 };
+    orbitState = () => this.orbit;
+    setOrbit = vi.fn((next: { yaw: number; pitch: number; zoom: number }) => void (this.orbit = next));
     mode = () => "close";
+    setPhotoBackdrop = vi.fn();
     constructor(_canvas: unknown, _reduced: boolean, background: string) {
       this.appliedBackground = { id: background };
       page.room = this as never;
@@ -46,6 +52,11 @@ vi.mock("../src/avatar", () => ({
     loadFromUrl = async () => ((this.hasModel = true), true);
     hasClip = () => false;
     isWaving = () => false;
+    bonePoint = vi.fn((): unknown => null);
+    bodyScale = () => 1;
+    react = vi.fn(() => "all");
+    holdForPhoto = vi.fn();
+    releasePhoto = vi.fn();
     headHeight = () => 1.4;
     bodyHeight = () => 1.6;
     verticalExtent = () => ({ bottom: 0, top: 1.6 });
@@ -118,7 +129,7 @@ interface FakeElement {
   textContent: string;
   placeholder: string;
   dataset: Record<string, string>;
-  dispatch(type: string): void;
+  dispatch(type: string, detail?: object): void;
   querySelector(): FakeElement;
   [name: string]: unknown;
 }
@@ -135,15 +146,21 @@ function fakeElement(): FakeElement {
     dataset: {},
     files: [],
     selectedOptions: [],
-    ownerDocument: { activeElement: null },
+    ownerDocument: { activeElement: null, createElementNS: (): unknown => fakeElement() },
     addEventListener: (type: string, handler: Handler) => void handlers.set(type, [...(handlers.get(type) ?? []), handler]),
-    dispatch: (type: string) => handlers.get(type)?.forEach((handler) => handler({ preventDefault: () => undefined, key: "", relatedTarget: null })),
+    dispatch: (type: string, detail: object = {}) => handlers.get(type)?.forEach((handler) => handler({ preventDefault: () => undefined, key: "", relatedTarget: null, ...detail })),
+    removeEventListener: vi.fn(),
+    setPointerCapture: vi.fn(),
+    offsetWidth: 36,
+    style: {} as Record<string, string>,
     setAttribute: vi.fn(),
     getAttribute: () => null,
     append: vi.fn(),
     add: vi.fn(),
     replaceChildren: vi.fn(),
     contains: () => false,
+    querySelectorAll: () => [],
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600, bottom: 600 }),
     querySelector: () => fakeElement(),
     focus: vi.fn(),
     click: vi.fn(),
@@ -160,25 +177,27 @@ function memoryStore(start: Record<string, string>) {
   };
 }
 
-async function openPage(stored: Record<string, string> = {}) {
+async function openPage(stored: Record<string, string> = {}, prepare: (byId: (id: string) => ReturnType<typeof fakeElement>) => void = () => undefined) {
   const elements = new Map<string, ReturnType<typeof fakeElement>>();
   const byId = (id: string) => elements.get(id) ?? elements.set(id, fakeElement()).get(id)!;
   const body = fakeElement();
   const bodies: Record<string, unknown>[] = [];
-  const reply = { text: "Hello.", cues: [] as unknown[] };
+  const reply = { text: "Hello.", cues: [] as unknown[], hangs: false };
+  const view = fakeElement();
   const clock = { now: 0 };
   const made: FakeElement[] = [];
   const signals: AbortSignal[] = [];
   const brain = { answers: true };
-  const windowListeners = vi.fn();
   const loops = { frame: (_now: number) => undefined as void, lite: () => undefined as void };
   const localStorage = memoryStore({ "artybox.base-url": "http://brain.test", "artybox.server": "arty", ...stored });
   vi.spyOn(performance, "now").mockImplementation(() => clock.now);
   vi.stubGlobal("document", { getElementById: byId, querySelector: fakeElement, addEventListener: vi.fn(), body, createTextNode: (text: string) => text, createElement: () => made[made.push(fakeElement()) - 1] });
+  prepare(byId);
+  vi.stubGlobal("HTMLElement", class {});
   vi.stubGlobal("window", {
+    ...view,
     location: { search: "", origin: "http://page.test" },
     matchMedia: () => ({ matches: false, addEventListener: vi.fn() }),
-    addEventListener: windowListeners,
     setTimeout: () => 0,
     setInterval: (tick: () => void) => ((loops.lite = tick), 1),
     clearInterval: () => (loops.lite = () => undefined),
@@ -194,7 +213,7 @@ async function openPage(stored: Record<string, string> = {}) {
     if (!url.endsWith("/v1/chat/completions")) return new Response("", { status: 404 });
     bodies.push(JSON.parse(init!.body as string) as Record<string, unknown>);
     signals.push(init!.signal!);
-    if (!brain.answers) return new Promise<Response>(() => undefined);
+    if (!brain.answers || reply.hangs) return new Promise<Response>(() => undefined);
     return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: reply.text }, finish_reason: "stop" }], arty: { cues: reply.cues } })}\n\ndata: [DONE]\n\n`);
   });
   await import("../src/main");
@@ -219,10 +238,9 @@ async function openPage(stored: Record<string, string> = {}) {
     byId(id).dispatch("change");
   };
   const created = (matches: (element: FakeElement) => boolean): FakeElement => made.find(matches)!;
-  const pressKey = (key: string): void => {
-    for (const [type, handler] of windowListeners.mock.calls) if (type === "keydown") handler({ key });
-  };
-  return { byId, send, play, feelings, choose, localStorage, bodies, reply, created, signals, brain, pressKey };
+  const press = (id: string) => byId(id).dispatch("click");
+  const key = (name: string) => view.dispatch("keydown", { key: name });
+  return { byId, send, play, feelings, choose, localStorage, bodies, body, reply, created, signals, brain, view, press, key };
 }
 
 beforeEach(() => {
@@ -295,7 +313,7 @@ describe("the page and the cues of a reply", () => {
   it("stops a move on the Escape key", async () => {
     const view = await openPage();
     page.avatar!.stopMove.mockClear();
-    view.pressKey("Escape");
+    view.key("Escape");
     expect(page.avatar!.stopMove).toHaveBeenCalled();
   });
 
@@ -383,5 +401,101 @@ describe("the page and the cues of a reply", () => {
     await view.send("Hi.");
     expect(view.bodies).toHaveLength(1);
     expect(view.bodies[0]).not.toHaveProperty("reply_tags");
+  });
+});
+
+describe("the page around the badge, touch and photo mode", () => {
+  const touchButton = Object.assign(fakeElement(), { dataset: { touch: "head" } as Record<string, string> });
+
+  async function openStage(stored: Record<string, string> = {}) {
+    const view = await openPage(stored, (byId) => {
+      byId("touch-keys").querySelectorAll = () => [touchButton] as never;
+    });
+    const touch = () => touchButton.dispatch("click");
+    return { ...view, touch };
+  }
+
+  async function replying() {
+    const view = await openStage();
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.set(0, 1.4, 3);
+    camera.updateMatrixWorld(true);
+    (page.room as unknown as { camera: unknown }).camera = camera;
+    page.avatar!.bonePoint!.mockImplementation(() => new THREE.Vector3(0, 1.5, 0));
+    view.reply.hangs = true;
+    await view.send("Waiting.");
+    view.play(2);
+    expect(view.byId("status-badge").hidden).toBe(false);
+    return view;
+  }
+
+  it("hides the badge while a remote server cannot be reached", async () => {
+    const view = await replying();
+    view.view.dispatch("offline");
+    view.play(2);
+    expect(view.byId("status-badge").hidden).toBe(true);
+    view.view.dispatch("online");
+    view.play(2);
+    expect(view.byId("status-badge").hidden).toBe(false);
+  });
+
+  it.each([
+    ["portrait mode", (view: Awaited<ReturnType<typeof replying>>) => view.choose("portrait-mode", true)],
+    ["Exit", (view: Awaited<ReturnType<typeof replying>>) => view.press("exit")],
+  ])("takes the badge away on %s, when no more frames are drawn", async (_name, leave) => {
+    const view = await replying();
+    leave(view);
+    expect(view.byId("status-badge").hidden).toBe(true);
+  });
+
+  it("leaves photo mode on the first Escape and stops the reply on the next", async () => {
+    const view = await replying();
+    view.press("photo-open");
+    expect(view.body.dataset.photo).toBe("on");
+    view.key("Escape");
+    expect(view.body.dataset.photo).toBeUndefined();
+    expect(view.byId("stop").hidden).toBe(false);
+    view.key("a");
+    expect(view.byId("stop").hidden).toBe(false);
+    view.key("Escape");
+    expect(view.byId("stop").hidden).toBe(true);
+  });
+
+  it("takes a touch only in the room, outside photo and portrait mode", async () => {
+    const view = await openStage();
+    const touched = () => page.avatar!.react!.mock.calls.length;
+    view.touch();
+    expect(touched()).toBe(1);
+    view.press("photo-open");
+    view.touch();
+    view.press("photo-close");
+    view.choose("portrait-mode", true);
+    view.touch();
+    view.choose("portrait-mode", false);
+    view.press("exit");
+    view.touch();
+    expect(touched()).toBe(1);
+  });
+
+  it("does not start photo mode where there is no character on screen", async () => {
+    const view = await openStage();
+    view.choose("portrait-mode", true);
+    view.press("photo-open");
+    expect(view.body.dataset.photo).toBeUndefined();
+    expect(page.avatar!.holdForPhoto).not.toHaveBeenCalled();
+    expect(view.byId("notice").textContent).toMatch(/needs the 3D view/);
+  });
+
+  it.each(["pointercancel", "lostpointercapture"])("turns the view again after %s ends one finger of a pinch", async (ending) => {
+    const view = await openStage();
+    const finger = (type: string, pointerId: number, clientX: number) =>
+      view.byId("stage").dispatch(type, { pointerId, clientX, clientY: 100, pointerType: "touch", button: 0, timeStamp: 0 });
+    finger("pointerdown", 1, 100);
+    finger("pointerdown", 2, 200);
+    finger(ending, 2, 200);
+    finger("pointermove", 1, 160);
+    const orbit = (page.room as unknown as { orbit: { yaw: number; zoom: number } }).orbit;
+    expect(orbit.zoom).toBe(1);
+    expect(orbit.yaw).not.toBe(0);
   });
 });

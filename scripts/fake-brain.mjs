@@ -147,6 +147,7 @@ export function createFakeBrain({
   delayMs = Number(process.env.FAKE_BRAIN_DELAY_MS ?? 60),
   reply = CANNED_REPLY,
   speakMsPerChar = Number(process.env.FAKE_BRAIN_SPEAK_MS_PER_CHAR ?? 0),
+  toolHoldMs = 0,
   jobStepMs = Number(process.env.FAKE_BRAIN_JOB_STEP_MS ?? 5000),
 } = {}) {
   const requests = [];
@@ -216,9 +217,10 @@ export function createFakeBrain({
     if (JOB_TRIGGER.test(asked)) jobs.push(scriptedJob(`job_${jobs.length + 1}`, asked, Date.now()));
     const usesTool = TOOL_TRIGGER.test(asked);
     if (usesTool) {
-      await pause(delayMs * 3);
+      await pause(Math.max(delayMs * 3, toolHoldMs));
       if (hungUp) return;
       response.write(chunk({ tool_calls: [{ index: 0, id: "call_fake", type: "function", function: { name: TOOL_NAME, arguments: "{}" } }] }));
+      await pause(toolHoldMs);
     }
     let first = true;
     const isAboutFeelings = FEELING_TRIGGER.test(String(lastUser?.content ?? ""));

@@ -49,6 +49,7 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Mute, Stop (also Escape) and Exit. Each one silences the voice at once; Stop and Exit also drop the sentences still waiting, and Mute shows the rest of the reply as captions only. Exit makes the whole page inert, so nothing behind the "You left ArtyBox" screen can be focused, sent or used to open the microphone.
 - Captions are capped in height and scroll to the newest text. Screen readers hear one sentence at a time from a separate live region, not every revealed character.
 - Character states: listening (breathing, glances, blinking), thinking (small head tilt, "checking" gesture when the stream reports a tool call), speaking (the mouth follows the real audio through the `AudioQueue` analyser, with text-timed visemes when a sentence has no voice), and a light face expression for each spoken sentence.
+- [Status badge](#status-badge) over the character's head, [touch reactions](#touch-reactions) and a [photo mode](#photo-mode).
 - Feelings and gestures that match what is said, sent by the server as tags in the reply or as events, and outfit changes that always ask first (see [Feelings, gestures and outfits](#feelings-gestures-and-outfits)).
 - Body movement while speaking: small arm, head, shoulder and torso beats follow the loudness of the voice (or the text timing when there is no voice), with nods and tilts at the end of sentences and a few words such as yes and no. It sits on top of the idle pose, gives way to gestures and animations, and ends on Stop. The Body movement picker (Off, Gentle, Normal, Lively) is saved in `localStorage` as `artybox.body-motion`; reduced motion turns it off.
 - Procedural idle and gestures (tilt, check, wave, bounce) with no clip files needed. VRMA clips override them when present.
@@ -60,6 +61,30 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Mixed reality on a Quest headset or an Android phone: the character stands in your own room (see [In your room](#in-your-room)).
 
 The mouth follows sounds, not only loudness. While a voice plays, the vowel shape (aa, ih, ou, ee, oh) is worked out from the audio's formant bands, adjusted to that voice as it speaks, and blended with the words of the sentence; hiss keeps it narrow, silence shuts it, and when the sound is unclear and the words give no vowel it follows loudness alone. Text without sound uses English spelling rules (digraphs, silent letters, lips shut on m, b and p); text that does not look English keeps the one-letter-per-shape rule. Shapes move at a limited speed, a smile lowers how far the mouth opens, a model that lacks a shape uses the nearest one, and the audio is not analysed while the page is hidden (loudness still moves the mouth).
+
+---
+
+## Status badge
+
+A small icon over the character's head shows what is going on: three dots (thinking), a book (reading), a magnifying glass (searching), a pencil (writing), a screen (using the computer) and a gear (any other tool). It follows the head, keeps the same size at every camera distance and sits above the head, or beside it when there is no room above, so it does not cover the face.
+
+It appears when a message is sent, changes with the tool names in the reply stream and goes away when the reply text arrives. Each icon stays at least 0.7 seconds so quick changes do not flicker. Stop, Escape, Exit, an error and a failed request clear it at once. Going offline also hides it until the connection returns, unless the server is on this computer or the home network (private and 100.64.0.0/10 addresses, `.local` and `.lan` names, names without a dot) and may still answer. The Status badge box in the menu turns it off (saved as `artybox.status-badge`). Portrait mode has no badge.
+
+The badge can only show tools the stream names. ArtyBox asks an Arty server for the names (`arty_tool_names` in the request, never sent to another kind of server). A server that does not name them shows the thinking icon until the reply starts.
+
+---
+
+## Touch reactions
+
+Tap or click the character: the head, an arm or hand, and the body (including legs) each get their own face and movement. Touch, mouse and pen all work. A drag still turns the camera and is not a tap, and neither is a press longer than 0.6 seconds or a two-finger pinch. A tap while the character is already reacting or gesturing starts nothing, and a screen reader hears that the character is busy. While the character is speaking, the face and mouth are left to the speech and only the body moves. Reduced motion makes the movement much smaller. A calm idle lets the touch move the body. Any other VRMA clip that is playing keeps control of it, so only the face reacts, and the announcement says only what moved. The buttons are not shown in portrait mode.
+
+Keyboard and screen reader users get the same three reactions from the Pat head, Tap arm and Poke body buttons, which show when focused, and each reaction is announced.
+
+---
+
+## Photo mode
+
+Photo mode (in the menu) hides the interface and holds the character still. Choose the pose (as it was, relaxed, wave, head tilt, cheer), the expression (as it was, neutral, happy, sad, surprised) and the backdrop (the scene, a plain colour or see-through; the last two leave the weather out), move the camera with the usual drag, wheel and camera buttons, then Save photo hands a PNG the size of the view to the browser to download. A page cannot tell whether the download succeeded, and an empty picture or a lost graphics context is reported instead of downloaded. Nothing is uploaded. Done or Escape puts the pose, expression, backdrop and camera back. A reply that is being spoken carries on. While it is open the camera director, walking and the sway beside a film wait. Photo mode needs the 3D view with a character loaded.
 
 ---
 
@@ -182,6 +207,7 @@ To point at a real brain instead, set the config and run `npm run dev`.
 - **Placing.** Where the device can find surfaces, a ring shows on the floor: tap the screen or pull the trigger to place the character. Otherwise it stands 1.5 m in front of you at floor height. To move it, press **Move** (or squeeze the controller), point and tap. In a headset each controller draws a ray with a dot where it lands, and the controller whose trigger you pull is the one that aims.
 - **Turning and size.** Two fingers on a phone, the thumbstick in a headset, or the buttons. It starts at real height and **Real size** returns to it. It turns its head to you within a small range; reduced motion keeps the head still.
 - **The look.** Your camera view replaces the background scene, scenery and ambience. The character has a soft shadow under it, and follows the room's lighting where the device estimates it, within fixed limits and slowly.
+- **Not in the room.** The status badge, touching the character and photo mode are put away, and going in closes photo mode. All three are back on the page.
 - **Talking.** Replies, the mouth, gestures and animations work as on the page. On a phone the captions, the message box, hold-to-talk, hands-free, Stop and the outfit question stay on screen. A headset shows a small panel with the latest notice or caption, job news and buttons, including hands-free where the browser has speech recognition. A browser without it cannot hear you from inside the room, and the panel says so; there is no typing there.
 - **Questions.** A headset cannot show the page, so an outfit question, a sign-in or a connection question ends the room view and shows it on the page with the reason.
 - **Leaving.** **Leave room**, Exit, the system's own way out, a lost session, a hidden page, portrait mode and a change of character all return to the normal page.
@@ -241,7 +267,7 @@ npm run build   typecheck and production build
 npm run smoke   headless Chrome (CDP) against the fake brain
 ```
 
-The smoke test needs Chrome or Chromium on PATH (or `CHROME_BIN`). On macOS it uses `/Applications/Google Chrome.app`; set `CHROME_BIN` to use another Chromium based browser. Set `SMOKE_SHOTS=/some/dir` to save screenshots. It runs the scene mode, the portrait mode and a 390 by 844 phone layout: AI badge visible, caption cap, Load VRM by keyboard, send, Stop, tool event, Exit mid-reply (stream hung up, room inert, no microphone), and the request history after Exit. It also runs hands-free, talk-over and the status light with a made-up microphone signal and recognizer; it never opens a real microphone and the browser is muted.
+The smoke test needs Chrome or Chromium on PATH (or `CHROME_BIN`). On macOS it uses `/Applications/Google Chrome.app`; set `CHROME_BIN` to use another Chromium based browser. Set `SMOKE_SHOTS=/some/dir` to save screenshots. It runs the scene mode, the portrait mode and a 390 by 844 phone layout: AI badge visible, caption cap, Load VRM by keyboard, send, Stop, tool event, status badge, taps, photo mode, Exit mid-reply (stream hung up, room inert, no microphone), and the request history after Exit. It also runs hands-free, talk-over and the status light with a made-up microphone signal and recognizer; it never opens a real microphone and the browser is muted.
 
 The unit tests run a real `vite build` of this project with a fake key set and assert that `dist/` has no key, model or local config, and build a small temporary project that holds a fake VRM, VRMA and config in the same places to check that none of them is copied or deleted, that a VRM in `public/` fails the build, and that `--outDir ../site` and `--outDir public` are refused without touching anything.
 
@@ -326,6 +352,8 @@ Hold-to-talk and hands-free need a speech recognition service. Whether they work
 - `src/together/` together mode: `subtitles.ts`, `prompt.ts`, `commentary.ts` (when to speak), `duck.ts`, `motion.ts`, `watch.ts` (the open file), `listen.ts`, `panel.ts` (page wiring).
 - `build/dist-guard.ts` the Vite plugin that checks `dist/` and refuses unsafe output folders. `build/dev-local.ts` serves `local-assets/` and `config.local.json` in dev only. `src/connection.ts` key and address prompts logic.
 - `src/shell.ts` the page's side of the desktop app: questions and the key. `desktop/src/shell.mjs` starts the app, `desktop/src/window.mjs` makes every window, `desktop/src/carrier.mjs` sends the requests to the server, `desktop/src/rules.mjs` holds the address and permission rules.
+
+- `src/activity.ts` what the badge shows, `src/statusbadge.ts` and `src/badgeplace.ts` draw and place it. `src/tap.ts`, `src/bodyarea.ts`, `src/reactions.ts` and `src/touch.ts` touch reactions. `src/bodyshapes.ts` the head and limbs on screen. `src/photo.ts` and `src/photomode.ts` photo mode.
 
 Add-ons (your own characters, animations, items and outfits) are described in [docs/addons.md](docs/addons.md).
 

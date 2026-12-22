@@ -93,6 +93,7 @@ export class SceneryLayer {
   private readonly target = new THREE.Color();
   private lit: LitLight[] = [];
   private drawn: Drawn | null = null;
+  private hidden = false;
 
   constructor(private readonly scene: THREE.Scene) {}
 
@@ -102,6 +103,11 @@ export class SceneryLayer {
 
   setMood(mood: Emotion): void {
     this.mood = sceneryMoodFor(mood);
+  }
+
+  setHidden(hidden: boolean): void {
+    this.hidden = hidden;
+    if (this.drawn) this.drawn.points.visible = !hidden;
   }
 
   update(deltaSeconds: number, clock: number, reduced: boolean, camera: THREE.Camera, drawn = true): void {
@@ -184,6 +190,7 @@ export class SceneryLayer {
     });
     const points = new THREE.Points(geometry, material);
     points.name = "scenery";
+    points.visible = !this.hidden;
     points.frustumCulled = false;
     this.scene.add(points);
     return { field, points, colors, tint: new THREE.Color(look.color) };

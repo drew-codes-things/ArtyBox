@@ -3,6 +3,7 @@ import { BackgroundHost, applyBackground, type AppliedBackground, type Backgroun
 import { avatarClearDistance, closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "./framing";
 import { visibleArea } from "./visiblearea";
 import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type CameraPose, type OrbitState } from "./orbit";
+import { takePicture, type PhotoBackdrop } from "./photo";
 import { SceneryLayer } from "./scenery/layer";
 import type { SceneryChoice } from "./scenery/mood";
 import type { Emotion } from "./cues/protocol";
@@ -11,6 +12,16 @@ import type { ShotName } from "./shots";
 import type { Spot } from "./walk";
 
 export type CameraMode = "close" | "full";
+
+function readPixels(source: HTMLCanvasElement): Uint8ClampedArray | null {
+  const copy = document.createElement("canvas");
+  copy.width = source.width;
+  copy.height = source.height;
+  const context = copy.getContext("2d");
+  if (!context) return null;
+  context.drawImage(source, 0, 0);
+  return context.getImageData(0, 0, copy.width, copy.height).data;
+}
 
 export interface PassthroughView {
   restoreScene(): void;
@@ -50,7 +61,7 @@ export class Room {
 
   constructor(canvas: HTMLCanvasElement, reducedMotion: boolean, background: BackgroundId) {
     this.reducedMotion = reducedMotion;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     try {
       this.setBackground(background);
@@ -73,8 +84,25 @@ export class Room {
   setBackground(id: BackgroundId): AppliedBackground {
     this.scenery.relight();
     this.appliedBackground = applyBackground(this.background, id);
-    this.renderer.setClearColor(this.appliedBackground.clearColor);
+    this.renderer.setClearColor(this.appliedBackground.clearColor, 1);
     return this.appliedBackground;
+  }
+
+  setPhotoBackdrop(backdrop: PhotoBackdrop, plainColor: string): void {
+    this.background.setSceneryHidden(backdrop !== "scene");
+    this.scenery.setHidden(backdrop !== "scene");
+    if (backdrop === "plain") this.renderer.setClearColor(plainColor, 1);
+    else this.renderer.setClearColor(this.appliedBackground.clearColor, backdrop === "clear" ? 0 : 1);
+  }
+
+  snapshot(): Promise<Blob> {
+    this.renderer.render(this.scene, this.camera);
+    const canvas = this.renderer.domElement;
+    return takePicture({
+      contextLost: () => this.renderer.getContext().isContextLost(),
+      pixels: () => readPixels(canvas),
+      encode: () => new Promise((resolve) => canvas.toBlob(resolve, "image/png")),
+    });
   }
 
   frame(focusHeight: number, bodyHeight: number, extent: { bottom: number; top: number }): void {

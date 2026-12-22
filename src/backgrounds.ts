@@ -65,6 +65,7 @@ export class BackgroundHost {
   private stillApplied = false;
   private hidden = false;
   private fog: THREE.Fog | null = null;
+  private hiddenScenery: THREE.Object3D[] | null = null;
 
   constructor(private readonly scene: THREE.Scene, private readonly entries: readonly BackgroundEntry[] = BACKGROUNDS) {}
 
@@ -124,6 +125,17 @@ export class BackgroundHost {
     this.applyVisibility();
   }
 
+  setSceneryHidden(hidden: boolean): void {
+    if (hidden && !this.hiddenScenery && this.current) {
+      this.hiddenScenery = this.current.group.children.filter((child) => child.visible && !(child as THREE.Light).isLight);
+      for (const object of this.hiddenScenery) object.visible = false;
+    } else if (!hidden && this.hiddenScenery) {
+      for (const object of this.hiddenScenery) object.visible = true;
+      this.hiddenScenery = null;
+    }
+    this.applyVisibility();
+  }
+
   update(frame: BackgroundFrame): void {
     if (frame.reduced) {
       if (this.stillApplied) return;
@@ -146,7 +158,7 @@ export class BackgroundHost {
 
   private applyVisibility(): void {
     if (this.current) this.current.group.visible = !this.hidden;
-    this.scene.fog = this.hidden ? null : this.fog;
+    this.scene.fog = this.hidden || this.hiddenScenery ? null : this.fog;
   }
 
   private fitFog(): void {
@@ -158,6 +170,7 @@ export class BackgroundHost {
   }
 
   private clear(): void {
+    this.setSceneryHidden(false);
     if (this.current) this.scene.remove(this.current.group);
     this.scene.fog = null;
     this.fog = null;

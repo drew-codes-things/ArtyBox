@@ -59,6 +59,11 @@ import { STANDARD_MODEL_LIMITS, type ModelLimits } from "./addons/modelguard";
 import { vrmFileProblem } from "./vrmfile";
 import { HoldTracker, abandonHold } from "./hold";
 import { GestureTracker } from "./gestures";
+import { ActivityTracker, watchActivity, watchOffline } from "./activity";
+import { StatusBadge } from "./statusbadge";
+import { wireTouch } from "./touch";
+import { PhotoMode } from "./photomode";
+import { mayTouch, photoStageFor } from "./stagerules";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
 import { HeardLine, heardInFilm } from "./together/heardline";
@@ -242,6 +247,27 @@ const presence = new Presence([dom.header, dom.main]);
 const announcer = new SentenceAnnouncer();
 let lastSpoken = "";
 const audio = new AudioQueue();
+const activity = new ActivityTracker();
+const badge = new StatusBadge(element("status-badge"), dom.header, activity, element<HTMLInputElement>("status-badge-setting"), localStorage);
+const photo = new PhotoMode(
+  {
+    open: element<HTMLButtonElement>("photo-open"),
+    panel: element("photo-panel"),
+    pose: element<HTMLSelectElement>("photo-pose"),
+    expression: element<HTMLSelectElement>("photo-expression"),
+    backdrop: element<HTMLSelectElement>("photo-backdrop"),
+    color: element<HTMLInputElement>("photo-color"),
+    colorField: element("photo-color-field"),
+    save: element<HTMLButtonElement>("photo-save"),
+    close: element<HTMLButtonElement>("photo-close"),
+    status: element("photo-status"),
+  },
+  {
+    stage: () => photoStageFor(portraitOnly.value || mixed.active, stage),
+    restoreOrbit: (orbit) => stage?.room.setOrbit(orbit),
+    notice: showNotice,
+  },
+);
 const reducedMotion = { value: storedFlag(REDUCED_MOTION_KEY, prefersReducedMotion()) };
 const portraitOnly = { value: storedFlag(PORTRAIT_KEY, false) };
 const backgroundChoice: { value: BackgroundId } = { value: parseBackground(localStorage.getItem(BACKGROUND_KEY)) };
@@ -357,7 +383,7 @@ const moves = setupMoves(
 const conversation = new Conversation({
   audio,
   speech,
-  stream: (messages, signal, toolsOff) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => turnConfig(toolsOff), messages, signal, SERVER_CHECK_WAIT_MS)),
+  stream: (messages, signal, toolsOff) => watchActivity(recoverFromRefusedKey(streamAfterSettle(serverGate, () => turnConfig(toolsOff), messages, signal, SERVER_CHECK_WAIT_MS)), activity, signal),
   events: {
     onState: setState,
     onCaption: (spoken) => {
@@ -417,6 +443,7 @@ const mixed = new MixedReality({
   stop: () => stopReply("stop"),
   createCanvas: () => document.createElement("canvas"),
   entering: () => {
+    photo.leave();
     stopLoops();
     lastFrame = performance.now();
     direction.halt();
@@ -463,8 +490,10 @@ function advance(now: number, draw: boolean): void {
   if (stage && presence.inRoom && !portraitOnly.value) {
     stage.avatar.setMouth(result.mouth);
     stage.avatar.setFeeling(result);
-    direction.tick(deltaSeconds);
-    together?.animate(stage.avatar, stage.room, deltaSeconds, reducedMotion.value);
+    if (!photo.active) {
+      direction.tick(deltaSeconds);
+      together?.animate(stage.avatar, stage.room, deltaSeconds, reducedMotion.value);
+    }
     mixed.lookAtPerson(stage.avatar);
     stage.avatar.setSpeech(result.level, lastSpoken);
     stage.avatar.update(deltaSeconds);
@@ -473,6 +502,7 @@ function advance(now: number, draw: boolean): void {
     stage.room.setWaving(stage.avatar.isWaving());
     stage.room.render(deltaSeconds, draw);
     showCameraMode(stage.room);
+    if (draw && !mixed.active) badge.frame(now, stage.avatar, stage.room.camera, dom.canvas);
   }
   streamOutput.tick();
 }
@@ -504,6 +534,7 @@ function startLoops(): void {
 
 function stopLoops(): void {
   cancelAnimationFrame(frameHandle);
+  badge.hide();
   window.clearInterval(liteTimer);
 }
 
@@ -1132,6 +1163,14 @@ function wireCameraGestures(): void {
 
 function wireControls(): void {
   wireCameraGestures();
+  wireTouch({
+    canvas: dom.canvas,
+    keys: element("touch-keys"),
+    announcer: element("touch-announcer"),
+    stage: () => stage,
+    allowed: () => mayTouch({ inRoom: presence.inRoom, photoActive: photo.active, portraitOnly: portraitOnly.value, mixedReality: mixed.active }),
+  });
+  watchOffline(window, activity, () => config?.baseUrl);
   bindScenery(element<HTMLSelectElement>("scenery"), localStorage, (choice) => stage?.room.setScenery(choice));
   dom.composer.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -1140,7 +1179,8 @@ function wireControls(): void {
   });
   dom.stop.addEventListener("click", presence.whenPresent(() => stopReply("stop")));
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && presence.inRoom) stopReply("stop");
+    if (event.key !== "Escape" || !presence.inRoom) return;
+    if (!photo.leave()) stopReply("stop");
   });
   dom.heardSend.addEventListener("click", sendHeardLine);
   dom.heardDrop.addEventListener("click", dropHeardLine);

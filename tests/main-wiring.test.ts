@@ -4,6 +4,7 @@ const seen = vi.hoisted(() => ({
   film: null as null | { onPanel(open: boolean): void },
   avatars: [] as { root: { position: { x: number; z: number }; rotation: { y: number } }; reducedMotion: boolean }[],
   sent: [] as string[],
+  animated: 0,
   voice: null as null | { talkOver(): void; send(text: string): void; onWorking(): void },
 }));
 
@@ -86,6 +87,8 @@ vi.mock("../src/avatar", async () => {
       stopSpeechMotion(): void {}
       stopMove(): void {}
       update(): void {}
+      holdForPhoto(): void {}
+      releasePhoto(): void {}
     },
   };
 });
@@ -105,7 +108,7 @@ vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChang
 vi.mock("../src/together/panel", () => ({
   setupTogether: (options: { onPanel(open: boolean): void }) => {
     seen.film = options;
-    return { filmAudible: () => false, holdFilm: () => ({ release: () => {}, wasAudible: () => false }), personSaid: () => {}, interrupt: () => {}, followSpeech: () => {}, animate: () => {}, close: () => {} };
+    return { filmAudible: () => false, holdFilm: () => ({ release: () => {}, wasAudible: () => false }), personSaid: () => {}, interrupt: () => {}, followSpeech: () => {}, animate: () => void (seen.animated += 1), close: () => {} };
   },
 }));
 vi.mock("../src/healthlight", () => ({
@@ -141,7 +144,7 @@ vi.mock("../src/conversation", () => ({
 }));
 
 class FakeElement extends EventTarget {
-  readonly ownerDocument = { activeElement: null };
+  readonly ownerDocument = { activeElement: null, createElementNS: (): FakeElement => new FakeElement() };
   hidden = false;
   disabled = false;
   checked = false;
@@ -163,6 +166,9 @@ class FakeElement extends EventTarget {
   }
   contains(): boolean {
     return false;
+  }
+  querySelectorAll(): FakeElement[] {
+    return [];
   }
   append(): void {}
   add(): void {}
@@ -583,5 +589,41 @@ describe("the page inside the desktop app", () => {
     const bridge = desktop();
     await page(STORED, { ArtyBoxShell: bridge, history: { replaceState: () => {} }, location: { search: "", hash: "", pathname: "/", origin: "http://room.test" } });
     for (const call of Object.values(bridge)) expect(call).not.toHaveBeenCalled();
+  });
+});
+
+describe("photo mode beside the director, the walk and the film", () => {
+  async function posing(stored: Record<string, string> = DIRECTED) {
+    vi.stubGlobal("HTMLElement", class {});
+    return page(stored);
+  }
+
+  it("holds a walking character and the film's movements until it is closed", async () => {
+    const room = await posing();
+    room.type("walk around");
+    room.run(2);
+    room.press("photo-open");
+    const held = room.spot();
+    const animated = seen.animated;
+    room.run(3);
+    expect(held).not.toEqual({ x: 0, z: 0 });
+    expect(room.spot()).toEqual(held);
+    expect(seen.animated).toBe(animated);
+    room.press("photo-close");
+    room.run(3);
+    expect(room.spot()).not.toEqual(held);
+    expect(seen.animated).toBeGreaterThan(animated);
+  });
+
+  it("keeps the shot it was opened on and leaves the director running afterwards", async () => {
+    const room = await posing();
+    room.run(3);
+    room.press("photo-open");
+    room.run(UNTIL_FULL_SHOT);
+    expect(room.pressed("camera-toggle")).toBe("false");
+    room.press("photo-close");
+    expect(room.pressed("camera-director")).toBe("true");
+    room.run(UNTIL_FULL_SHOT);
+    expect(room.pressed("camera-toggle")).toBe("true");
   });
 });
