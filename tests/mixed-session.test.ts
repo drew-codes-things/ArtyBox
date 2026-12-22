@@ -748,3 +748,15 @@ describe("two controllers", () => {
     expect(ringMesh(test.room).position.x).toBeCloseTo(1);
   });
 });
+
+describe("the page around the room view", () => {
+  it("shows the reason at once, so a question asked next is not answered before it", async () => {
+    const test = rig();
+    await test.start();
+    test.mixed.leave("Because.");
+    expect(test.deps.notify).toHaveBeenCalledWith("Because.");
+    await flush();
+    expect(test.deps.notify).toHaveBeenCalledTimes(1);
+  });
+
+});

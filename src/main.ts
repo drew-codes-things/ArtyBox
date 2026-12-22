@@ -219,7 +219,7 @@ function showConnectionNotice(...parts: (string | null)[]): void {
   showNotice(text.includes(keyNotice) ? text : `${text} ${keyNotice}`.trim());
 }
 
-const PAGE_QUESTION_NOTICE = "Left your room: ArtyBox needs you to answer on the page.";
+const PAGE_QUESTION_NOTICE = "Left your room because ArtyBox had a question for you that only the page can show.";
 
 function ask(message: string, initial = ""): string | null {
   mixed.leave(PAGE_QUESTION_NOTICE);

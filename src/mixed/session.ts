@@ -91,7 +91,6 @@ interface Live {
   aimedWith: XRInputSource | null;
   probe: object | null;
   torn: boolean;
-  reason: string;
   news: string;
   newsUntil: number;
   lastFrame: number;
@@ -181,8 +180,8 @@ export class MixedReality {
     this.attempt += 1;
     const live = this.live;
     if (!live || live.torn) return;
-    live.reason = reason;
     this.tearDown(live);
+    if (reason) this.deps.notify(reason);
     live.session.end().catch(() => this.finish());
   }
 
@@ -290,7 +289,6 @@ export class MixedReality {
       aimedWith: null,
       probe: null,
       torn: false,
-      reason: "",
       news: "",
       newsUntil: 0,
       lastFrame: this.now(),
@@ -522,6 +520,5 @@ export class MixedReality {
     this.tearDown(live);
     this.live = null;
     unwind(live.undo.page);
-    if (live.reason) this.deps.notify(live.reason);
   }
 }
