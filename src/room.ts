@@ -171,7 +171,7 @@ export class Room {
     this.waving = waving;
   }
 
-  render(deltaSeconds: number): void {
+  render(deltaSeconds: number, draw = true): void {
     this.clock += deltaSeconds;
     this.waveEase = this.reducedMotion ? 0 : stepWaveEase(this.waveEase, this.waving, deltaSeconds);
     const goal = this.cameraGoal();
@@ -186,7 +186,8 @@ export class Room {
     frame.ambience = this.ambience;
     frame.reduced = this.reducedMotion;
     this.background.update(frame);
-    this.scenery.update(deltaSeconds, this.clock, this.reducedMotion, this.camera);
+    this.scenery.update(deltaSeconds, this.clock, this.reducedMotion, this.camera, draw);
+    if (!draw) return;
     this.renderer.render(this.scene, this.camera);
     this.background.afterRender();
   }

@@ -92,6 +92,11 @@ vi.mock("../src/directorpanel", () => ({
     tick: vi.fn(), halt: vi.fn(), command: () => false, figureLoaded: vi.fn(), viewChanged: vi.fn(), motionChanged: vi.fn(), cameraTouched: vi.fn(),
   }),
 }));
+vi.mock("../src/mirror/controls", () => ({
+  setupStream: () => ({
+    spoke: vi.fn(), replyStarted: vi.fn(), tick: vi.fn(), characterHidden: vi.fn(), clearCaption: vi.fn(), switchOff: vi.fn(), closePanel: vi.fn(),
+  }),
+}));
 vi.mock("../src/visiblearea", () => ({ followViewport: vi.fn() }));
 vi.mock("../src/scenery/control", () => ({ bindScenery: vi.fn(), storedScenery: () => "off" }));
 vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));

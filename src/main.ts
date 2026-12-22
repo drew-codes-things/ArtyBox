@@ -62,6 +62,8 @@ import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit
 import { AddonBrowser } from "./addons/browser";
 import { wireDirection } from "./directorpanel";
 import type { VisibilityRules } from "./addons/outfit";
+import { setupStream } from "./mirror/controls";
+import { sampleLights } from "./mirror/lights";
 
 const REDUCED_MOTION_KEY = "artybox.reduced-motion";
 const PORTRAIT_KEY = "artybox.portrait";
@@ -283,6 +285,16 @@ const direction = wireDirection({
   notify: showNotice,
 });
 
+const streamOutput = setupStream(
+  { toggle: element<HTMLButtonElement>("stream-toggle"), pause: element<HTMLButtonElement>("stream-pause"), panel: element("stream-panel") },
+  {
+    avatar: () => (portraitOnly.value ? null : (stage?.avatar ?? null)),
+    lights: () => (stage ? sampleLights(stage.room.scene) : undefined),
+    advanceUnseen: () => advance(performance.now(), false),
+    notify: showNotice,
+  },
+);
+
 const conversation = new Conversation({
   audio,
   speech,
@@ -292,6 +304,7 @@ const conversation = new Conversation({
     onCaption: (spoken) => {
       lastSpoken = spoken;
       showCaption(dom.captions, spoken);
+      streamOutput.spoke(spoken);
       announce(announcer.push(spoken));
       dom.stop.hidden = !conversation.isBusy();
     },
@@ -304,6 +317,7 @@ const conversation = new Conversation({
     onGesture: (name) => portraitOnly.value || (stage?.avatar.playCuedGesture(name) ?? false),
     onOutfit: (id) => outfitAsk.ask(id),
     onTurnStart: () => {
+      streamOutput.replyStarted();
       outfitAsk.dismiss();
       announcer.reset();
       lastSpoken = "";
@@ -336,7 +350,12 @@ const outfitAsk = new OutfitAsk(
 );
 
 function frame(now: number): void {
-  const elapsedMs = now - lastFrame;
+  advance(now, true);
+  frameHandle = requestAnimationFrame(frame);
+}
+
+function advance(now: number, draw: boolean): void {
+  const elapsedMs = Math.max(0, now - lastFrame);
   const deltaSeconds = Math.min(MAX_FRAME_SECONDS, elapsedMs / 1000);
   lastFrame = now;
   const result = conversation.tick(elapsedMs);
@@ -350,10 +369,10 @@ function frame(now: number): void {
     stage.room.setAmbience(result.level);
     stage.room.setMood(result.emotion);
     stage.room.setWaving(stage.avatar.isWaving());
-    stage.room.render(deltaSeconds);
+    stage.room.render(deltaSeconds, draw);
     showCameraMode(stage.room);
   }
-  frameHandle = requestAnimationFrame(frame);
+  streamOutput.tick();
 }
 
 function showCameraMode(room: Room): void {
@@ -374,6 +393,7 @@ function startLoops(): void {
       const now = performance.now();
       conversation.tick(now - lastFrame);
       lastFrame = now;
+      streamOutput.tick();
     }, LITE_TICK_MS);
     return;
   }
@@ -549,6 +569,7 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
 
 function setPortraitMode(on: boolean): void {
   portraitOnly.value = on;
+  if (on) streamOutput.characterHidden();
   localStorage.setItem(PORTRAIT_KEY, on ? "1" : "0");
   dom.portraitMode.checked = on;
   dom.portrait.hidden = !on;
@@ -598,6 +619,7 @@ function resetModelConversation(): void {
   lastSpoken = "";
   dom.announcer.textContent = "";
   showCaption(dom.captions, "");
+  streamOutput.clearCaption();
 }
 
 async function fillModelChoices(known: BrainModel[] | null = null): Promise<void> {
@@ -806,6 +828,8 @@ function setupPushToTalk(): () => void {
 }
 
 function leaveRoom(): void {
+  streamOutput.switchOff();
+  streamOutput.closePanel();
   handsFree?.off();
   stopReply("exit");
   presence.leave();
@@ -976,7 +1000,10 @@ function wireControls(): void {
   );
   addons = browser;
   dom.toolsToggle.addEventListener("click", () => {
-    if (dom.header.dataset.menu !== "open") browser.close();
+    if (dom.header.dataset.menu !== "open") {
+      browser.close();
+      streamOutput.closePanel();
+    }
   });
   dom.exit.addEventListener("click", () => browser.leaveRoom());
   dom.connection.addEventListener("click", () => void changeConnection());
