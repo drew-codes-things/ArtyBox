@@ -1,0 +1,275 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const page = vi.hoisted(() => ({
+  avatar: null as null | Record<string, ReturnType<typeof vi.fn>>,
+  room: null as null | Record<string, ReturnType<typeof vi.fn>>,
+}));
+
+vi.mock("../src/room", () => ({
+  Room: class {
+    scene = { add: vi.fn() };
+    appliedBackground: { id: string };
+    setScenery = vi.fn();
+    setMood = vi.fn();
+    setWaving = vi.fn();
+    setAmbience = vi.fn();
+    render = vi.fn();
+    resize = vi.fn();
+    frame = vi.fn();
+    constructor(_canvas: unknown, _reduced: boolean, background: string) {
+      this.appliedBackground = { id: background };
+      page.room = this as never;
+    }
+  },
+}));
+
+vi.mock("../src/avatar", () => ({
+  Avatar: class {
+    root = {};
+    hasModel = false;
+    modelGeneration = 0;
+    reducedMotion = false;
+    bodyMotionStrength = 1;
+    setState = vi.fn();
+    setMouth = vi.fn();
+    setFeeling = vi.fn();
+    setSpeech = vi.fn();
+    update = vi.fn();
+    stopSpeechMotion = vi.fn();
+    triggerGesture = vi.fn(() => true);
+    playCuedGesture = vi.fn(() => true);
+    reserveLoad = () => 1;
+    isCurrentLoad = () => true;
+    loadFromUrl = async () => ((this.hasModel = true), true);
+    hasClip = () => false;
+    isWaving = () => false;
+    headHeight = () => 1.4;
+    bodyHeight = () => 1.6;
+    verticalExtent = () => ({ bottom: 0, top: 1.6 });
+    constructor() {
+      page.avatar = this as never;
+    }
+  },
+}));
+
+vi.mock("../src/addons/browser", () => ({
+  AddonBrowser: class {
+    close = vi.fn();
+    wearableOutfit = (id: string) => (id === "red" ? { name: "Red", wear: vi.fn() } : null);
+  },
+}));
+
+vi.mock("../src/folderwardrobe", () => ({
+  FolderWardrobe: class {
+    fill = vi.fn();
+    find = () => null;
+    ids = () => ["evening", "day"];
+  },
+}));
+
+vi.mock("../src/healthlight", () => ({
+  setupHealthLight: () => ({ check: async () => undefined, health: { setVoice: vi.fn(), setMic: vi.fn(), micProblem: () => null, heardVoiceAnswer: vi.fn() } }),
+}));
+
+vi.mock("../src/audio", () => ({
+  AudioQueue: class {
+    unlock = vi.fn();
+    stop = vi.fn();
+    setMuted = vi.fn();
+    isMuted = () => false;
+    isBlocked = () => false;
+    isPlaying = () => false;
+    canPlay = () => false;
+    volume = () => 0;
+    position = () => 0;
+    enqueue = async () => 0;
+  },
+}));
+
+vi.mock("../src/visiblearea", () => ({ followViewport: vi.fn() }));
+vi.mock("../src/scenery/control", () => ({ bindScenery: vi.fn(), storedScenery: () => "off" }));
+vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
+
+type Handler = (event: object) => void;
+
+function fakeElement() {
+  const handlers = new Map<string, Handler[]>();
+  const element = {
+    hidden: false,
+    disabled: false,
+    checked: false,
+    value: "",
+    textContent: "",
+    placeholder: "",
+    dataset: {} as Record<string, string>,
+    files: [],
+    selectedOptions: [],
+    ownerDocument: { activeElement: null },
+    addEventListener: (type: string, handler: Handler) => void handlers.set(type, [...(handlers.get(type) ?? []), handler]),
+    dispatch: (type: string) => handlers.get(type)?.forEach((handler) => handler({ preventDefault: () => undefined, key: "", relatedTarget: null })),
+    setAttribute: vi.fn(),
+    append: vi.fn(),
+    add: vi.fn(),
+    replaceChildren: vi.fn(),
+    contains: () => false,
+    focus: vi.fn(),
+    click: vi.fn(),
+  };
+  return element;
+}
+
+function memoryStore(start: Record<string, string>) {
+  const values = new Map(Object.entries(start));
+  return {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+    removeItem: (key: string) => void values.delete(key),
+  };
+}
+
+async function openPage(stored: Record<string, string> = {}) {
+  const elements = new Map<string, ReturnType<typeof fakeElement>>();
+  const byId = (id: string) => elements.get(id) ?? elements.set(id, fakeElement()).get(id)!;
+  const body = fakeElement();
+  const bodies: Record<string, unknown>[] = [];
+  const reply = { text: "Hello." };
+  const clock = { now: 0 };
+  const loops = { frame: (_now: number) => undefined as void, lite: () => undefined as void };
+  const localStorage = memoryStore({ "artybox.base-url": "http://brain.test", "artybox.server": "arty", ...stored });
+  vi.spyOn(performance, "now").mockImplementation(() => clock.now);
+  vi.stubGlobal("document", { getElementById: byId, body, createTextNode: (text: string) => text, createElement: fakeElement });
+  vi.stubGlobal("window", {
+    location: { search: "", origin: "http://page.test" },
+    matchMedia: () => ({ matches: false, addEventListener: vi.fn() }),
+    addEventListener: vi.fn(),
+    setTimeout: () => 0,
+    setInterval: (tick: () => void) => ((loops.lite = tick), 1),
+    clearInterval: () => (loops.lite = () => undefined),
+    prompt: () => null,
+  });
+  vi.stubGlobal("requestAnimationFrame", (frame: (now: number) => void) => ((loops.frame = frame), 1));
+  vi.stubGlobal("cancelAnimationFrame", () => (loops.frame = () => undefined));
+  vi.stubGlobal("localStorage", localStorage);
+  vi.stubGlobal("sessionStorage", memoryStore({}));
+  vi.stubGlobal("Option", class {});
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (!url.endsWith("/v1/chat/completions")) return new Response("", { status: 404 });
+    bodies.push(JSON.parse(init!.body as string) as Record<string, unknown>);
+    return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: reply.text }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+  });
+  await import("../src/main");
+  await vi.waitFor(() => expect(body.dataset.ready).toBe("true"));
+  const send = async (text: string): Promise<void> => {
+    reply.text = text;
+    byId("message").value = "hi";
+    byId("composer").dispatch("submit");
+    await vi.waitFor(() => expect(body.dataset.state).toBe("thinking"), { interval: 1 }).catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+  const play = (frames = 40): void => {
+    for (let frame = 0; frame < frames; frame += 1) {
+      clock.now += 50;
+      loops.lite();
+      loops.frame(clock.now);
+    }
+  };
+  const feelings = () => page.avatar!.setFeeling.mock.calls.map(([feeling]) => (feeling as { emotion: string }).emotion);
+  const choose = (id: string, checked: boolean): void => {
+    byId(id).checked = checked;
+    byId(id).dispatch("change");
+  };
+  return { byId, send, play, feelings, choose, localStorage, bodies };
+}
+
+beforeEach(() => {
+  vi.resetModules();
+  page.avatar = null;
+  page.room = null;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("the page and the cues of a reply", () => {
+  it("hands the feeling to the character and the scenery", async () => {
+    const view = await openPage();
+    await view.send("[[emotion:happy 1 15s]] It is noon.");
+    view.play();
+    expect(view.feelings()).toContain("happy");
+    expect(page.room!.setMood.mock.calls).toContainEqual(["happy"]);
+  });
+
+  it("hands a gesture to the character", async () => {
+    const view = await openPage();
+    await view.send("[[gesture:nod]] It is noon.");
+    view.play();
+    expect(page.avatar!.playCuedGesture.mock.calls).toEqual([["nod"]]);
+  });
+
+  it("drops a gesture asked for in portrait mode", async () => {
+    const view = await openPage();
+    view.choose("portrait-mode", true);
+    await view.send("[[gesture:nod]] It is noon.");
+    view.play(4);
+    view.choose("portrait-mode", false);
+    view.play();
+    expect(page.avatar!.playCuedGesture).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["1", ["sad", "neutral"]],
+    ["0", ["neutral"]],
+  ])("loads the saved guessing switch %s", async (saved, expected) => {
+    const view = await openPage({ "artybox.face-guess": saved });
+    expect(view.byId("face-guess").checked).toBe(saved === "1");
+    await view.send("I am sorry.");
+    view.play();
+    expect([...new Set(view.feelings())].sort()).toEqual([...expected].sort());
+  });
+
+  it("saves the guessing switch and follows it at once", async () => {
+    const view = await openPage();
+    view.choose("face-guess", false);
+    expect(view.localStorage.getItem("artybox.face-guess")).toBe("0");
+    await view.send("I am sorry.");
+    view.play();
+    expect(new Set(view.feelings())).toEqual(new Set(["neutral"]));
+    view.choose("face-guess", true);
+    expect(view.localStorage.getItem("artybox.face-guess")).toBe("1");
+  });
+
+  it.each([
+    ["Stop", (view: Awaited<ReturnType<typeof openPage>>) => view.byId("stop").dispatch("click")],
+    ["a new message", (view: Awaited<ReturnType<typeof openPage>>) => view.send("It is noon.")],
+    ["another character", (view: Awaited<ReturnType<typeof openPage>>) => view.byId("character").dispatch("change")],
+  ])("takes the outfit question away on %s", async (_what, act) => {
+    const view = await openPage();
+    await view.send("[[outfit:red]] It is noon.");
+    view.play();
+    expect(view.byId("outfit-ask").hidden).toBe(false);
+    await act(view);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(view.byId("outfit-ask").hidden).toBe(true);
+  });
+
+  it("tells an Arty server that it reads tags and which outfits it can ask for", async () => {
+    const view = await openPage();
+    await view.send("Hi.");
+    view.play();
+    view.choose("portrait-mode", true);
+    await view.send("Hi.");
+    expect(view.bodies.map((body) => body.reply_tags)).toEqual([
+      { version: 1, outfits: ["evening", "day"] },
+      { version: 1, outfits: [] },
+    ]);
+  });
+
+  it("tells a plain server nothing", async () => {
+    const view = await openPage({ "artybox.server": "plain", "artybox.model": "local" });
+    await view.send("Hi.");
+    expect(view.bodies).toHaveLength(1);
+    expect(view.bodies[0]).not.toHaveProperty("reply_tags");
+  });
+});

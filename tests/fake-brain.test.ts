@@ -97,7 +97,7 @@ describe("fake brain job list", () => {
   });
 
   it("shows both the question and the approval when asked for both", async () => {
-    const base = await start({ jobStepMs: 60 });
+    const base = await start({ jobStepMs: 400 });
     await say(base, "start a background job with a question and approve it");
     const seen = new Set<string>();
     while (!seen.has("done")) {

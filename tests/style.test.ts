@@ -94,6 +94,12 @@ describe("add-ons panel", () => {
   });
 });
 
+describe("feelings setting", () => {
+  it("comes after the add-ons button, so it does not push that button under the open panel on a phone", () => {
+    expect(HTML.indexOf('id="face-guess"')).toBeGreaterThan(HTML.indexOf('id="connection"'));
+  });
+});
+
 describe("camera buttons", () => {
   it("sit in the bottom stack above the caption, so a caption of any length cannot cover them", () => {
     const stack = /<main class="bottom"[\s\S]*?<\/main>/.exec(HTML)![0];
