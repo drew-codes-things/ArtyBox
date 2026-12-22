@@ -22,6 +22,7 @@
 - [What it does](#what-it-does)
 - [Setup](#setup)
 - [Run](#run)
+- [Stream output for OBS](#stream-output-for-obs)
 - [Use with any chat server](#use-with-any-chat-server)
 - [Fake brain](#fake-brain)
 - [macOS](#macos)
@@ -117,6 +118,32 @@ To point at a real brain instead, set the config and run `npm run dev`.
 
 ---
 
+## Stream output for OBS
+
+ArtyBox can show just the character, on a see-through background with optional captions, as a source in OBS on the same computer.
+
+1. Start ArtyBox with `npm run dev`, or `npm run build` and then `npm run preview`. Open it in your browser at the address it prints.
+2. In OBS, add a **Browser** source. Set the URL to `http://127.0.0.1:5173/output.html` (preview uses port 4173), the width to 1920 and the height to 1080.
+3. In ArtyBox, open the menu if you see a Menu button, choose **Stream** and then **Switch stream output on**. The character appears in OBS a moment later.
+4. In the same panel, set the framing (close up or full length), the character's size and position, and turn captions on or off or move them.
+5. **Hide stream** in the top bar blanks the source at once. **Show stream** brings the character back; captions return with the next reply, so nothing said while hidden shows up later.
+
+What the source shows: the character (with the same outfit, items, expression, mouth and movement as your window) and, if captions are on, the reply as the character says it. It never shows the address, key, your messages, the chat history, buttons, notices or errors. The greeting on screen at start is not spoken, so it is not shown. A caption stays up until the next reply starts.
+
+It starts off every time the page loads, and Exit, reloading or closing the window switches it off. OBS plays no sound from this source: capture ArtyBox's voice from your browser or desktop audio.
+
+Limits:
+
+- It works only with `npm run dev` or `npm run preview`, which pass the picture on inside this computer. A built copy on a web host, the copy served by Arty and the Arty app have no stream output.
+- The output view answers only requests made on this computer to `127.0.0.1` or `localhost`. The link holds no key. Other programs and other users on the same computer can open it, so do not rely on it on a shared computer. Do not put a proxy or tunnel in front of the dev or preview server.
+- Keep one ArtyBox window switched on. Switching on a second one takes over and switches the first one off.
+- It has its own camera. Turning or zooming your window does not move the stream, and the background scene is left out.
+- Portrait mode has no 3D character, so the source is blank while it is on.
+- OBS draws the character a second time, which needs some graphics power of its own. The picture updates up to 30 times a second.
+- A browser may slow down or suspend a window you have minimised or covered for a long time. ArtyBox keeps itself ticking while hidden, but check this with your browser before a long stream, and turn off any "sleeping tabs" setting for ArtyBox.
+
+---
+
 ## Use with any chat server
 
 ArtyBox also works with any OpenAI-compatible chat server, with no Arty brain behind it. Enter its address (and key, if it needs one) in the Connection dialog. On connect ArtyBox probes the server: it reads `GET /v1/models`, and the Arty brain is the one whose list has an `auto` entry. Only when there is no usable list does it ask for the Arty character route and look for a JSON `characters` array. Anything else switches to plain mode, with a short notice. The probe never blocks the page loading. No setting is needed, but the Connection dialog also asks for a server type (`auto`, `arty` or `plain`) to override the probe, and for a model name.
@@ -164,6 +191,7 @@ ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefo
 - `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
 - `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.
 - `src/main.ts` page wiring. `src/recognition.ts` push-to-talk. `src/presence.ts` Exit gate. `src/announcer.ts` sentence-wise screen reader text. `src/captions.ts`, `src/framing.ts` (close-up camera from the head bone), `src/latest.ts` (newest VRM load wins).
+- `output.html` and `src/mirror/` stream output: the view OBS loads, the checked message format, what may be shown and the panel. `build/mirror-relay.ts` passes it between the two, on this computer only.
 - `build/dist-guard.ts` the Vite plugin that checks `dist/` and refuses unsafe output folders. `build/dev-local.ts` serves `local-assets/` and `config.local.json` in dev only. `src/connection.ts` key and address prompts logic.
 
 Add-ons (your own characters, animations, items and outfits) are described in [docs/addons.md](docs/addons.md).

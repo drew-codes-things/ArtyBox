@@ -49,6 +49,7 @@ import { GestureTracker } from "./gestures";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
 import type { VisibilityRules } from "./addons/outfit";
+import { setupStream } from "./mirror/controls";
 
 const REDUCED_MOTION_KEY = "artybox.reduced-motion";
 const PORTRAIT_KEY = "artybox.portrait";
@@ -224,6 +225,15 @@ const speech = new VoicedSpeech({
   },
 });
 
+const streamOutput = setupStream(
+  { toggle: element<HTMLButtonElement>("stream-toggle"), pause: element<HTMLButtonElement>("stream-pause"), panel: element("stream-panel") },
+  {
+    avatar: () => (portraitOnly.value ? null : (stage?.avatar ?? null)),
+    advanceUnseen: () => advance(performance.now(), false),
+    notify: showNotice,
+  },
+);
+
 const conversation = new Conversation({
   audio,
   speech,
@@ -233,6 +243,7 @@ const conversation = new Conversation({
     onCaption: (spoken) => {
       lastSpoken = spoken;
       showCaption(dom.captions, spoken);
+      streamOutput.spoke(spoken);
       announce(announcer.push(spoken));
       dom.stop.hidden = !conversation.isBusy();
     },
@@ -243,6 +254,7 @@ const conversation = new Conversation({
       stage?.avatar.triggerGesture("check");
     },
     onTurnStart: () => {
+      streamOutput.replyStarted();
       announcer.reset();
       lastSpoken = "";
       dom.announcer.textContent = "";
@@ -256,7 +268,12 @@ const conversation = new Conversation({
 });
 
 function frame(now: number): void {
-  const elapsedMs = now - lastFrame;
+  advance(now, true);
+  frameHandle = requestAnimationFrame(frame);
+}
+
+function advance(now: number, draw: boolean): void {
+  const elapsedMs = Math.max(0, now - lastFrame);
   const deltaSeconds = Math.min(MAX_FRAME_SECONDS, elapsedMs / 1000);
   lastFrame = now;
   const result = conversation.tick(elapsedMs);
@@ -267,9 +284,9 @@ function frame(now: number): void {
     stage.avatar.update(deltaSeconds);
     stage.room.setAmbience(result.level);
     stage.room.setWaving(stage.avatar.isWaving());
-    stage.room.render(deltaSeconds);
+    if (draw) stage.room.render(deltaSeconds);
   }
-  frameHandle = requestAnimationFrame(frame);
+  streamOutput.tick();
 }
 
 function showMouthSource(): void {
@@ -487,6 +504,7 @@ function resetModelConversation(): void {
   lastSpoken = "";
   dom.announcer.textContent = "";
   showCaption(dom.captions, "");
+  streamOutput.clearCaption();
 }
 
 async function fillModelChoices(known: BrainModel[] | null = null): Promise<void> {
@@ -638,6 +656,7 @@ function setupPushToTalk(): void {
 }
 
 function leaveRoom(): void {
+  streamOutput.switchOff();
   stopReply("exit");
   presence.leave();
   audio.stop();
@@ -795,7 +814,10 @@ function wireControls(): void {
     { nativeApp: AUTH_MODE === "native" },
   );
   dom.toolsToggle.addEventListener("click", () => {
-    if (dom.header.dataset.menu !== "open") addons.close();
+    if (dom.header.dataset.menu !== "open") {
+      addons.close();
+      streamOutput.closePanel();
+    }
   });
   dom.connection.addEventListener("click", () => void changeConnection());
   window.matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", (event) => {

@@ -1,0 +1,45 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+#character {
+  position: fixed;
+}
+
+#caption {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: content-box;
+  margin: 0;
+  width: min(86vw, 70rem);
+  max-height: 4.2em;
+  overflow: hidden;
+  padding: 0.35em 0.7em;
+  border-radius: 0.5em;
+  background: rgba(12, 14, 32, 0.78);
+  color: #e8ecff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: calc(2.2vw * var(--caption-scale, 1));
+  line-height: 1.4;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#caption[data-place="bottom"] {
+  bottom: 4vh;
+}
+
+#caption[data-place="top"] {
+  top: 4vh;
+}
+
+[hidden],
+vite-error-overlay {
+  display: none !important;
+}

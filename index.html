@@ -19,6 +19,7 @@
         <button type="button" id="tools-toggle" class="tools-toggle" aria-expanded="false" aria-controls="tools-more">Menu</button>
         <button type="button" id="camera-toggle" aria-pressed="false">Full length</button>
         <button type="button" id="mute" aria-pressed="false">Mute</button>
+        <button type="button" id="stream-pause" aria-pressed="false" hidden>Hide stream</button>
         <button type="button" id="exit" class="danger">Exit</button>
       </div>
       <div class="tools tools-more" id="tools-more">
@@ -29,6 +30,7 @@
         <label class="check" id="character-choice" hidden>Character <select id="character"></select></label>
         <button type="button" id="load-vrm">Load VRM</button>
         <button type="button" id="addons-toggle" aria-expanded="false" aria-controls="addons">Add-ons</button>
+        <button type="button" id="stream-toggle" aria-expanded="false" aria-controls="stream-panel">Stream</button>
         <button type="button" id="connection">Connection</button>
         <input type="file" id="vrm-file" accept=".vrm" hidden />
       </div>
@@ -55,6 +57,8 @@
       <p id="addons-status" class="addons-status" role="status" aria-live="polite"></p>
       <div id="addons-list"></div>
     </section>
+
+    <section id="stream-panel" class="addons" role="region" aria-label="Stream output" hidden></section>
 
     <main class="bottom" id="bottom">
       <p id="notice" class="notice" role="alert" hidden></p>
