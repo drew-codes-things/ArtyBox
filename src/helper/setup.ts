@@ -48,6 +48,12 @@ function lowestEdgeAbove(stack: DOMRect, covers: readonly HTMLElement[]): number
 }
 
 function stopListBelowFilm(panel: HTMLElement): void {
+  const scrolledTo = panel.scrollTop;
+  limitListBelowFilm(panel);
+  panel.scrollTop = scrolledTo;
+}
+
+function limitListBelowFilm(panel: HTMLElement): void {
   panel.style.maxHeight = "";
   const film = document.getElementById(FILM_PANEL);
   if (panel.hidden || !film) return;

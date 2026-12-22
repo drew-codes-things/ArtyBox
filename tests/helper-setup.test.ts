@@ -12,6 +12,7 @@ class FakeElement {
   textContent = "";
   className = "";
   offsetHeight = 100;
+  scrollTop = 0;
   children: FakeElement[] = [];
   readonly dataset: Record<string, string> = {};
   readonly style: Record<string, string> = {};
@@ -294,6 +295,48 @@ describe("job helper on the page", () => {
     byId["jobs-waiting"].fire("click");
     expect(panel.style.maxHeight ?? "").toBe(height);
     byId["jobs-waiting"].fire("click");
+    expect(panel.style.maxHeight).toBe("");
+  });
+
+  async function openListUnderFilm() {
+    const made = page();
+    const panel = made.byId["jobs-panel"];
+    made.byId.together = new FakeElement();
+    Object.assign(made.byId.together.box, { top: 100, bottom: 400, left: 8, right: 380 });
+    Object.assign(made.byId.bottom.box, { top: 450, left: 8, right: 380 });
+    Object.assign(panel.box, { top: 300, bottom: 500, left: 8, right: 380 });
+    made.world.state = "approval";
+    made.start();
+    await pass(0);
+    made.byId["jobs-waiting"].fire("click");
+    const layOutAgain = () => (window as unknown as FakeElement).fire("resize");
+    return { ...made, panel, film: made.byId.together, layOutAgain };
+  }
+
+  it("keeps the open list where it was scrolled to when the page is laid out again", async () => {
+    const { panel, layOutAgain } = await openListUnderFilm();
+    let limit = panel.style.maxHeight;
+    Object.defineProperty(panel.style, "maxHeight", {
+      get: () => limit,
+      set: (value: string) => {
+        limit = value;
+        if (value === "") panel.scrollTop = 0;
+      },
+    });
+    panel.scrollTop = 37;
+    layOutAgain();
+    expect([panel.style.maxHeight, panel.scrollTop]).toEqual(["92px", 37]);
+  });
+
+  it("moves the list limit when the film panel changes size", async () => {
+    const { panel, film, layOutAgain } = await openListUnderFilm();
+    expect(panel.style.maxHeight).toBe("92px");
+    film.box.bottom = 420;
+    layOutAgain();
+    expect(panel.style.maxHeight).toBe("72px");
+    film.box.bottom = 0;
+    film.box.top = 0;
+    layOutAgain();
     expect(panel.style.maxHeight).toBe("");
   });
 
