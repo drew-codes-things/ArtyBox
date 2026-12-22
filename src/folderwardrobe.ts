@@ -1,4 +1,6 @@
+import { ID_PATTERN } from "./addons/format";
 import type { VisibilityRules } from "./addons/outfit";
+import { CUE_LIMITS } from "./cues/protocol";
 import type { WearableOutfit } from "./cues/outfitask";
 
 export interface FolderOutfitChoice {
@@ -21,6 +23,14 @@ export class FolderWardrobe {
     this.outfits = outfits;
     this.generation = generation;
     this.wornRules = worn;
+  }
+
+  ids(generation: number): string[] {
+    if (generation !== this.generation) return [];
+    return this.outfits
+      .map((outfit) => outfit.id)
+      .filter((id) => ID_PATTERN.test(id))
+      .slice(0, CUE_LIMITS.maxOutfitIdsSent);
   }
 
   find(id: string, avatar: WardrobeAvatar): WearableOutfit | null {

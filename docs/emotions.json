@@ -11,6 +11,7 @@
     "maxTagCharacters": 120,
     "maxCuesPerEvent": 8,
     "maxCuesPerReply": 40,
-    "maxOutfitsPerReply": 1
+    "maxOutfitsPerReply": 1,
+    "maxOutfitIdsSent": 32
   }
 }

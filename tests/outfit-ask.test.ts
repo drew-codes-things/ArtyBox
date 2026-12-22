@@ -146,6 +146,13 @@ describe("outfits of a character served by Arty", () => {
     wardrobe.fill(outfits, 4, outfits[0].rules);
     expect(wardrobe.find("day", avatar)).toBeNull();
     expect(wardrobe.find("evening", { ...avatar, modelGeneration: 5 })).toBeNull();
+    expect(wardrobe.ids(4)).toEqual(["day", "evening"]);
+    expect(wardrobe.ids(5)).toEqual([]);
+    wardrobe.fill(Array.from({ length: 40 }, (_, index) => ({ ...outfits[0], id: `o${index}` })), 4, null);
+    expect(wardrobe.ids(4)).toHaveLength(32);
+    wardrobe.fill([{ ...outfits[0], id: "Not plain" }, outfits[1]], 4, null);
+    expect(wardrobe.ids(4)).toEqual(["evening"]);
+    wardrobe.fill(outfits, 4, outfits[0].rules);
     wardrobe.find("evening", avatar)!.wear();
     expect(applyVisibilityRules).toHaveBeenCalledWith(outfits[1].rules);
     expect(wardrobe.find("evening", avatar)).toBeNull();

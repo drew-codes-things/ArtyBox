@@ -246,6 +246,16 @@ function voiceKey(): string | null {
   return config && !config.plain ? config.baseUrl : null;
 }
 
+function askableOutfitIds(): string[] {
+  if (!stage || portraitOnly.value) return [];
+  return folderWardrobe.ids(stage.avatar.modelGeneration);
+}
+
+function turnConfig(): RoomConfig | null {
+  const turn = turns.tag(config, handsFree?.isOn() ?? false);
+  return turn && { ...turn, outfitIds: askableOutfitIds() };
+}
+
 const speech = new VoicedSpeech({
   player: audio,
   voiceKey,
@@ -264,7 +274,7 @@ const speech = new VoicedSpeech({
 const conversation = new Conversation({
   audio,
   speech,
-  stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, () => turns.tag(config, handsFree?.isOn() ?? false), messages, signal, SERVER_CHECK_WAIT_MS)),
+  stream: (messages, signal) => recoverFromRefusedKey(streamAfterSettle(serverGate, turnConfig, messages, signal, SERVER_CHECK_WAIT_MS)),
   events: {
     onState: setState,
     onCaption: (spoken) => {

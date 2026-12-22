@@ -22,6 +22,7 @@ export const CUE_LIMITS = {
   maxCuesPerEvent: 8,
   maxCuesPerReply: 40,
   maxOutfitsPerReply: 1,
+  maxOutfitIdsSent: 32,
 } as const;
 
 export interface EmotionCue {
