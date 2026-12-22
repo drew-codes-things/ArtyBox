@@ -11,6 +11,8 @@ import { FlashMeter, type FlashReport } from "./meter";
 const FRAMES_PER_SECOND = 30;
 const CELL_PIXELS = Number(new URLSearchParams(window.location.search).get("cell") ?? 10);
 const SETTLE_SECONDS = 3;
+const OPEN_MOUTH = 0.3;
+const MOUTH_SHAPES = ["aa", "ih", "ou", "ee", "oh"] as const;
 const DEFAULT_AVATAR = "/avatars/default.vrm";
 const PLACEHOLDER_AVATAR = "/avatars/placeholder.vrm";
 const HAT = "/examples/addons/Items/top-hat.glb";
@@ -60,6 +62,7 @@ async function measure(seconds: number, step: (frame: number) => void | Promise<
 }
 
 async function settle(background: BackgroundId, scenery: SceneryChoice): Promise<void> {
+  avatar.stopClips();
   room.resize();
   room.setBackground(background);
   room.setScenery(scenery);
@@ -162,10 +165,13 @@ for (const id of BRIGHT_AND_DARK) {
     const speech = new TextTimedSpeech();
     speech.append(SPOKEN);
     avatar.setState("speaking");
+    let widest = 0;
     const report = await measure(8, () => {
+      widest = Math.max(widest, ...MOUTH_SHAPES.map((shape) => avatar.vrm!.expressionManager!.getValue(shape) ?? 0));
       speech.advance(1000 / FRAMES_PER_SECOND);
       avatar.setMouth(speech.mouth());
     });
+    if (widest < OPEN_MOUTH) throw new Error(`the made-up speech opened the mouth only to ${widest.toFixed(2)}`);
     avatar.setState("listening");
     avatar.setMouth(new TextTimedSpeech().mouth());
     return report;
@@ -177,6 +183,46 @@ for (const rate of [0.5, 4, 10]) {
     await settle("beach", "off");
     await avatar.loadUserClip("wave", await (await fetch(WAVE)).blob());
     return measure(6, every(Math.round(FRAMES_PER_SECOND / rate), () => void avatar.playUserClip("wave")));
+  };
+}
+
+const PAIRS = [["wave", "shrug"]] as const;
+const clipPath = (name: string) => (name === "wave" ? WAVE : `/animations/${name}.vrma`);
+
+async function loadPair(pair: readonly string[]): Promise<void> {
+  for (const name of pair) await avatar.loadUserClip(name, await (await fetch(clipPath(name))).blob());
+}
+
+for (const pair of PAIRS) {
+  for (const rate of [4, 2, 0.5]) {
+    scenarios[`animations ${pair.join(" and ")} in turn ${rate} a second on beach`] = async () => {
+      await settle("beach", "off");
+      await loadPair(pair);
+      return measure(6, every(Math.round(FRAMES_PER_SECOND / rate), (turn) => void avatar.playUserClip(pair[turn % 2]!)));
+    };
+  }
+}
+
+scenarios["animation and stop in turn 4 a second on beach"] = async () => {
+  await settle("beach", "off");
+  await loadPair(["shrug"]);
+  return measure(6, every(Math.round(FRAMES_PER_SECOND / 4), (turn) => void (turn % 2 === 0 ? avatar.playUserClip("shrug") : avatar.stopClips())));
+};
+
+scenarios["mouth opening and closing 5 a second on beach"] = async () => {
+  await settle("beach", "off");
+  const report = await measure(6, (frame) => avatar.setMouth({ aa: frame % 6 < 3 ? 1 : 0, ih: 0, ou: 0, ee: 0, oh: 0 }));
+  avatar.setMouth({ aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 });
+  return report;
+};
+
+for (const rate of [10, 4]) {
+  scenarios[`background switching ${rate} a second while resizing`] = async () => {
+    await settle("starry", "off");
+    return measure(6, (frame) => {
+      if (frame % Math.round(FRAMES_PER_SECOND / rate) === 0) room.setBackground(BRIGHT_AND_DARK[(frame / Math.round(FRAMES_PER_SECOND / rate)) % 2]!);
+      room.resize();
+    });
   };
 }
 
