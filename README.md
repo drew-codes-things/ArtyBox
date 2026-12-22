@@ -201,7 +201,7 @@ npm install
 npm start
 ```
 
-The first `npm start` downloads Electron. The app asks for the brain address and key like the web page does, and works with any server you enter: it needs no CORS headers from it.
+The first `npm start` downloads Electron. The app asks for the brain address and key like the web page does, then asks once in its own window whether it may connect to that address. It works with any server you allow: it needs no CORS headers from it.
 
 | Command in `desktop/` | What it makes |
 |---|---|
@@ -212,26 +212,27 @@ The first `npm start` downloads Electron. The app asks for the brain address and
 
 The packages are not signed, so Windows and macOS warn about an unknown publisher. They never update themselves. These commands build the page with your own `VITE_` settings left out, so your address is not packed.
 
-Closing the window hides it. The tray icon has Show, Mute (the sound only) and Quit, and starting ArtyBox a second time shows the running window. It never starts with the computer. To start it hidden, quit ArtyBox and set `"startHidden": true` in `settings.json` in its data folder (`%APPDATA%/ArtyBox`, `~/Library/Application Support/ArtyBox` or `~/.config/ArtyBox`). The same file remembers the window's size and place, which are used only while that spot is on a connected screen.
+Closing the window hides it. The tray icon has Show, Mute (the sound only) and Quit, and starting ArtyBox a second time shows the running window. On a Linux desktop that shows no tray icons, such as GNOME without an extension, closing the window quits. Ctrl+Q (Cmd+Q on a Mac) quits everywhere. It never starts with the computer. To start it hidden, quit ArtyBox and set `"startHidden": true` in `settings.json` in its data folder (`%APPDATA%/ArtyBox`, `~/Library/Application Support/ArtyBox` or `~/.config/ArtyBox`). The same file lists the servers you allowed under `servers` (take one out to be asked again) and remembers the window's size and place, which are used only while that spot is on a connected screen.
 
 ### Security rules
 
 - The page runs with context isolation and the sandbox on, Node integration off and web security on.
 - The page is served from the app's own files at `artybox://app/`. No port is opened. Only files inside the built page can be named.
-- The content policy allows no inline, foreign or evaluated code. The app also stops every request that does not go to its own files or to the server entered under Connection, redirects included. For that server only, it leaves out the `Origin` header and lets the page read the answers.
-- The page cannot open windows or leave the app. Links open in the normal browser, and only `http` and `https` ones.
-- Every permission request is refused except the microphone, for this page only. The page does not use the camera, so the camera is refused.
+- The content policy allows no inline, foreign or evaluated code. The app also stops every request that does not go to its own files or to the one server in use, redirects included. A server is used only after you allowed its address in the app's own question; one you allowed before is not asked about again, and one you refused stays closed. For that server only, it leaves out the `Origin` header and lets the page read the answers.
+- WebRTC and WebTransport do not pass the request check, so all network traffic outside it is led to a dead end, and WebRTC may not use UDP. If your computer reaches the server through a proxy, that dead end cannot be used, and a script in the page could still reach other addresses with WebRTC over TCP, or this computer with WebTransport.
+- The page cannot open windows or leave the app. A link opens in the normal browser only after a real click, one for each click, and only after the app has shown you its full address and you said yes. Only `http` and `https` addresses open, and never one that contains your key.
+- Every permission request is refused except the microphone, for this page only and only while the window is shown. Hiding or minimising the window stops the microphone; a page that does not let go of it is loaded again. While the microphone is on, the tray icon has a red dot and says so. The page does not use the camera, so the camera is refused.
 - The key is encrypted with the system's own secret store (Electron `safeStorage`), tied to its server, and saved as `connection.sealed`. If the system has no secret store, or Linux only offers a fixed password, nothing is saved: ArtyBox says so and forgets the key when you quit. The key is never put in a plain file, a log or an address.
 - The page gets three functions from the app, each with checked arguments: ask a question, open a server (and get its kept key back), save or forget a key.
 - Your own characters and add-on folders are picked in the system's file dialog and only read. The browser feature that can write to a chosen folder is off, so Reopen last folder is not offered.
 
-Programs that already run under your account are outside these rules.
+Programs that already run under your account are outside these rules. On Windows and macOS the packed program checks that its program archive (`app.asar`) is unchanged. Electron has no such check on Linux, so there an altered archive still starts.
 
 Hold-to-talk and hands-free need a speech recognition service. Whether they work in the desktop app has not been checked.
 
 ### Desktop tests
 
-`npm test` in `desktop/` checks the rules without a window. `npm run test:start` starts the app twice with a hidden window, no sound, a made-up key and a test server, and `npm run test:packaged` does a shorter check on the packed Windows folder. Build first.
+`npm test` in `desktop/` checks the rules without a window. `npm run test:start` starts the app several times with a hidden window, no sound, a made-up key and a test server, and `npm run test:packaged` does a shorter check on the program folder that `npm run pack:folder` made for this computer. Without a secret store, the check that the key is used again is skipped and says so. Build first.
 
 ---
 
