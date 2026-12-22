@@ -163,6 +163,9 @@ describe("job helper", () => {
     expect(ruleBody(".jobs-panel")).not.toMatch(/\dvh/);
     const layerOf = (rule: string): number => Number(ruleBody(rule).match(/z-index: (\d+)/)?.[1]);
     expect(layerOf(".bottom:has(#jobs-panel:not([hidden]))")).toBeGreaterThan(layerOf(".together"));
+    const withFilmAndList = 'body[data-together="open"] .bottom:has(#jobs-panel:not([hidden]))';
+    expect(ruleBody(withFilmAndList)).toMatch(/pointer-events: none/);
+    expect(ruleBody(`${withFilmAndList} > .captions`)).toMatch(/visibility: hidden/);
   });
 
   it("is told by the page whenever the connection changes", () => {

@@ -355,6 +355,9 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
 .jobs-panel p { margin: 0.3rem 0; }
 
 .bottom:has(#jobs-panel:not([hidden])) { z-index: 5; }
+body[data-together="open"] .bottom:has(#jobs-panel:not([hidden])) { pointer-events: none; }
+body[data-together="open"] .bottom:has(#jobs-panel:not([hidden])) > :not(.helper) { pointer-events: auto; }
+body[data-together="open"] .bottom:has(#jobs-panel:not([hidden])) > .captions { visibility: hidden; pointer-events: none; }
 
 body:has(#reduced-motion:checked) .helper-figure { animation: none; }
 body:has(#exited:not([hidden])) .helper { display: none; }
