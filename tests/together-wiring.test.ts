@@ -474,6 +474,18 @@ describe("the line heard during the film", () => {
 });
 
 describe("push to talk and the words already there", () => {
+  it("keeps a draft while it sends the spoken words", async () => {
+    const room = await openRoom();
+    room.type("my draft");
+    room.press();
+    room.hint("hello");
+    expect(room.box()).toBe("my draft hello");
+    room.release();
+    await room.hear("hello there");
+    expect(room.sent()).toEqual(["hello there"]);
+    expect(room.box()).toBe("my draft");
+  });
+
   it("keeps the draft and the words of both pushes over a film", async () => {
     const room = await openRoom();
     await room.openFilm();
@@ -510,6 +522,16 @@ describe("push to talk and the words already there", () => {
     room.press();
     await room.hear("stop the car");
     expect(room.line()).toBe("stop the car");
+  });
+
+  it("keeps the words of an abandoned push when the next one is heard", async () => {
+    const room = await openRoom();
+    room.press();
+    room.hint("half a thought");
+    room.page.element("ptt").dispatch("pointercancel", { pointerId: 1 });
+    room.press();
+    room.hint("more");
+    expect(room.box()).toBe("half a thought more");
   });
 
   it("notes the film words of an abandoned push", async () => {

@@ -821,13 +821,13 @@ function setupPushToTalk(): () => void {
     onTranscript: (text) => {
       light.health.setMic(null);
       if (filmHold?.wasAudible()) showPushedFilmWords(text);
-      else dom.message.value = text;
+      else spoken.show(text);
     },
     onEnd: (finalText) => {
       dom.ptt.dataset.active = "false";
       const filmAudible = releaseFilm();
-      if (!finalText) return;
-      if (!filmAudible) return submit(finalText);
+      if (!finalText) return spoken.clear();
+      if (!filmAudible) return spoken.send(finalText, submit);
       showPushedFilmWords(finalText);
       noteHeardLine();
     },
@@ -855,6 +855,7 @@ function setupPushToTalk(): () => void {
   const abandon = (): void => {
     if (!abandonHold(hold, talk)) return;
     dom.ptt.dataset.active = "false";
+    spoken.settle();
     if (releaseFilm()) noteHeardLine();
   };
   dom.ptt.addEventListener("pointerdown", (event) => {
@@ -875,6 +876,7 @@ function setupPushToTalk(): () => void {
   const cancelAll = (): void => {
     hold.cancel();
     talk.cancel();
+    spoken.settle();
     releaseFilm();
   };
   window.addEventListener("pagehide", cancelAll);
