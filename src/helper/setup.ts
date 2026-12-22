@@ -72,6 +72,7 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
   const covers = (): HTMLElement[] => [header, document.getElementById(FILM_PANEL)].filter((cover) => cover !== null);
   const place = (): void => {
     root.style.maxHeight = "";
+    badge.style.position = "absolute";
     const stackBox = stack.getBoundingClientRect();
     const placement = placeHelper(lowestEdgeAbove(stackBox, covers()), stackBox.top, (size) => {
       root.dataset.size = size;
@@ -79,6 +80,7 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
     });
     root.dataset.size = placement.size;
     root.style.maxHeight = `${placement.room}px`;
+    badge.style.position = "";
     offerList(placement.size === "none" && waiting > 0);
   };
   badge.addEventListener("click", () => openList(panel.hidden === true));

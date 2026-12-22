@@ -246,6 +246,26 @@ describe("job helper on the page", () => {
     expect(seen).not.toContain(true);
   });
 
+  it("comes back when only its own count was taking the room", async () => {
+    const { world, start, byId, root } = page();
+    const badge = byId["jobs-waiting"];
+    byId.together = new FakeElement();
+    Object.assign(byId.together.box, { top: 100, bottom: 400 });
+    byId.bottom.getBoundingClientRect = () => {
+      const takesRoom = !badge.hidden && badge.style.position !== "absolute";
+      return { ...byId.bottom.box, top: takesRoom ? 160 : 450 };
+    };
+    world.state = "approval";
+    start();
+    await pass(0);
+    expect(badge.hidden).toBe(false);
+    byId.together.box.bottom = 0;
+    byId.together.box.top = 0;
+    world.title = "Tidy the attic";
+    await pass(ACTIVE_POLL_MS);
+    expect([root().dataset.size, badge.hidden, badge.style.position]).toEqual(["full", true, ""]);
+  });
+
   it("has no count while the bubble is shown", async () => {
     const { world, start, byId, root } = page();
     world.state = "approval";

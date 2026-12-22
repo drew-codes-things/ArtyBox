@@ -354,6 +354,8 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
 
 .jobs-panel p { margin: 0.3rem 0; }
 
+.bottom:has(#jobs-panel:not([hidden])) { z-index: 5; }
+
 body:has(#reduced-motion:checked) .helper-figure { animation: none; }
 body:has(#exited:not([hidden])) .helper { display: none; }
 
@@ -411,6 +413,10 @@ body:has(#exited:not([hidden])) .helper { display: none; }
 
 @media (max-width: 600px), (max-height: 480px) {
   body[data-together="open"] .camera-controls { display: none; }
+}
+
+@media (max-height: 480px) {
+  .captions { max-height: 5rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

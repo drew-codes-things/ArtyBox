@@ -161,6 +161,8 @@ describe("job helper", () => {
     expect(ruleBody(".composer")).toMatch(/position: relative/);
     expect(ruleBody(".jobs-panel")).toMatch(/position: absolute;\s*left: 0;\s*bottom: calc\(100% \+ 8px\)/);
     expect(ruleBody(".jobs-panel")).not.toMatch(/\dvh/);
+    const layerOf = (rule: string): number => Number(ruleBody(rule).match(/z-index: (\d+)/)?.[1]);
+    expect(layerOf(".bottom:has(#jobs-panel:not([hidden]))")).toBeGreaterThan(layerOf(".together"));
   });
 
   it("is told by the page whenever the connection changes", () => {
