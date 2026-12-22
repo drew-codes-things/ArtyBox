@@ -126,7 +126,7 @@ describe("status badge, touch buttons and photo mode", () => {
 
   it("hides the whole interface in photo mode", () => {
     const hidden = /body\[data-photo="on"\] :is\(([^)]*)\)\s*\{\s*display:\s*none !important/.exec(CSS)?.[1].split(", ");
-    expect(hidden).toEqual([".bar", ".addons", ".status-badge", ".notice", ".captions", ".composer", ".touch-keys", ".health-panel", ".outfit-ask", ".handsfree", ".handsfree-note"]);
+    expect(hidden).toEqual([".bar", ".addons", ".status-badge", ".notice", ".captions", ".composer", ".touch-keys", ".health-panel", ".outfit-ask", ".handsfree", ".handsfree-note", ".heard-line", ".helper", "#camera-director"]);
   });
 });
 
