@@ -27,6 +27,7 @@ describe("ducking", () => {
       const player = { volume: 0.7 };
       const ducker = new Ducker(player);
       ducker.follow(true);
+      expect(MAX_DUCK_MS).toBe(30000);
       vi.advanceTimersByTime(MAX_DUCK_MS);
       expect(player.volume).toBe(0.7);
       ducker.follow(true);
@@ -241,6 +242,21 @@ describe("whether the file can be heard", () => {
     watch.noteStopped();
     state.now += 100;
     expect(watch.filmAudible()).toBe(true);
+  });
+
+  it("is noted on the start", () => {
+    const { watch, player } = playing();
+    watch.noteStarted();
+    player.paused = true;
+    expect(watch.filmAudible()).toBe(true);
+  });
+
+  it("is noted when a hold pauses it, with no look before", () => {
+    const { watch, player, state } = playing();
+    player.pause.mockImplementation(() => void (player.paused = true));
+    const held = watch.holdFilm(() => undefined);
+    state.now += FILM_TAIL_MS * 2;
+    expect(held.wasAudible()).toBe(true);
   });
 
   it("is noted on closing", () => {

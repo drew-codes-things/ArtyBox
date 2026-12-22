@@ -9,7 +9,7 @@ import { TagStripper, type CleanPiece } from "./cues/tags";
 import type { Speech } from "./speech";
 import type { AvatarState } from "./avatar";
 
-export type StreamFactory = (messages: ChatMessage[], signal: AbortSignal) => AsyncIterable<StreamEvent>;
+export type StreamFactory = (messages: ChatMessage[], signal: AbortSignal, toolsOff: boolean) => AsyncIterable<StreamEvent>;
 
 export interface ConversationEvents {
   onState(state: AvatarState): void;
@@ -87,7 +87,7 @@ export class Conversation {
     return this.mouth.source();
   }
 
-  async send(text: string): Promise<void> {
+  async send(text: string, toolsOff = false): Promise<void> {
     const trimmed = text.trim();
     if (!trimmed) return;
     if (this.isBusy()) this.stop("barge-in");
@@ -96,7 +96,7 @@ export class Conversation {
     this.controller = controller;
     const turn = this.startReply(false);
     this.deps.events.onState("thinking");
-    await this.consume(turn, controller);
+    await this.consume(turn, controller, toolsOff);
   }
 
   private startReply(aside: boolean): number {
@@ -114,12 +114,12 @@ export class Conversation {
     return this.turn;
   }
 
-  private async consume(turn: number, controller: AbortController): Promise<void> {
+  private async consume(turn: number, controller: AbortController, toolsOff: boolean): Promise<void> {
     let speaking = false;
     let heardText = false;
     let reportedError = false;
     try {
-      for await (const event of this.deps.stream(this.history, controller.signal)) {
+      for await (const event of this.deps.stream(this.history, controller.signal, toolsOff)) {
         if (turn !== this.turn) return;
         if (event.type === "text") {
           const isTextShown = this.receive(this.tags.push(event.text));

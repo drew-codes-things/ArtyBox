@@ -23,11 +23,12 @@ export interface HandsFreeButtonDeps extends PageHooks {
 export interface HandsFreeSwitch {
   isOn(): boolean;
   off(): void;
+  skipFilmLine(): void;
 }
 
 export function setupHandsFree(deps: HandsFreeButtonDeps): HandsFreeSwitch {
   const Recognition = recognitionConstructor();
-  if (!Recognition) return { isOn: () => false, off: () => undefined };
+  if (!Recognition) return { isOn: () => false, off: () => undefined, skipFilmLine: () => undefined };
   const handsFree = new HandsFree({
     ...deps,
     createMic: () => new BrowserMic(),
@@ -54,5 +55,5 @@ export function setupHandsFree(deps: HandsFreeButtonDeps): HandsFreeSwitch {
     if (document.hidden) off();
   });
   window.addEventListener("pagehide", off);
-  return { isOn: () => handsFree.isOn(), off };
+  return { isOn: () => handsFree.isOn(), off, skipFilmLine: () => handsFree.skipFilmLine() };
 }

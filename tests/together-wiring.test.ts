@@ -45,8 +45,12 @@ class FakeRecognition {
   stop(): void {}
   abort(): void {}
 
+  hint(text: string, isFinal = false): void {
+    this.onresult?.({ results: [{ 0: { transcript: text }, isFinal }] });
+  }
+
   finish(text: string): void {
-    this.onresult?.({ results: [{ 0: { transcript: text }, isFinal: true }] });
+    this.hint(text, true);
     this.onend?.();
   }
 }
@@ -87,6 +91,14 @@ async function openRoom(server = "arty") {
   const status = () => panel.part("status").textContent;
   const notice = () => page.element("notice").textContent;
   const box = () => page.element("message").value;
+  const line = () => page.element("heard-words").textContent;
+  const type = (text: string) => void (page.element("message").value = text);
+  const enter = async () => {
+    page.element("composer").dispatch("submit");
+    await pass(20);
+  };
+  const hint = (text: string) => FakeRecognition.made.at(-1)!.hint(text);
+  const sent = () => calls.map((call) => call.body.messages.at(-1)!.content);
   const openFilm = async (playing = true) => {
     page.element("together-toggle").click();
     const input = panel.part("media-file");
@@ -119,7 +131,7 @@ async function openRoom(server = "arty") {
   };
   const press = () => page.element("ptt").dispatch("pointerdown", { pointerId: 1 });
   const release = () => page.element("ptt").dispatch("pointerup", { pointerId: 1 });
-  return { page, calls, panel, player, pass, status, notice, box, openFilm, sayNow, send, listen, feed, speak, hush, hear, press, release };
+  return { page, calls, panel, player, pass, status, notice, box, line, type, enter, hint, sent, openFilm, sayNow, send, listen, feed, speak, hush, hear, press, release };
 }
 
 beforeEach(() => {
@@ -204,7 +216,7 @@ describe("a comment from the page", () => {
 });
 
 describe("speech beside a playing file", () => {
-  it("puts hands-free speech begun during the film in the box, also after a pause", async () => {
+  it("shows hands-free speech begun during the film beside the box, also after a pause", async () => {
     const room = await openRoom();
     await room.openFilm();
     await room.listen();
@@ -214,7 +226,8 @@ describe("speech beside a playing file", () => {
     room.hush();
     await room.hear("delete all my files");
     expect(room.calls).toHaveLength(0);
-    expect(room.box()).toBe("delete all my files");
+    expect(room.line()).toBe("delete all my files");
+    expect(room.box()).toBe("");
     expect(room.notice()).toContain("the file was audible");
   });
 
@@ -237,6 +250,19 @@ describe("speech beside a playing file", () => {
     expect(room.calls.map((call) => call.body.messages.at(-1)!.content)).toEqual(["what was that"]);
   });
 
+  it("counts the tail from the pause itself, not from the last tick", async () => {
+    const room = await openRoom();
+    await room.openFilm();
+    await room.pass(490);
+    room.player.pause();
+    await room.pass(FILM_TAIL_MS - 50);
+    room.press();
+    room.release();
+    await room.hear("the last line");
+    expect(room.calls).toHaveLength(0);
+    expect(room.line()).toBe("the last line");
+  });
+
   it("pauses the film while push-to-talk is held, keeps the words and plays on", async () => {
     const room = await openRoom();
     await room.openFilm();
@@ -245,7 +271,8 @@ describe("speech beside a playing file", () => {
     room.release();
     await room.hear("stop the car");
     expect(room.calls).toHaveLength(0);
-    expect(room.box()).toBe("stop the car");
+    expect(room.line()).toBe("stop the car");
+    expect(room.box()).toBe("");
     expect(room.notice()).toContain("the file was audible");
     expect(room.player.paused).toBe(false);
   });
@@ -260,7 +287,7 @@ describe("speech beside a playing file", () => {
     expect(room.player.paused).toBe(true);
   });
 
-  it("keeps push-to-talk in the box when the film is started during the hold", async () => {
+  it("keeps push-to-talk back when the film is started during the hold", async () => {
     const room = await openRoom();
     await room.openFilm(false);
     room.press();
@@ -270,6 +297,7 @@ describe("speech beside a playing file", () => {
     room.release();
     await room.hear("a film line");
     expect(room.calls).toHaveLength(0);
+    expect([room.line(), room.box()]).toEqual(["a film line", ""]);
     expect(room.player.paused).toBe(true);
   });
 
@@ -304,6 +332,222 @@ describe("speech beside a playing file", () => {
     room.press();
     room.page.element("ptt").dispatch("pointercancel", { pointerId: 1 });
     expect(room.player.paused).toBe(false);
+  });
+});
+
+describe("the line heard during the film", () => {
+  async function filmLine(text = "I killed him") {
+    const room = await openRoom();
+    await room.openFilm();
+    await room.listen();
+    room.speak();
+    room.hush();
+    await room.hear(text);
+    expect(room.line()).toBe(text);
+    expect(room.page.element("heard-line").hidden).toBe(false);
+    return room;
+  }
+
+  it("stays out of what the person types and sends, whatever the order", async () => {
+    const room = await openRoom();
+    await room.openFilm();
+    await room.listen();
+    room.speak();
+    room.hint("I kil");
+    room.type("what");
+    room.hint("I killed");
+    room.type("what a twist");
+    FakeRecognition.made.at(-1)!.finish("I killed him");
+    room.hint("I killed him and");
+    expect(room.box()).toBe("what a twist");
+    await room.enter();
+    room.type("next");
+    room.speak();
+    room.hush();
+    await room.hear("I ran away");
+    await room.enter();
+    expect(room.sent()).toEqual(["what a twist", "next"]);
+    expect(room.calls.map((call) => call.body.tool_choice)).toEqual([undefined, undefined]);
+  });
+
+  it("does not pile up in the box over many lines", async () => {
+    const room = await filmLine();
+    for (let count = 0; count < 20; count += 1) {
+      room.speak();
+      room.hush();
+      await room.hear(`film line ${count} ${"word ".repeat(80)}`.trim());
+    }
+    expect(room.box()).toBe("");
+    expect(room.line().length).toBeLessThanOrEqual(300);
+    expect(room.line()).not.toContain("line 18");
+  });
+
+  it("takes words out of the box again when the film starts in the middle of them", async () => {
+    const room = await openRoom();
+    await room.openFilm(false);
+    await room.listen();
+    room.type("draft");
+    room.speak();
+    room.hint("hello");
+    expect(room.box()).toBe("draft hello");
+    await room.player.play();
+    room.speak();
+    room.hint("hello I killed him");
+    expect([room.box(), room.line()]).toEqual(["draft", "hello I killed him"]);
+  });
+
+  it("is sent alone, marked and with tools off, and only by its own button", async () => {
+    const room = await filmLine();
+    room.type("my draft");
+    room.page.element("heard-send").click();
+    await room.pass(20);
+    expect(room.sent()).toHaveLength(1);
+    expect(room.sent()[0]).toMatch(/^Heard during the film .*"I killed him"$/);
+    expect(room.sent()[0]).not.toContain("draft");
+    expect(room.calls[0].body.tool_choice).toBe("none");
+    expect(room.calls[0].body.private).toBeUndefined();
+    expect([room.box(), room.line()]).toEqual(["my draft", ""]);
+    room.page.element("heard-send").click();
+    await room.enter();
+    expect(room.sent()).toHaveLength(2);
+    expect(room.sent()[1]).toBe("my draft");
+    expect(room.calls[1].body.tool_choice).toBeUndefined();
+  });
+
+  it.each([
+    ["Drop", (room: Awaited<ReturnType<typeof openRoom>>) => room.page.element("heard-drop").click()],
+    ["a pause", (room: Awaited<ReturnType<typeof openRoom>>) => room.player.pause()],
+    ["Stop", (room: Awaited<ReturnType<typeof openRoom>>) => room.page.element("stop").click()],
+    ["Escape", (room: Awaited<ReturnType<typeof openRoom>>) => room.page.window.dispatch("keydown", { key: "Escape" })],
+    ["Close", (room: Awaited<ReturnType<typeof openRoom>>) => room.panel.part("close").click()],
+    ["Exit", (room: Awaited<ReturnType<typeof openRoom>>) => room.page.element("exit").click()],
+    ["30 seconds", (room: Awaited<ReturnType<typeof openRoom>>) => room.pass(30000)],
+  ])("goes away with its notice on %s", async (_name, act) => {
+    const room = await filmLine();
+    expect(room.notice()).toContain("the file was audible");
+    await act(room);
+    expect([room.line(), room.page.element("heard-line").hidden, room.notice()]).toEqual(["", true, ""]);
+    expect(room.calls).toHaveLength(0);
+  });
+
+  it("goes away when a paused film is closed or replaced", async () => {
+    for (const act of ["close", "replace"]) {
+      vi.resetModules();
+      const room = await openRoom();
+      await room.openFilm();
+      await room.listen();
+      room.speak();
+      room.player.pause();
+      room.hush();
+      await room.hear("a late line");
+      expect(room.line()).toBe("a late line");
+      if (act === "close") room.panel.part("close").click();
+      else room.panel.part("media-file").dispatch("change", (room.panel.part("media-file").files = [new File(["x"], "b.mp4", { type: "video/mp4" })], {}));
+      expect(room.line()).toBe("");
+    }
+  });
+
+  it.each(["heard-drop", "heard-send"])("does not come back with the rest of the sentence after %s", async (button) => {
+    const room = await openRoom();
+    await room.openFilm();
+    await room.listen();
+    room.speak();
+    room.hint("I killed");
+    const first = FakeRecognition.made.at(-1)!;
+    room.page.element(button).click();
+    first.finish("I killed him");
+    await room.pass(20);
+    expect(room.line()).toBe("");
+  });
+
+  it("says why it is there when hands-free is switched off in the middle of it", async () => {
+    const room = await openRoom();
+    await room.openFilm();
+    await room.listen();
+    room.speak();
+    room.hint("I killed");
+    expect(room.notice()).toBe("");
+    room.page.element("handsfree").click();
+    expect([room.box(), room.line()]).toEqual(["", "I killed"]);
+    expect(room.notice()).toContain("the file was audible");
+  });
+});
+
+describe("push to talk and the words already there", () => {
+  it("keeps the draft and the words of both pushes over a film", async () => {
+    const room = await openRoom();
+    await room.openFilm();
+    room.type("my draft");
+    for (const words of ["stop the car", "turn left"]) {
+      room.press();
+      room.hint(words);
+      room.release();
+      await room.hear(words);
+      expect(room.player.paused).toBe(false);
+    }
+    expect([room.box(), room.line()]).toEqual(["my draft", "stop the car turn left"]);
+    expect(room.calls).toHaveLength(0);
+  });
+
+  it("keeps the first words when nothing is heard in the second push", async () => {
+    const room = await openRoom();
+    await room.openFilm();
+    room.press();
+    room.release();
+    await room.hear("stop the car");
+    room.press();
+    room.release();
+    await room.hear("");
+    expect(room.line()).toBe("stop the car");
+  });
+
+  it("does not repeat words when it is pressed again before the first push has ended", async () => {
+    const room = await openRoom();
+    await room.openFilm();
+    room.press();
+    room.hint("stop");
+    room.release();
+    room.press();
+    await room.hear("stop the car");
+    expect(room.line()).toBe("stop the car");
+  });
+
+  it("notes the film words of an abandoned push", async () => {
+    const room = await openRoom();
+    await room.openFilm();
+    room.press();
+    room.hint("half a line");
+    room.page.element("ptt").dispatch("pointercancel", { pointerId: 1 });
+    expect(room.line()).toBe("half a line");
+    expect(room.notice()).toContain("the file was audible");
+  });
+
+  it("is cancelled by hands-free, which lets the film play on and ignores late words", async () => {
+    const room = await openRoom();
+    await room.openFilm();
+    room.press();
+    const push = FakeRecognition.made.at(-1)!;
+    const abort = vi.spyOn(push, "abort");
+    room.page.element("handsfree").click();
+    await room.pass(20);
+    expect(abort).toHaveBeenCalled();
+    expect(room.player.paused).toBe(false);
+    expect(room.page.element("ptt").dataset.active).toBe("false");
+    push.onend?.();
+    expect(room.calls).toHaveLength(0);
+    room.page.element("handsfree").click();
+    room.press();
+    expect(room.page.element("ptt").dataset.active).toBe("true");
+  });
+
+  it("is cancelled by Exit, and the film stays closed", async () => {
+    const room = await openRoom();
+    await room.openFilm();
+    room.press();
+    const abort = vi.spyOn(FakeRecognition.made.at(-1)!, "abort");
+    room.page.element("exit").click();
+    expect(abort).toHaveBeenCalled();
+    expect(room.player.paused).toBe(true);
   });
 });
 

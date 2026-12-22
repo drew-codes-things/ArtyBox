@@ -25,6 +25,8 @@ function panelRig() {
     unlockAudio: () => undefined,
     showNotice: () => undefined,
     onFailed: () => undefined,
+    onFilmPaused: () => undefined,
+    onFilmClosed: () => undefined,
   };
   const together = setupTogether(options as unknown as TogetherOptions);
   const avatar = { bodyHeld: false, lookYaw: 0, root: { rotation: { y: 0, z: 0 } } };
@@ -58,6 +60,34 @@ describe("the body beside the player", () => {
     together.close();
     animate();
     expect(avatar.root.rotation.y).toBeCloseTo(1);
+  });
+});
+
+describe("the subtitle notice", () => {
+  const cues = "00:00:01.000 --> 00:00:02.000\none\n\n00:00:03.000 --> 00:00:04.000\ntwo\n";
+
+  it.each([
+    ["how many lines were added", cues, "2 subtitle lines added from film.srt."],
+    ["that a file has none", "just words", "No subtitle lines were found in that file."],
+  ])("says %s", async (_what, text, expected) => {
+    const { page, options } = panelRig();
+    options.toggle.click();
+    const panel = page.panels[0];
+    const choose = (name: string, file: File) => {
+      panel.part(name).files = [file];
+      panel.part(name).dispatch("change");
+    };
+    choose("media-file", new File(["x"], "film.mp4", { type: "video/mp4" }));
+    choose("subtitle-file", new File([text], "film.srt"));
+    await vi.waitFor(() => expect(panel.part("status").textContent).toBe(expected));
+  });
+
+  it("asks for the film first", () => {
+    const { page, options } = panelRig();
+    options.toggle.click();
+    page.panels[0].part("subtitle-file").files = [new File([cues], "film.srt")];
+    page.panels[0].part("subtitle-file").dispatch("change");
+    expect(page.panels[0].part("status").textContent).toContain("Open the video or music first");
   });
 });
 

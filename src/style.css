@@ -92,7 +92,7 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
   overflow-y: auto;
 }
 
-.outfit-ask {
+.outfit-ask, .heard-line {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -105,7 +105,7 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
   border-radius: 12px;
 }
 
-.outfit-ask p { margin: 0; overflow-wrap: anywhere; }
+.outfit-ask p, .heard-line p { margin: 0; overflow-wrap: anywhere; }
 
 .sr-only {
   position: absolute;

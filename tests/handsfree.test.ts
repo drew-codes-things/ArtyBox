@@ -68,6 +68,7 @@ function rig() {
   const reply = { on: false, text: "" };
   const film = { on: false };
   const heldAsFilm: boolean[] = [];
+  const shown: [string, boolean][] = [];
   const clock = { now: 0 };
   const talkOver = vi.fn(() => {
     reply.on = false;
@@ -91,7 +92,7 @@ function rig() {
     },
     filmAudible: () => film.on,
     onMuted: (is) => muted.push(is),
-    onTranscript: () => undefined,
+    onTranscript: (text, asFilm) => shown.push([text, asFilm]),
     onState: (state) => states.push(state),
     onProblem: (problem) => problems.push(problem),
     onWorking: () => undefined,
@@ -110,7 +111,7 @@ function rig() {
   const speak = (milliseconds = 1000) => feed(syllables(VOICE, SILENCE, milliseconds));
   const hush = () => feed(frames(SILENCE, END_SILENCE_MS + 100));
   const finish = (text: string) => recognizer().handlers.onEnd(text);
-  return { handsFree, mics, recognizers, recognizer, states, problems, sent, held, muted, reply, film, heldAsFilm, clock, talkOver, feed, open, speak, hush, finish };
+  return { handsFree, mics, recognizers, recognizer, states, problems, sent, held, muted, reply, film, heldAsFilm, shown, clock, talkOver, feed, open, speak, hush, finish };
 }
 
 describe("hands-free voice", () => {
@@ -526,6 +527,58 @@ describe("hands-free voice beside a playing file", () => {
     room.finish("second half");
     expect(room.sent).toEqual([]);
     expect(room.held).toEqual(["first half second half"]);
+  });
+
+  it("keeps the film flag over a restart when the file only joined in after the first word", async () => {
+    const room = rig();
+    await room.open();
+    room.speak();
+    room.film.on = true;
+    room.speak(200);
+    room.film.on = false;
+    room.finish("first half");
+    room.recognizer().handlers.onTranscript("second", false);
+    room.speak();
+    room.hush();
+    room.finish("second half");
+    expect(room.shown).toEqual([["first half second", true]]);
+    expect(room.sent).toEqual([]);
+    expect(room.held).toEqual(["first half second half"]);
+  });
+
+  it("forgets the words of a dropped film line and goes on with the later ones", async () => {
+    const room = rig();
+    await room.open();
+    room.film.on = true;
+    room.speak();
+    const first = room.recognizer();
+    first.handlers.onTranscript("a film", false);
+    room.handsFree.skipFilmLine();
+    expect(first.cancelled).toBe(true);
+    first.handlers.onEnd("a film line");
+    room.film.on = false;
+    room.speak(200);
+    room.hush();
+    room.finish("and more");
+    expect(room.sent).toEqual([]);
+    expect(room.held).toEqual(["and more"]);
+  });
+
+  it("does not skip words that are not from the film or not shown yet", async () => {
+    const room = rig();
+    await room.open();
+    room.speak();
+    room.recognizer().handlers.onTranscript("my words", false);
+    room.handsFree.skipFilmLine();
+    room.hush();
+    room.finish("my words");
+    expect(room.sent).toEqual(["my words"]);
+    room.film.on = true;
+    room.speak();
+    room.handsFree.skipFilmLine();
+    room.hush();
+    room.finish("a film line");
+    expect(room.held).toEqual(["a film line"]);
   });
 
   it("holds when recognition never ends", async () => {

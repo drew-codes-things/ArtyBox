@@ -28,7 +28,7 @@ export interface HandsFreeDeps {
   hold(text: string, film: boolean): void;
   filmAudible(): boolean;
   onMuted(muted: boolean): void;
-  onTranscript(text: string): void;
+  onTranscript(text: string, film: boolean): void;
   onState(state: HandsFreeState): void;
   onProblem(problem: HandsFreeProblem): void;
   onWorking(): void;
@@ -130,6 +130,13 @@ export class HandsFree {
     this.mic = null;
     this.endSession();
     this.show("off");
+  }
+
+  skipFilmLine(): void {
+    const session = this.session;
+    if (!session?.film || !(session.carried || session.latest)) return;
+    this.endSession();
+    this.beginSession("", session.echo, this.detector.isHearing());
   }
 
   private fail(problem: HandsFreeProblem): void {
@@ -253,7 +260,7 @@ export class HandsFree {
   private transcribed(session: Session, text: string): void {
     if (session !== this.session || !session.spoke) return;
     session.latest = text;
-    this.deps.onTranscript(joined(session.carried, text));
+    this.deps.onTranscript(joined(session.carried, text), session.film);
   }
 
   private recognized(session: Session, text: string): void {

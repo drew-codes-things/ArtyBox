@@ -48,6 +48,8 @@ export interface TogetherOptions extends Omit<CommentaryDeps, "onDropped" | "onF
   unlockAudio(): void;
   showNotice(message: string): void;
   onFailed(message: string): void;
+  onFilmPaused(): void;
+  onFilmClosed(): void;
 }
 
 export interface Together {
@@ -116,6 +118,7 @@ export function setupTogether(options: TogetherOptions): Together {
   function close(): void {
     window.clearInterval(timer);
     watch.close();
+    options.onFilmClosed();
     panel.hidden = true;
     delete document.body.dataset.together;
     options.toggle.setAttribute("aria-expanded", "false");
@@ -141,6 +144,7 @@ export function setupTogether(options: TogetherOptions): Together {
         status.textContent = NOT_MEDIA_NOTICE;
         return;
       }
+      options.onFilmClosed();
       status.textContent = media.name;
     }
     if (subtitles) void addSubtitles(subtitles).catch((error: Error) => options.showNotice(`Could not read the subtitles: ${error.message}`));
@@ -181,6 +185,7 @@ export function setupTogether(options: TogetherOptions): Together {
     watch.noteStopped();
     if (watch.isWaitingToSpeak()) status.textContent = "";
     watch.interrupt();
+    options.onFilmPaused();
   });
   player.addEventListener("seeking", () => watch.interrupt());
   player.addEventListener("play", () => watch.noteStarted());
