@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createServer } from "vite";
 import { connect, sleep } from "./cdp.mjs";
 import { createFakeBrain } from "./fake-brain.mjs";
+import { checkBadgeTouchAndPhoto } from "./smoke-companion.mjs";
 
 const BRAIN_PORT = Number(process.env.SMOKE_BRAIN_PORT ?? 8788);
 const SITE_PORT = Number(process.env.SMOKE_SITE_PORT ?? 5199);
@@ -383,7 +384,7 @@ async function connectionPhase(cdp, keyed) {
 }
 
 async function main() {
-  const { server: brainServer, requests, stats, speeches } = createFakeBrain({ delayMs: 40, speakMsPerChar: SPOKEN_MS_PER_CHAR });
+  const { server: brainServer, requests, stats, speeches } = createFakeBrain({ delayMs: 40, speakMsPerChar: SPOKEN_MS_PER_CHAR, toolHoldMs: 3000 });
   const brain = { requests, stats, speeches };
   const { server: keyedServer, requests: keyedRequests } = createFakeBrain({ delayMs: 20, apiKey: BRAIN_KEY });
   const keyed = { requests: keyedRequests };
@@ -404,6 +405,8 @@ async function main() {
     await run(session.cdp, brain, "scene");
     await run(session.cdp, brain, "portrait");
     await phone(session.cdp);
+    await openPage(session.cdp, DESKTOP, false);
+    await checkBadgeTouchAndPhoto(session.cdp, check);
     await checkBackgrounds(session.cdp);
     await connectionPhase(session.cdp, keyed);
   } catch (error) {
