@@ -3,6 +3,7 @@ import { Avatar, type AvatarState } from "./avatar";
 import { AudioQueue } from "./audio";
 import { setupHandsFree, type HandsFreeSwitch } from "./handsfreeui";
 import { setupHealthLight } from "./healthlight";
+import { setupJobHelper } from "./helper/setup";
 import { micTrouble } from "./health";
 import { recognitionProblem } from "./handsfree";
 import { SpokenBox } from "./spokenbox";
@@ -1023,6 +1024,7 @@ async function boot(): Promise<void> {
   fillBackgroundChoices();
   wireControls();
   setupVoiceSwitch(setupPushToTalk());
+  setupJobHelper({ config: () => config, settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS), inRoom: () => presence.inRoom });
   dom.reduced.checked = reducedMotion.value;
   showCaption(dom.captions, GREETING);
   announce([GREETING]);

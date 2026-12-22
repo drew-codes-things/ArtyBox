@@ -115,3 +115,17 @@ describe("status light and its explanation", () => {
     expect(block).toMatch(/\.health-panel\s*\{\s*top:\s*15\.5rem/);
   });
 });
+
+describe("job helper", () => {
+  it("never takes a click or a drag and sits above the bottom stack, not over it", () => {
+    const body = ruleBody(".helper");
+    expect(body).toMatch(/pointer-events:\s*none/);
+    expect(body).toMatch(/bottom:\s*calc\(100% \+ 8px\)/);
+  });
+
+  it("stands still with reduced motion and is not drawn behind the exit screen", () => {
+    expect(CSS).toMatch(/body:has\(#reduced-motion:checked\) \.helper-figure \{ animation: none; \}/);
+    expect(CSS).toMatch(/body:has\(#exited:not\(\[hidden\]\)\) \.helper \{ display: none; \}/);
+    expect(HTML).toMatch(/id="job-helper"/);
+  });
+});

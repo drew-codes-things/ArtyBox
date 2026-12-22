@@ -261,6 +261,55 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
 .handsfree[data-state="listening"]::before, .handsfree[data-state="hearing"]::before { content: "\25CF  "; color: var(--good); }
 .handsfree[data-state="hearing"] { background: rgba(122, 224, 160, 0.3); }
 
+.helper {
+  position: absolute;
+  left: 1rem;
+  bottom: calc(100% + 8px);
+  width: min(15rem, 46vw);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 0.35rem;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.helper[data-size="none"] { visibility: hidden; }
+.helper-bubbles { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 0.35rem; min-height: 0; overflow: hidden; }
+
+.helper-bubble {
+  flex: none;
+  margin: 0;
+  max-width: 100%;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  background: var(--panel-solid);
+  border: 1px solid var(--edge);
+  border-radius: 12px 12px 12px 3px;
+}
+
+.helper[data-size="small"] .helper-bubble:not(:last-child) { display: none; }
+.helper-figure { flex: none; width: 4.5rem; height: auto; animation: helper-bob 3s ease-in-out infinite; }
+.helper[data-size="small"] .helper-figure { width: 2.5rem; }
+.helper-body { fill: #2a3566; stroke: var(--accent); stroke-width: 2; }
+.helper-stalk { stroke: var(--accent); stroke-width: 2; }
+.helper-spark { fill: var(--accent); }
+.helper-shadow { fill: rgba(0, 0, 0, 0.35); }
+.helper-face { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; }
+.helper-figure[data-mood="happy"] .helper-spark { fill: var(--good); }
+.helper-figure[data-mood="worried"] .helper-spark { fill: var(--danger); }
+.helper-figure[data-mood="surprised"] .helper-spark { fill: #ffd479; }
+
+@keyframes helper-bob {
+  50% { transform: translateY(-4px); }
+}
+
+body:has(#reduced-motion:checked) .helper-figure { animation: none; }
+body:has(#exited:not([hidden])) .helper { display: none; }
+
 [hidden] { display: none !important; }
 
 @media (max-width: 600px) {
