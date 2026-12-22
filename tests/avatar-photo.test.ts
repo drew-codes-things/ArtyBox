@@ -114,6 +114,26 @@ describe("freezing for a photo", () => {
   });
 });
 
+describe("lip-sync while a photo pose holds", () => {
+  const speaking = { aa: 0.8, ih: 0, ou: 0, ee: 0, oh: 0 };
+
+  it("keeps the mouth of the frozen moment and follows the voice again afterwards", () => {
+    const { avatar, weights } = loaded();
+    avatar.setMouth(speaking);
+    run(avatar, 0.5);
+    avatar.holdForPhoto({ pose: "current", expression: "current" });
+    avatar.setMouth({ aa: 0, ih: 0, ou: 0.6, ee: 0, oh: 0 });
+    run(avatar, 0.5);
+    expect([weights.get("aa"), weights.get("ou")]).toEqual([0.8, 0]);
+    avatar.holdForPhoto({ pose: "current", expression: "neutral" });
+    run(avatar, 0.5);
+    expect([weights.get("aa"), weights.get("ou")]).toEqual([0, 0]);
+    avatar.releasePhoto();
+    run(avatar, 0.5);
+    expect([weights.get("aa"), weights.get("ou")]).toEqual([0, 0.6]);
+  });
+});
+
 describe("a character that loads in photo mode", () => {
   it("is held with its arms down, not in the model's rest pose", () => {
     const avatar = new Avatar({ reducedMotion: true });
