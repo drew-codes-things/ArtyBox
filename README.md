@@ -115,7 +115,7 @@ Speech recognition is the browser's, so your browser may send the audio to its o
 
 While background jobs or agents run, a small second character appears above the bottom left corner with two speech bubbles: the job's title and a short fixed phrase. It looks thoughtful while a job runs, happy on a result, worried on a problem and surprised on a question or approval. A question or approval only says to answer where the job was started: the helper has no buttons, makes no sound and grants nothing. Several jobs are summed up in one bubble, with the most urgent one below. A result stays for 8 seconds, then the helper goes away when nothing is left. On a narrow phone it keeps to the left third so the face stays free. On a short screen it shrinks to one bubble, and it hides when there is no room between the top bar and the bottom controls; if something is waiting for you then, a small count appears beside the status light and pressing it lists the jobs. Screen readers hear only a new approval and a finish. **Job helper** in the menu switches it off, which also stops the polling; reduced motion stops it bobbing.
 
-It needs a server that sends the job list described in [docs/jobs.md](docs/jobs.md). Today's Arty brain does not, so with it nothing is shown. Plain chat servers are never asked.
+It needs a server that sends the job list described in [docs/jobs.md](docs/jobs.md). The Arty brain sends it; one from before 22 December 2026 does not, so with it nothing is shown. Plain chat servers are never asked.
 
 ### Status light
 
