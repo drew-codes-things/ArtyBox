@@ -43,7 +43,7 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Mute, Stop (also Escape) and Exit. Each one silences the voice at once; Stop and Exit also drop the sentences still waiting, and Mute shows the rest of the reply as captions only. Exit makes the whole page inert, so nothing behind the "You left ArtyBox" screen can be focused, sent or used to open the microphone.
 - Captions are capped in height and scroll to the newest text. Screen readers hear one sentence at a time from a separate live region, not every revealed character.
 - Character states: listening (breathing, glances, blinking), thinking (small head tilt, "checking" gesture when the stream reports a tool call), speaking (the mouth follows the real audio through the `AudioQueue` analyser, with text-timed visemes when a sentence has no voice), and a light face expression for each spoken sentence.
-- [Status badge](#status-badge) over the character's head.
+- [Status badge](#status-badge) over the character's head, [touch reactions](#touch-reactions) and a [photo mode](#photo-mode).
 - Procedural idle and gestures (tilt, check, wave, bounce) with no clip files needed. VRMA clips override them when present.
 - Reduced motion option (defaults to the OS setting) and a static portrait plus captions mode for slow devices.
 - One interruption function that stops audio, mouth and the reply stream together and records how much was spoken.
@@ -57,6 +57,20 @@ A small icon over the character's head shows what is going on: three dots (think
 It appears when a message is sent, changes with the tool names in the reply stream and goes away when the reply text arrives. Each icon stays at least 0.7 seconds so quick changes do not flicker. Stop, Escape, Exit, an error, a failed request and going offline clear it at once. The Status badge box in the menu turns it off (saved as `artybox.status-badge`). Portrait mode has no badge.
 
 The badge can only show tools the stream names. A brain that runs its tools on the server without naming them in the stream (the Arty brain does this today) shows the thinking icon until the reply starts.
+
+---
+
+## Touch reactions
+
+Tap or click the character: the head, an arm or hand, and the body (including legs) each get their own face and movement. Touch, mouse and pen all work. A drag still turns the camera and is not a tap, and neither is a press longer than 0.6 seconds or a two-finger pinch. A second tap while a reaction is running does nothing. While the character is speaking, the face and mouth are left to the speech and only the body moves. Reduced motion makes the movement much smaller. A VRMA clip that is playing keeps control of the body, so only the face reacts.
+
+Keyboard and screen reader users get the same three reactions from the Pat head, Tap arm and Poke body buttons, which show when focused, and each reaction is announced.
+
+---
+
+## Photo mode
+
+Photo mode (in the menu) hides the interface and holds the character still. Choose the pose (as it was, relaxed, wave, head tilt, cheer), the expression (as it was, neutral, happy, sad, surprised) and the backdrop (the scene, a plain colour or see-through), move the camera with the usual drag, wheel and camera buttons, then Save photo downloads a PNG the size of the view. Nothing is uploaded. Done or Escape puts the pose, expression, backdrop and camera back. A reply that is being spoken carries on. Photo mode needs the 3D view with a character loaded.
 
 ---
 
@@ -150,7 +164,7 @@ npm run build   typecheck and production build
 npm run smoke   headless Chrome (CDP) against the fake brain
 ```
 
-The smoke test needs Chrome or Chromium on PATH (or `CHROME_BIN`). On macOS it uses `/Applications/Google Chrome.app`; set `CHROME_BIN` to use another Chromium based browser. Set `SMOKE_SHOTS=/some/dir` to save screenshots. It runs the scene mode, the portrait mode and a 390 by 844 phone layout: AI badge visible, caption cap, Load VRM by keyboard, send, Stop, tool event, Exit mid-reply (stream hung up, room inert, no microphone), and the request history after Exit.
+The smoke test needs Chrome or Chromium on PATH (or `CHROME_BIN`). On macOS it uses `/Applications/Google Chrome.app`; set `CHROME_BIN` to use another Chromium based browser. Set `SMOKE_SHOTS=/some/dir` to save screenshots. It runs the scene mode, the portrait mode and a 390 by 844 phone layout: AI badge visible, caption cap, Load VRM by keyboard, send, Stop, tool event, status badge, taps, photo mode, Exit mid-reply (stream hung up, room inert, no microphone), and the request history after Exit.
 
 The unit tests run a real `vite build` of this project with a fake key set and assert that `dist/` has no key, model or local config, and build a small temporary project that holds a fake VRM, VRMA and config in the same places to check that none of them is copied or deleted, that a VRM in `public/` fails the build, and that `--outDir ../site` and `--outDir public` are refused without touching anything.
 
@@ -177,7 +191,7 @@ ArtyBox is a web page, so it runs on a Mac in a current Safari, Chrome or Firefo
 - `src/main.ts` page wiring. `src/recognition.ts` push-to-talk. `src/presence.ts` Exit gate. `src/announcer.ts` sentence-wise screen reader text. `src/captions.ts`, `src/framing.ts` (close-up camera from the head bone), `src/latest.ts` (newest VRM load wins).
 - `build/dist-guard.ts` the Vite plugin that checks `dist/` and refuses unsafe output folders. `build/dev-local.ts` serves `local-assets/` and `config.local.json` in dev only. `src/connection.ts` key and address prompts logic.
 
-- `src/activity.ts` what the badge shows, `src/statusbadge.ts` and `src/badgeplace.ts` draw and place it, `src/bodyshapes.ts` finds the head on screen.
+- `src/activity.ts` what the badge shows, `src/statusbadge.ts` and `src/badgeplace.ts` draw and place it. `src/tap.ts`, `src/bodyarea.ts`, `src/reactions.ts` and `src/touch.ts` touch reactions. `src/bodyshapes.ts` the head and limbs on screen. `src/photo.ts` and `src/photomode.ts` photo mode.
 
 Add-ons (your own characters, animations, items and outfits) are described in [docs/addons.md](docs/addons.md).
 

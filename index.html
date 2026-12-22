@@ -31,6 +31,7 @@
         <button type="button" id="addons-toggle" aria-expanded="false" aria-controls="addons">Add-ons</button>
         <button type="button" id="connection">Connection</button>
         <label class="check"><input type="checkbox" id="status-badge-setting" /> Status badge</label>
+        <button type="button" id="photo-open">Photo mode</button>
         <input type="file" id="vrm-file" accept=".vrm" hidden />
       </div>
       <p id="status" class="status" role="status" aria-live="polite">Listening</p>
@@ -68,6 +69,43 @@
         <button type="button" id="turn-right" aria-label="Turn view right">&#8631;</button>
         <button type="button" id="view-reset" aria-label="Reset view">Reset</button>
       </div>
+      <div id="touch-keys" class="touch-keys" role="group" aria-label="Touch the character">
+        <button type="button" data-touch="head">Pat head</button>
+        <button type="button" data-touch="arm">Tap arm</button>
+        <button type="button" data-touch="body">Poke body</button>
+      </div>
+      <p id="touch-announcer" class="sr-only" role="status" aria-live="polite"></p>
+      <section id="photo-panel" class="photo-panel" aria-label="Photo mode" hidden>
+        <label>Pose
+          <select id="photo-pose">
+            <option value="current">As it was</option>
+            <option value="relaxed">Relaxed</option>
+            <option value="wave">Wave</option>
+            <option value="tilt">Head tilt</option>
+            <option value="cheer">Cheer</option>
+          </select>
+        </label>
+        <label>Expression
+          <select id="photo-expression">
+            <option value="current">As it was</option>
+            <option value="neutral">Neutral</option>
+            <option value="happy">Happy</option>
+            <option value="sad">Sad</option>
+            <option value="surprised">Surprised</option>
+          </select>
+        </label>
+        <label>Backdrop
+          <select id="photo-backdrop">
+            <option value="scene">Scene</option>
+            <option value="plain">Plain colour</option>
+            <option value="clear">See-through</option>
+          </select>
+        </label>
+        <label id="photo-color-field" hidden>Colour <input type="color" id="photo-color" value="#5a6a9a" /></label>
+        <button type="button" id="photo-save">Save photo</button>
+        <button type="button" id="photo-close">Done</button>
+        <p id="photo-status" role="status" aria-live="polite"></p>
+      </section>
       <p id="captions" class="captions" aria-hidden="true" data-testid="captions"></p>
       <p id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="false"></p>
       <form id="composer" class="composer" autocomplete="off">

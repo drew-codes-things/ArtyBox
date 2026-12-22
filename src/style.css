@@ -244,6 +244,35 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
   stroke-linejoin: round;
 }
 
+.touch-keys:not(:focus-within) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.photo-panel {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--panel-solid);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  font-size: 0.9rem;
+}
+
+.photo-panel p { margin: 0; flex-basis: 100%; text-align: center; color: var(--dim); }
+.photo-panel p:empty { display: none; }
+
+body[data-photo="on"] :is(.bar, .addons, .status-badge, .notice, .captions, .composer, .touch-keys) { display: none !important; }
+
+body[data-backdrop="clear"] #stage { background: repeating-conic-gradient(#3a3d52 0 25%, #2a2c3e 0 50%) 0 0 / 24px 24px; }
+
 [hidden] { display: none !important; }
 
 @media (max-width: 600px) {

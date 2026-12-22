@@ -63,6 +63,7 @@ export class BackgroundHost {
   private currentId: BackgroundId | null = null;
   private currentLedger = new Ledger();
   private stillApplied = false;
+  private hiddenScenery: { objects: THREE.Object3D[]; fog: THREE.Scene["fog"] } | null = null;
 
   constructor(private readonly scene: THREE.Scene, private readonly entries: readonly BackgroundEntry[] = BACKGROUNDS) {}
 
@@ -116,6 +117,19 @@ export class BackgroundHost {
     return next.clearColor;
   }
 
+  setSceneryHidden(hidden: boolean): void {
+    if (hidden && !this.hiddenScenery && this.current) {
+      const objects = this.current.group.children.filter((child) => child.visible && !(child as THREE.Light).isLight);
+      for (const object of objects) object.visible = false;
+      this.hiddenScenery = { objects, fog: this.scene.fog };
+      this.scene.fog = null;
+    } else if (!hidden && this.hiddenScenery) {
+      for (const object of this.hiddenScenery.objects) object.visible = true;
+      this.scene.fog = this.hiddenScenery.fog;
+      this.hiddenScenery = null;
+    }
+  }
+
   update(frame: BackgroundFrame): void {
     if (frame.reduced) {
       if (this.stillApplied) return;
@@ -145,6 +159,7 @@ export class BackgroundHost {
   }
 
   private clear(): void {
+    this.setSceneryHidden(false);
     if (this.current) this.scene.remove(this.current.group);
     this.scene.fog = null;
     this.releaseQueued();

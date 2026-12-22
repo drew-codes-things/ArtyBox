@@ -48,6 +48,8 @@ import { HoldTracker, abandonHold } from "./hold";
 import { GestureTracker } from "./gestures";
 import { ActivityTracker, watchActivity } from "./activity";
 import { StatusBadge } from "./statusbadge";
+import { wireTouch } from "./touch";
+import { PhotoMode } from "./photomode";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
 import type { VisibilityRules } from "./addons/outfit";
@@ -179,6 +181,25 @@ let lastSpoken = "";
 const audio = new AudioQueue();
 const activity = new ActivityTracker();
 const badge = new StatusBadge(element("status-badge"), dom.header, activity, element<HTMLInputElement>("status-badge-setting"), localStorage);
+const photo = new PhotoMode(
+  {
+    open: element<HTMLButtonElement>("photo-open"),
+    panel: element("photo-panel"),
+    pose: element<HTMLSelectElement>("photo-pose"),
+    expression: element<HTMLSelectElement>("photo-expression"),
+    backdrop: element<HTMLSelectElement>("photo-backdrop"),
+    color: element<HTMLInputElement>("photo-color"),
+    colorField: element("photo-color-field"),
+    save: element<HTMLButtonElement>("photo-save"),
+    close: element<HTMLButtonElement>("photo-close"),
+    status: element("photo-status"),
+  },
+  {
+    stage: () => (portraitOnly.value ? null : stage),
+    restoreOrbit: (orbit) => changeOrbit(() => orbit),
+    notice: showNotice,
+  },
+);
 const reducedMotion = { value: storedFlag(REDUCED_MOTION_KEY, prefersReducedMotion()) };
 const portraitOnly = { value: storedFlag(PORTRAIT_KEY, false) };
 const backgroundChoice: { value: BackgroundId } = { value: parseBackground(localStorage.getItem(BACKGROUND_KEY)) };
@@ -719,6 +740,13 @@ function wireCameraGestures(): void {
 
 function wireControls(): void {
   wireCameraGestures();
+  wireTouch({
+    canvas: dom.canvas,
+    keys: element("touch-keys"),
+    announcer: element("touch-announcer"),
+    stage: () => stage,
+    allowed: () => presence.inRoom && !photo.active && !portraitOnly.value,
+  });
   window.addEventListener("offline", () => activity.clear());
   dom.composer.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -727,7 +755,9 @@ function wireControls(): void {
   });
   dom.stop.addEventListener("click", presence.whenPresent(() => stopReply("stop")));
   window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && presence.inRoom) stopReply("stop");
+    if (event.key !== "Escape" || !presence.inRoom) return;
+    if (photo.active) photo.leave();
+    else stopReply("stop");
   });
   dom.exit.addEventListener("click", leaveRoom);
   dom.reenter.addEventListener("click", enterRoom);

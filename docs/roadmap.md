@@ -36,6 +36,15 @@ Remaining:
 - Streamed tool events: the brain's stream only reports client tool calls and a final step count, so live "checking" for server tools needs a stream event from the brain.
 - Visemes from real phonemes once a TTS provides timings.
 
+## Status badge, touch reactions, photo mode
+
+Done: see the README sections of the same names.
+
+Remaining:
+- Live badge icons for tools the brain runs on the server need a stream event from the brain that names them.
+- Try touch areas, the badge and saving a photo on a phone and a headset.
+- Saving a photo inside the Android app's WebView depends on the app handling downloads.
+
 ## Item 6: webcam switch
 
 Not started. Slot: a `src/camera.ts` module with an off-by-default switch in the toolbar.

@@ -3,6 +3,7 @@ import { BackgroundHost, applyBackground, type AppliedBackground, type Backgroun
 import { avatarClearDistance, closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "./framing";
 import { visibleArea } from "./visiblearea";
 import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type OrbitState } from "./orbit";
+import type { PhotoBackdrop } from "./photo";
 
 export type CameraMode = "close" | "full";
 
@@ -32,7 +33,7 @@ export class Room {
 
   constructor(canvas: HTMLCanvasElement, reducedMotion: boolean, background: BackgroundId) {
     this.reducedMotion = reducedMotion;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     try {
       this.setBackground(background);
@@ -46,8 +47,19 @@ export class Room {
 
   setBackground(id: BackgroundId): AppliedBackground {
     this.appliedBackground = applyBackground(this.background, id);
-    this.renderer.setClearColor(this.appliedBackground.clearColor);
+    this.renderer.setClearColor(this.appliedBackground.clearColor, 1);
     return this.appliedBackground;
+  }
+
+  setPhotoBackdrop(backdrop: PhotoBackdrop, plainColor: string): void {
+    this.background.setSceneryHidden(backdrop !== "scene");
+    if (backdrop === "plain") this.renderer.setClearColor(plainColor, 1);
+    else this.renderer.setClearColor(this.appliedBackground.clearColor, backdrop === "clear" ? 0 : 1);
+  }
+
+  snapshot(): Promise<Blob | null> {
+    this.renderer.render(this.scene, this.camera);
+    return new Promise((resolve) => this.renderer.domElement.toBlob(resolve, "image/png"));
   }
 
   frame(focusHeight: number, bodyHeight: number, extent: { bottom: number; top: number }): void {
