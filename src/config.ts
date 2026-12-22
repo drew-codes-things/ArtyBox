@@ -4,6 +4,7 @@ export interface RoomConfig {
   model: string;
   vrmUrl: string;
   plain?: boolean;
+  listsArty?: boolean;
   accessHeaders?: Record<string, string>;
   holdBody?: (body: string) => string;
   turnId?: string;

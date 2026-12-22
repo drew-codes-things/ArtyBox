@@ -50,6 +50,7 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Captions are capped in height and scroll to the newest text. Screen readers hear one sentence at a time from a separate live region, not every revealed character.
 - Character states: listening (breathing, glances, blinking), thinking (small head tilt, "checking" gesture when the stream reports a tool call), speaking (the mouth follows the real audio through the `AudioQueue` analyser, with text-timed visemes when a sentence has no voice), and a light face expression for each spoken sentence.
 - [Status badge](#status-badge) over the character's head, [touch reactions](#touch-reactions) and a [photo mode](#photo-mode).
+- Continue in ArtyBox: a chat app on another address can hand its conversation over with one button. ArtyBox asks first, shows it under Transcript and sends it along with your next message. The contract is in [docs/continue.md](docs/continue.md), a sender to try in [examples/continue](examples/continue).
 - Feelings and gestures that match what is said, sent by the server as tags in the reply or as events, and outfit changes that always ask first (see [Feelings, gestures and outfits](#feelings-gestures-and-outfits)).
 - Body movement while speaking: small arm, head, shoulder and torso beats follow the loudness of the voice (or the text timing when there is no voice), with nods and tilts at the end of sentences and a few words such as yes and no. It sits on top of the idle pose, gives way to gestures and animations, and ends on Stop. The Body movement picker (Off, Gentle, Normal, Lively) is saved in `localStorage` as `artybox.body-motion`; reduced motion turns it off.
 - Procedural idle and gestures (tilt, check, wave, bounce) with no clip files needed. VRMA clips override them when present.
@@ -265,6 +266,7 @@ In plain mode chat streams through `POST /v1/chat/completions` as usual, and the
 npm test        unit tests (vitest)
 npm run build   typecheck and production build
 npm run smoke   headless Chrome (CDP) against the fake brain
+npm run smoke:continue   headless Chrome, Continue in ArtyBox across origins, with hostile senders
 ```
 
 The smoke test needs Chrome or Chromium on PATH (or `CHROME_BIN`). On macOS it uses `/Applications/Google Chrome.app`; set `CHROME_BIN` to use another Chromium based browser. Set `SMOKE_SHOTS=/some/dir` to save screenshots. It runs the scene mode, the portrait mode and a 390 by 844 phone layout: AI badge visible, caption cap, Load VRM by keyboard, send, Stop, tool event, status badge, taps, photo mode, Exit mid-reply (stream hung up, room inert, no microphone), and the request history after Exit. It also runs hands-free, talk-over and the status light with a made-up microphone signal and recognizer; it never opens a real microphone and the browser is muted.
@@ -347,6 +349,7 @@ Hold-to-talk and hands-free need a speech recognition service. Whether they work
 - `src/speechdetect.ts` finds speech in loudness frames. `src/micinput.ts` the open microphone. `src/handsfree.ts` and `src/handsfreeui.ts` hands-free voice. `src/echo.ts` judges whether what was heard is the reply itself. `src/spokenbox.ts` shows speech in the message box without losing a draft. `src/turnreport.ts` tells the brain about a talk-over. `src/health.ts` and `src/healthlight.ts` the status light.
 - `src/helper/` the job helper: `feed.ts` the job list shape, `board.ts` phrases and what is shown, `watcher.ts` polling, `layout.ts` room on screen, `figure.ts` and `setup.ts` the drawing.
 - `src/scenery/mood.ts` scenery choice, mood timing and fading. `src/scenery/particles.ts` particle movement and limits. `src/scenery/layer.ts` draws them and tints the lights. `src/scenery/control.ts` the picker.
+- `src/continue/` Continue in ArtyBox: `offer.ts` the limits and cleaning, `handover.ts` the message exchange, `flow.ts` when to ask, `trusted.ts` allowed sites, `dialogs.ts` and `transcript.ts` what you see.
 - `src/main.ts` page wiring. `src/recognition.ts` push-to-talk. `src/presence.ts` Exit gate. `src/announcer.ts` sentence-wise screen reader text. `src/captions.ts`, `src/framing.ts` (close-up camera from the head bone), `src/latest.ts` (newest VRM load wins).
 - `output.html` and `src/mirror/` stream output: the view OBS loads, the checked message format, what may be shown and the panel. `build/mirror-relay.ts` passes it between the two, on this computer only.
 - `src/together/` together mode: `subtitles.ts`, `prompt.ts`, `commentary.ts` (when to speak), `duck.ts`, `motion.ts`, `watch.ts` (the open file), `listen.ts`, `panel.ts` (page wiring).

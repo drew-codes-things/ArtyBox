@@ -12,6 +12,7 @@ import { TurnReporter } from "./turnreport";
 import { fetchModels, ModelSelection, type BrainModel } from "./models";
 import { adaptConfig, inspectServer, parseServerSetting, plainWording, readServerChoice, saveServerChoice, SERVER_CHECK_WAIT_MS, STORED_MODEL_KEY } from "./server";
 import { SettleGate, streamAfterSettle } from "./session";
+import { setupContinue } from "./continue";
 import { SHELL_KEY_PROMPT, ServerNotAllowedError, ShellSession, shellBridge } from "./shell";
 import { SentenceAnnouncer } from "./announcer";
 import { showCaption } from "./captions";
@@ -272,6 +273,26 @@ const reducedMotion = { value: storedFlag(REDUCED_MOTION_KEY, prefersReducedMoti
 const portraitOnly = { value: storedFlag(PORTRAIT_KEY, false) };
 const backgroundChoice: { value: BackgroundId } = { value: parseBackground(localStorage.getItem(BACKGROUND_KEY)) };
 
+const continuing = setupContinue({
+  messages: () => conversation.history,
+  isPresent: () => presence.inRoom,
+  isOpen: () => conversation.history.length > 0 || conversation.isBusy(),
+  replace: (messages) => {
+    resetModelConversation();
+    conversation.history.push(...messages);
+  },
+  notify: showNotice,
+  toggleAfter: dom.connection,
+  panelBefore: dom.captions,
+  fallbackFocus: dom.message,
+  bar: dom.header,
+  closeMenu: () => {
+    const isOpen = dom.header.dataset.menu === "open";
+    if (isOpen) dom.toolsToggle.click();
+    return isOpen;
+  },
+});
+
 function announce(sentences: string[]): void {
   for (const sentence of sentences) dom.announcer.append(document.createTextNode(`${sentence} `));
 }
@@ -282,6 +303,7 @@ function setState(state: AvatarState): void {
   dom.status.textContent = STATE_LABELS[state];
   stage?.avatar.setState(state);
   dom.stop.hidden = !conversation.isBusy();
+  continuing.changed();
   together?.followSpeech();
 }
 
@@ -409,6 +431,7 @@ const conversation = new Conversation({
     onTurnStart: (aside) => {
       streamOutput.replyStarted();
       if (!aside) outfitAsk.dismiss();
+      continuing.turnStarted();
       announcer.reset();
       lastSpoken = "";
       dom.announcer.textContent = "";
@@ -760,6 +783,7 @@ function resetModelConversation(): void {
   lastSpoken = "";
   dom.announcer.textContent = "";
   showCaption(dom.captions, "");
+  continuing.cleared();
   streamOutput.clearCaption();
 }
 
@@ -1211,7 +1235,9 @@ function wireControls(): void {
     const open = dom.header.dataset.menu !== "open";
     dom.header.dataset.menu = open ? "open" : "closed";
     dom.toolsToggle.setAttribute("aria-expanded", String(open));
-    if (open) void fillModelChoices();
+    if (!open) return;
+    continuing.menuOpened();
+    void fillModelChoices();
   });
   dom.reduced.addEventListener("change", () => setReducedMotion(dom.reduced.checked));
   dom.portraitMode.addEventListener("change", () => setPortraitMode(dom.portraitMode.checked));
@@ -1442,6 +1468,7 @@ async function boot(): Promise<void> {
   showCaption(dom.captions, GREETING);
   announce([GREETING]);
   await connect();
+  continuing.announce();
   setPortraitMode(portraitOnly.value);
   if (!portraitOnly.value && config) await loadModel(config.vrmUrl, null, OWN_AVATARS.model);
   document.body.dataset.ready = "true";
