@@ -313,6 +313,14 @@ export class Avatar {
     return this.clipIsDriving() && this.activeAction?.getClip().name === "wave";
   }
 
+  needsWholeBody(): boolean {
+    if (this.gesture) return BIG_GESTURES.has(this.gesture.name);
+    if (!this.activeAction?.isRunning()) return false;
+    const clip = this.activeAction.getClip();
+    const bigGesture = [...BIG_GESTURES].some((name) => this.clips.get(name) === clip);
+    return bigGesture || [...this.userClips.values()].includes(clip);
+  }
+
   hasClip(name: string): boolean {
     return this.clips.has(name);
   }
@@ -385,7 +393,25 @@ export class Avatar {
     const hips = vrm.humanoid.getNormalizedBoneNode("hips");
     if (!upper || !lower || !hand || !hips) return 0;
     if (this.armRests.right.upper > MAX_REST_UPPER_FOR_SPREAD) return 0;
-    vrm.scene.updateMatrixWorld(true);
+    return this.withStraightBody(() => this.spreadFromShape(vrm, upper, lower, hand, hips));
+  }
+
+  private withStraightBody<Result>(measure: () => Result): Result {
+    const position = this.root.position.clone();
+    const rotation = this.root.rotation.clone();
+    this.root.position.set(0, 0, 0);
+    this.root.rotation.set(0, 0, 0);
+    this.root.updateMatrixWorld(true);
+    try {
+      return measure();
+    } finally {
+      this.root.position.copy(position);
+      this.root.rotation.copy(rotation);
+      this.root.updateMatrixWorld(true);
+    }
+  }
+
+  private spreadFromShape(vrm: VRM, upper: THREE.Object3D, lower: THREE.Object3D, hand: THREE.Object3D, hips: THREE.Object3D): number {
     const shoulder = upper.getWorldPosition(new THREE.Vector3());
     const armLength = lower.position.length() + hand.position.length();
     const centre = hips.getWorldPosition(new THREE.Vector3()).x;
