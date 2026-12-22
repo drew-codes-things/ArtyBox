@@ -138,6 +138,14 @@ describe("a described move on the character", () => {
     expect(farthestArm(avatar, 2)).toBeLessThan(0.1);
   });
 
+  it("ends when the character is taken away", async () => {
+    const avatar = await loaded();
+    avatar.playMove(STRETCH);
+    run(avatar, 1);
+    avatar.dispose();
+    expect(avatar.isGesturing()).toBe(false);
+  });
+
   it("gives way to an animation", async () => {
     const avatar = await loaded();
     avatar.playMove(STRETCH);

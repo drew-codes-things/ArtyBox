@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isMirroredFrame } from "../src/wave";
+import { measureBody } from "../src/moves/solve";
 import { EXAMPLE_MOVES } from "../src/moves/examples";
 import { HAND_TARGETS, MOVE_LIMITS, parseMove, type Move } from "../src/moves/format";
 import { MAX_TURN_PER_SECOND, MovePlayer } from "../src/moves/player";
@@ -217,6 +218,97 @@ describe("the motion of a move", () => {
     const taken = head.quaternion.clone();
     player.cancel();
     expect(head.quaternion.equals(taken)).toBe(true);
+  });
+});
+
+describe("the limits of the player", () => {
+  const TURN_PER_SECOND = 4;
+  const KNEES_PER_SECOND = 2;
+  const SWAY_PER_SECOND = 4;
+  const THIGH_AT_FULL_CROUCH = 0.55;
+  const HIPS_AT_FULL_SWAY = 0.07;
+  const LONGEST_FRAME = 0.1;
+  const SLACK = 1.001;
+  const turnedHead: Move = { steps: [{ seconds: 1, head: { turn: 60, nod: 0, tilt: 0 } }] };
+
+  function bone(vrm: VRM, name: VRMHumanBoneName): THREE.Object3D {
+    return vrm.humanoid.getNormalizedBoneNode(name)!;
+  }
+
+  it("follows a pose that changes under it no faster than the cap, and waits to arrive before it lets go", async () => {
+    const vrm = await loadPlaceholder(1);
+    const player = playerFor(vrm);
+    const head = bone(vrm, "head");
+    expect(player.play(turnedHead)).toBe(true);
+    for (let count = 0; count < 90; count += 1) frame(vrm, player);
+    let previous = head.quaternion.clone();
+    player.restore();
+    head.rotation.set(0, -1.5, 0);
+    let fastest = 0;
+    play(vrm, player, () => {
+      fastest = Math.max(fastest, previous.angleTo(head.quaternion) / FRAME);
+      previous = head.quaternion.clone();
+    });
+    expect(player.active).toBe(false);
+    expect(fastest).toBeLessThanOrEqual(TURN_PER_SECOND * SLACK);
+  });
+
+  it("moves no further in a late frame than in the longest one it counts", async () => {
+    const vrm = await loadPlaceholder(1);
+    const player = playerFor(vrm);
+    player.play(EXAMPLE_MOVES[2]);
+    const before = turns(vrm);
+    player.apply(5);
+    expect(player.active).toBe(true);
+    expect(widestTurn(before, turns(vrm))).toBeLessThanOrEqual(TURN_PER_SECOND * LONGEST_FRAME * SLACK);
+  });
+
+  it("straightens the knees no faster than its knee rate when it is stopped", async () => {
+    const vrm = await loadPlaceholder(1);
+    const player = playerFor(vrm);
+    player.play({ steps: [{ seconds: 1, knees: 1 }, { seconds: 2 }] });
+    for (let count = 0; count < 90; count += 1) frame(vrm, player);
+    const leg = bone(vrm, "leftUpperLeg");
+    let previous = leg.quaternion.clone();
+    let fastest = 0;
+    player.stop();
+    play(vrm, player, () => {
+      fastest = Math.max(fastest, previous.angleTo(leg.quaternion) / FRAME);
+      previous = leg.quaternion.clone();
+    });
+    expect(fastest).toBeGreaterThan(1);
+    expect(fastest).toBeLessThanOrEqual(KNEES_PER_SECOND * THIGH_AT_FULL_CROUCH * SLACK);
+  });
+
+  it("sways the hips no faster than its sway rate", async () => {
+    const vrm = await loadPlaceholder(1);
+    const player = playerFor(vrm);
+    const { scale } = measureBody(vrm, mirroredOf(vrm));
+    const hips = bone(vrm, "hips");
+    expect(player.play({ steps: [{ seconds: 0.1, sway: 1 }, { seconds: 0.1, sway: -1 }, { seconds: 0.5 }] })).toBe(true);
+    let previous = hips.position.x;
+    let fastest = 0;
+    play(vrm, player, () => {
+      fastest = Math.max(fastest, Math.abs(hips.position.x - previous) / FRAME);
+      previous = hips.position.x;
+    });
+    expect(fastest).toBeGreaterThan(0.1);
+    expect(fastest).toBeLessThanOrEqual(SWAY_PER_SECOND * HIPS_AT_FULL_SWAY * scale * SLACK);
+  });
+
+  it("takes no second move while it is busy", async () => {
+    const player = playerFor(await loadPlaceholder(1));
+    expect(player.play(turnedHead)).toBe(true);
+    expect(player.play(EXAMPLE_MOVES[1])).toBe(false);
+  });
+
+  it("forgets the running move when another character is attached", async () => {
+    const player = playerFor(await loadPlaceholder(1));
+    player.play(turnedHead);
+    const next = await loadPlaceholder(1);
+    player.attach(next, mirroredOf(next));
+    expect(player.active).toBe(false);
+    expect(player.play(turnedHead)).toBe(true);
   });
 });
 

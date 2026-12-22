@@ -47,6 +47,11 @@ describe("saved moves", () => {
     expect(saveMove(storage, "Move 0", MOVE)).toBe("saved");
   });
 
+  it("are read no further than the list holds", () => {
+    const stored = Array.from({ length: MAX_SAVED_MOVES + 5 }, (_, index) => ({ name: `Move ${index}`, steps: MOVE.steps }));
+    expect(readSavedMoves(store({ [MOVES_KEY]: JSON.stringify(stored) }))).toHaveLength(MAX_SAVED_MOVES);
+  });
+
   it("are checked again when they are read", () => {
     const stored = [{ name: "ok", steps: MOVE.steps }, { name: "bad", steps: [{ seconds: 1, rightHand: "nose" }] }, { steps: MOVE.steps }, null];
     expect(readSavedMoves(store({ [MOVES_KEY]: JSON.stringify(stored) }))).toEqual([{ name: "ok", steps: MOVE.steps }]);
@@ -87,7 +92,7 @@ describe("asking the brain for a move", () => {
   });
 });
 
-function rig(reply: () => AsyncIterable<StreamEvent> = () => text(REPLY), refusal: string | null = null) {
+function rig(reply: () => AsyncIterable<StreamEvent> = () => text(REPLY), refusal: string | null = null, ready = true) {
   const page = installPage();
   const storage = store();
   const play = vi.fn((_move: Move) => refusal);
@@ -95,7 +100,7 @@ function rig(reply: () => AsyncIterable<StreamEvent> = () => text(REPLY), refusa
   const toggle = page.element("gestures-toggle");
   const panel = page.element("gestures-panel");
   panel.hidden = true;
-  const controls = setupMoves({ toggle: toggle as unknown as HTMLButtonElement, panel: panel as unknown as HTMLElement }, { request, ready: () => true, play, storage });
+  const controls = setupMoves({ toggle: toggle as unknown as HTMLButtonElement, panel: panel as unknown as HTMLElement }, { request, ready: () => ready, play, storage });
   const made = (matches: (element: FakeElement) => boolean): FakeElement => [...page.panels].reverse().find(matches)!;
   const button = (label: string) => made((element) => element.textContent === label);
   const words = made((element) => element.className === "moves-words");
@@ -180,6 +185,25 @@ describe("the moves panel", () => {
     const focus = vi.spyOn(FakeElement.prototype, "focus");
     view.button(`Delete ${deleted}`).click();
     expect(focus.mock.contexts.map((element) => (element as FakeElement).textContent)).toEqual([focused]);
+  });
+
+  it("asks for nothing before the connection is set up", async () => {
+    const view = rig(() => text(REPLY), null, false);
+    await view.ask("bow");
+    expect(view.request).not.toHaveBeenCalled();
+    expect(view.status.textContent).toBe("Set up the connection first.");
+  });
+
+  it("calls the request off when it is closed", async () => {
+    async function* never(): AsyncGenerator<StreamEvent> {
+      await new Promise<void>(() => undefined);
+    }
+    const view = rig(never);
+    view.toggle.click();
+    await view.ask("bow");
+    view.button("Close").click();
+    expect(view.request.mock.calls[0][1].aborted).toBe(true);
+    expect(view.status.textContent).toBe("");
   });
 
   it("drops the answer to a request that was called off", async () => {
