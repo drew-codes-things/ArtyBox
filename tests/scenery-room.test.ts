@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Room } from "../src/room";
 
+vi.mock("../src/renderedframe", () => import("./helpers/fake-frame"));
+
 vi.mock("three", async (original) => ({
   ...(await original<typeof import("three")>()),
   WebGLRenderer: class {

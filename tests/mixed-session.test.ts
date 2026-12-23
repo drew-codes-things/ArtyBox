@@ -12,6 +12,8 @@ import { FakeFrame, FakeManager, FakeSession, fakeCanvas, poseAt, selectEvent } 
 
 const managers = vi.hoisted(() => ({ next: null as unknown, draws: 0 }));
 
+vi.mock("../src/renderedframe", () => import("./helpers/fake-frame"));
+
 vi.mock("three", async (original) => ({
   ...(await original<typeof import("three")>()),
   WebGLRenderer: class {

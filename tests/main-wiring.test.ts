@@ -13,6 +13,8 @@ const seen = vi.hoisted(() => ({
   voice: null as null | { talkOver(): void; send(text: string): void; onWorking(): void },
 }));
 
+vi.mock("../src/renderedframe", () => import("./helpers/fake-frame"));
+
 vi.mock("three", async (original) => ({
   ...(await original<typeof import("three")>()),
   WebGLRenderer: class {

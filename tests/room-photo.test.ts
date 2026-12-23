@@ -4,6 +4,8 @@ import { hasVisiblePixels, takePicture } from "../src/photo";
 
 const gl = vi.hoisted(() => ({ lost: false, clears: [] as [unknown, number][], renders: 0 }));
 
+vi.mock("../src/renderedframe", () => import("./helpers/fake-frame"));
+
 vi.mock("three", async (original) => ({
   ...(await original<typeof import("three")>()),
   WebGLRenderer: class {

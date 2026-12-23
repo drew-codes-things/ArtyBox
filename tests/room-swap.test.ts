@@ -4,6 +4,8 @@ import { Room } from "../src/room";
 
 const log = vi.hoisted(() => [] as ("size" | "draw")[]);
 
+vi.mock("../src/renderedframe", () => import("./helpers/fake-frame"));
+
 vi.mock("three", async (original) => ({
   ...(await original<typeof import("three")>()),
   WebGLRenderer: class {

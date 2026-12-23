@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { BackgroundHost, applyBackground, type AppliedBackground, type BackgroundFrame, type BackgroundId } from "./backgrounds";
 import { avatarClearDistance, closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "./framing";
+import { FlashGuard } from "./flashguard";
 import { visibleArea } from "./visiblearea";
 import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type CameraPose, type OrbitState } from "./orbit";
 import { takePicture, type PhotoBackdrop } from "./photo";
+import { RenderedFrame } from "./renderedframe";
 import { SceneryLayer } from "./scenery/layer";
 import { SwapGate } from "./swapgate";
 import type { SceneryChoice } from "./scenery/mood";
@@ -47,6 +49,8 @@ export class Room {
   private readonly background = new BackgroundHost(this.scene);
   private readonly scenery = new SceneryLayer(this.scene);
   private readonly swaps = new SwapGate();
+  private readonly guard = new FlashGuard();
+  private readonly frameOnCanvas: RenderedFrame;
   private backgroundLook = 0;
   private waitingPictures: WaitingPicture[] = [];
   private pendingSize: { width: number; height: number } | null = null;
@@ -74,6 +78,7 @@ export class Room {
   constructor(canvas: HTMLCanvasElement, reducedMotion: boolean, background: BackgroundId) {
     this.reducedMotion = reducedMotion;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    this.frameOnCanvas = new RenderedFrame(this.renderer);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     try {
       this.setBackground(background);
@@ -294,8 +299,16 @@ export class Room {
     this.applyPendingSize();
     this.renderer.render(this.scene, this.camera);
     this.background.afterRender();
+    if (!this.staysSafe()) return false;
     for (const { take } of this.waitingPictures.splice(0)) take();
     return true;
+  }
+
+  private staysSafe(): boolean {
+    const isSafe = this.guard.admits(this.frameOnCanvas.read(), { width: window.innerWidth, height: window.innerHeight }, this.swapClock);
+    if (isSafe) this.frameOnCanvas.keep();
+    else this.frameOnCanvas.restore();
+    return isSafe;
   }
 
   private applyPendingSize(): void {
@@ -307,6 +320,7 @@ export class Room {
   dispose(): void {
     this.scenery.dispose();
     this.background.dispose();
+    this.frameOnCanvas.dispose();
     this.renderer.dispose();
   }
 }
