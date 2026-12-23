@@ -27,6 +27,8 @@ const NEVER = -Infinity;
 const DARKER = -1;
 const BRIGHTER = 1;
 const OPAQUE = 255;
+const SECOND_COUNT = 1 << 16;
+const FIRST_COUNT_ONLY = SECOND_COUNT - 1;
 
 export interface ViewSize {
   width: number;
@@ -55,10 +57,13 @@ class Colours {
   readonly blue = new Float32Array(POINTS);
 
   averageOf(points: Colours): void {
-    for (const channel of ["red", "green", "blue"] as const) {
-      const [from, to] = [points[channel], this[channel]];
-      to.fill(0, 0, BLOCKS);
-      for (let point = 0; point < POINTS; point += 1) to[BLOCK_OF[point]!]! += from[point]! / POINTS_PER_BLOCK;
+    const { red, green, blue } = this;
+    for (const channel of [red, green, blue]) channel.fill(0, 0, BLOCKS);
+    for (let point = 0; point < POINTS; point += 1) {
+      const block = BLOCK_OF[point]!;
+      red[block]! += points.red[point]! / POINTS_PER_BLOCK;
+      green[block]! += points.green[point]! / POINTS_PER_BLOCK;
+      blue[block]! += points.blue[point]! / POINTS_PER_BLOCK;
     }
   }
 }
@@ -271,14 +276,28 @@ class BlockFollower implements Follower {
 }
 
 class MarkedArea {
-  private readonly sums = new Uint16Array(SUM_COLUMNS * (SAMPLE_GRID.rows + 1));
+  private readonly sums = new Int32Array(SUM_COLUMNS * (SAMPLE_GRID.rows + 1));
   private readonly down: number;
 
   constructor(private readonly field: Field) {
     this.down = field.rows * SUM_COLUMNS;
   }
 
-  addUp(values: Int32Array, atLeast: number, fromRow = 0, toRow: number = SAMPLE_GRID.rows): number {
+  addUp(marks: Int32Array): void {
+    this.countFrom(marks, 1, 1, 0, SAMPLE_GRID.rows, true);
+  }
+
+  addUpFrom(turns: Int32Array, first: number, second: number, fromRow: number, toRow: number): void {
+    this.countFrom(turns, first, second, fromRow, toRow, false);
+  }
+
+  within(corner: number): number {
+    const { sums, down } = this;
+    const right = this.field.columns;
+    return sums[corner + down + right]! - sums[corner + right]! - sums[corner + down]! + sums[corner]!;
+  }
+
+  private countFrom(values: Int32Array, first: number, second: number, fromRow: number, toRow: number, areCounts: boolean): void {
     const { sums } = this;
     sums.fill(0, fromRow * SUM_COLUMNS, (fromRow + 1) * SUM_COLUMNS);
     for (let row = fromRow; row < toRow; row += 1) {
@@ -286,17 +305,11 @@ class MarkedArea {
       const above = row * SUM_COLUMNS + 1;
       let inRow = 0;
       for (let column = 0; column < SAMPLE_GRID.columns; column += 1) {
-        inRow += values[from + column]! >= atLeast ? 1 : 0;
-        sums[above + SUM_COLUMNS + column] = sums[above + column]! + inRow;
+        const value = values[from + column]!;
+        inRow += areCounts ? value : (value >= first ? 1 : 0) + (value >= second ? SECOND_COUNT : 0);
+        sums[above + SUM_COLUMNS + column] = (sums[above + column]! + inRow) | 0;
       }
     }
-    return sums[toRow * SUM_COLUMNS + SAMPLE_GRID.columns]!;
-  }
-
-  within(corner: number): number {
-    const { sums, down } = this;
-    const right = this.field.columns;
-    return sums[corner + down + right]! - sums[corner + right]! - sums[corner + down]! + sums[corner]!;
   }
 }
 
@@ -330,7 +343,7 @@ class FlashesInARow {
   private readonly opened = new Int32Array(POINTS);
   private readonly closed = new Int32Array(POINTS);
   private readonly together = new Int32Array(POINTS);
-  private readonly closing = new Int32Array(POINTS);
+  private readonly marks = new Int32Array(POINTS);
   private field!: Field;
   private area!: MarkedArea;
   private starts!: Int32Array;
@@ -363,16 +376,18 @@ class FlashesInARow {
 
   propose(turns: Int8Array, lastTurn: Int32Array, counted: Uint8Array, now: number): boolean {
     this.proposed = this.latest;
+    if (!turns.includes(this.way)) return true;
     const oldest = this.timeline.firstWithin(WINDOW_SECONDS, now);
     if (!this.gather(turns, lastTurn, counted, oldest, this.timeline.firstWithin(TOGETHER_SECONDS, now))) return true;
+    if (!this.findStarts(oldest)) return true;
     this.proposed = this.latest.slice();
-    this.findStarts(oldest);
     return this.addFlashes(oldest);
   }
 
-  accept(turns: Int8Array, lastTurn: Int32Array): void {
+  accept({ points, count }: ChangedPoints, turns: Int8Array, lastTurn: Int32Array): void {
     const turn = this.timeline.next;
-    for (let point = 0; point < POINTS; point += 1) {
+    for (let index = 0; index < count; index += 1) {
+      const point = points[index]!;
       if (turns[point] !== this.way) continue;
       this.opened[point] = lastTurn[point]!;
       this.closed[point] = turn;
@@ -386,14 +401,14 @@ class FlashesInARow {
   }
 
   private gather(turns: Int8Array, lastTurn: Int32Array, counted: Uint8Array, oldest: number, oldestTogether: number): boolean {
-    const { way, closing, opened, closed, together } = this;
+    const { way, marks, opened, closed, together } = this;
     let total = 0;
     let closesNow = false;
     for (let point = 0; point < POINTS; point += 1) {
       const isClosing = turns[point] === way;
       const start = counted[point] === 0 ? 0 : isClosing ? lastTurn[point]! : closed[point]! >= oldestTogether ? opened[point]! : 0;
       together[point] = start >= oldest ? start : 0;
-      closing[point] = isClosing && start >= oldest ? 1 : 0;
+      marks[point] = start < oldest ? 0 : isClosing ? 1 + SECOND_COUNT : 1;
       if (start < oldest) continue;
       total += 1;
       if (isClosing) closesNow = true;
@@ -401,53 +416,64 @@ class FlashesInARow {
     return closesNow && total > this.enough();
   }
 
-  private findStarts(oldest: number): void {
-    const { area, remaining, starts } = this;
-    for (let position = 0; position < remaining.length; position += 1) remaining[position] = position;
+  private findStarts(oldest: number): boolean {
+    const { area, field, remaining, starts } = this;
+    const enough = this.enough();
     starts.fill(0);
-    area.addUp(this.closing, 1);
-    const closing = this.putFirst(0, remaining.length, 0);
-    this.addUpAround(0, closing, oldest);
-    this.narrow(0, this.putFirst(0, closing, this.enough()), oldest, this.timeline.next);
+    area.addUp(this.marks);
+    let count = 0;
+    for (let position = 0; position < starts.length; position += 1) {
+      const marks = area.within(field.corners[position]!);
+      if (marks < SECOND_COUNT || (marks & FIRST_COUNT_ONLY) <= enough) continue;
+      remaining[count] = position;
+      count += 1;
+    }
+    this.narrow(0, count, oldest, this.timeline.next);
+    return count > 0;
   }
 
   private narrow(from: number, to: number, reached: number, missed: number): void {
-    const { remaining, starts } = this;
+    const { area, field, remaining, starts } = this;
     if (from === to) return;
     if (missed - reached === 1) {
       for (let index = from; index < to; index += 1) starts[remaining[index]!] = reached;
       return;
     }
-    const middle = (reached + missed) >> 1;
-    this.addUpAround(from, to, middle);
-    const split = this.putFirst(from, to, this.enough());
-    this.narrow(from, split, middle, missed);
-    this.narrow(split, to, reached, middle);
-  }
-
-  private addUpAround(from: number, to: number, start: number): void {
-    const { area, field, remaining } = this;
-    let first = Infinity;
-    let last = 0;
-    for (let index = from; index < to; index += 1) {
-      const corner = field.corners[remaining[index]!]!;
-      first = Math.min(first, corner);
-      last = Math.max(last, corner);
-    }
-    if (from < to) area.addUp(this.together, start, Math.floor(first / SUM_COLUMNS), Math.floor(last / SUM_COLUMNS) + field.rows);
-  }
-
-  private putFirst(from: number, to: number, enough: number): number {
-    const { area, field, remaining } = this;
-    let split = from;
+    const third = Math.ceil((missed - reached) / 3);
+    const first = reached + third;
+    const second = Math.min(missed, first + third);
+    this.addUpAround(from, to, first, second);
+    const enough = this.enough();
+    let endOfSecond = from;
+    let endOfFirst = from;
     for (let index = from; index < to; index += 1) {
       const position = remaining[index]!;
-      if (area.within(field.corners[position]!) <= enough) continue;
-      remaining[index] = remaining[split]!;
-      remaining[split] = position;
-      split += 1;
+      const counts = area.within(field.corners[position]!);
+      if ((counts & FIRST_COUNT_ONLY) <= enough) continue;
+      remaining[index] = remaining[endOfFirst]!;
+      remaining[endOfFirst] = position;
+      if (counts >>> 16 > enough) {
+        remaining[endOfFirst] = remaining[endOfSecond]!;
+        remaining[endOfSecond] = position;
+        endOfSecond += 1;
+      }
+      endOfFirst += 1;
     }
-    return split;
+    this.narrow(from, endOfSecond, second, missed);
+    this.narrow(endOfSecond, endOfFirst, first, second);
+    this.narrow(endOfFirst, to, reached, first);
+  }
+
+  private addUpAround(from: number, to: number, first: number, second: number): void {
+    const { area, field, remaining } = this;
+    let highest = Infinity;
+    let lowest = 0;
+    for (let index = from; index < to; index += 1) {
+      const corner = field.corners[remaining[index]!]!;
+      highest = Math.min(highest, corner);
+      lowest = Math.max(lowest, corner);
+    }
+    area.addUpFrom(this.together, first, second, Math.floor(highest / SUM_COLUMNS), Math.floor(lowest / SUM_COLUMNS) + field.rows);
   }
 
   private addFlashes(oldest: number): boolean {
@@ -480,7 +506,8 @@ function fromBusiest(turns: Int32Array, size: number): Int32Array {
 
 class Meter {
   private readonly lastTurn = new Int32Array(POINTS);
-  private readonly swings = new Float64Array(POINTS * KEPT_SWINGS).fill(NEVER);
+  private readonly turned: ChangedPoints = { points: new Uint32Array(POINTS), count: 0 };
+  private readonly swings = new Int32Array(POINTS * KEPT_SWINGS);
   private readonly fast = new Int32Array(POINTS);
   private readonly counted = new Uint8Array(POINTS).fill(1);
   private readonly timeline = new Timeline();
@@ -514,40 +541,57 @@ class Meter {
     this.follower.accept(changed);
     if (!this.hasTurned) return;
     const { turns } = this.follower;
-    for (const flashes of this.flashes) flashes.accept(turns, this.lastTurn);
-    this.noteTurns(turns, now);
+    const turned = this.findTurned(turns);
+    for (const flashes of this.flashes) flashes.accept(turned, turns, this.lastTurn);
+    this.noteTurns(turned);
     this.timeline.add(now);
   }
 
   private markFlashing(points: Uint8Array, now: number): void {
     const { swings, hasTurned } = this;
     const { turns } = this.follower;
+    const oldest = this.timeline.firstWithin(WINDOW_SECONDS, now);
     for (let point = 0; point < POINTS; point += 1) {
       const turnBefore = hasTurned && turns[point] !== 0 ? point : point + POINTS;
-      points[point] = now - swings[turnBefore]! < WINDOW_SECONDS ? 1 : 0;
+      points[point] = swings[turnBefore]! >= oldest ? 1 : 0;
     }
   }
 
-  private noteTurns(turns: Int8Array, now: number): void {
-    const { swings, lastTurn } = this;
-    const turn = this.timeline.next;
+  private findTurned(turns: Int8Array): ChangedPoints {
+    const { turned } = this;
+    turned.count = 0;
     for (let point = 0; point < POINTS; point += 1) {
       if (turns[point] === 0) continue;
+      turned.points[turned.count] = point;
+      turned.count += 1;
+    }
+    return turned;
+  }
+
+  private noteTurns({ points, count }: ChangedPoints): void {
+    const { swings, lastTurn } = this;
+    const turn = this.timeline.next;
+    for (let index = 0; index < count; index += 1) {
+      const point = points[index]!;
       lastTurn[point] = turn;
       for (let at = point + MOST_CHANGES * POINTS; at > point; at -= POINTS) swings[at] = swings[at - POINTS]!;
-      swings[point] = now;
+      swings[point] = turn;
     }
   }
 
   private pointsStaySafe(now: number): boolean {
     const { swings, fast, counted } = this;
     const { turns } = this.follower;
+    const oldest = this.timeline.firstWithin(WINDOW_SECONDS, now);
+    let total = 0;
     for (let point = 0; point < POINTS; point += 1) {
       const deciding = turns[point] === 0 ? MOST_CHANGES : MOST_CHANGES - 1;
-      fast[point] = now - swings[point + deciding * POINTS]! < WINDOW_SECONDS ? counted[point]! : 0;
+      fast[point] = swings[point + deciding * POINTS]! >= oldest ? counted[point]! : 0;
+      total += fast[point]!;
     }
     const enough = this.field.size * LARGEST_CHANGING_SHARE;
-    if (this.area.addUp(fast, 1) <= enough) return true;
+    if (total <= enough) return true;
+    this.area.addUp(fast);
     return !this.field.corners.some((corner) => this.area.within(corner) > enough);
   }
 }
@@ -591,28 +635,19 @@ function readColours(frame: Uint8Array, { red, green, blue }: Colours, backdrop:
   }
 }
 
-function copyOf<T>(original: T, copies = new Map<unknown, unknown>()): T {
-  if (typeof original !== "object" || original === null) return original;
-  const known = copies.get(original);
-  if (known) return known as T;
-  const keep = <Copy>(copy: Copy): Copy => {
-    copies.set(original, copy);
-    return copy;
-  };
-  if (ArrayBuffer.isView(original)) return keep(structuredClone(original));
-  if (original instanceof Map) {
-    const copy = keep(new Map<unknown, unknown>());
-    for (const [key, value] of original) copy.set(key, copyOf(value, copies));
-    return copy as T;
+function takeOver<T extends object>(to: T, from: T): void {
+  for (const key of Object.keys(from) as (keyof T)[]) {
+    const [value, own] = [from[key], to[key]];
+    if (value instanceof Map || ArrayBuffer.isView(value)) to[key] = structuredClone(value);
+    else if (typeof value === "object" && value !== null && typeof own === "object" && own !== null) takeOver(own, value);
+    else to[key] = value;
   }
-  const copy = keep(Array.isArray(original) ? [] : Object.create(Object.getPrototypeOf(original))) as Record<string, unknown>;
-  for (const [key, value] of Object.entries(original)) copy[key] = copyOf(value, copies);
-  return copy as T;
 }
 
 export class FlashGuard {
   private readonly overBlack = new Look();
-  private overWhite: Look | null = null;
+  private readonly overWhite = new Look();
+  private isOpaque = true;
   private readonly shown = new Uint32Array(POINTS);
   private readonly changed: ChangedPoints = { points: new Uint32Array(POINTS), count: 0 };
   private hasShown = false;
@@ -634,9 +669,9 @@ export class FlashGuard {
     this.prepare(view, seconds);
     this.findChanged(frame);
     if (this.changed.count === 0) return true;
-    if (!this.overWhite && isSeeThrough(frame)) this.overWhite = copyOf(this.overBlack);
+    if (this.isOpaque && isSeeThrough(frame)) this.startOverWhite();
     readColours(frame, this.overBlack.colours, 0);
-    if (this.overWhite) readColours(frame, this.overWhite.colours, 1);
+    if (!this.isOpaque) readColours(frame, this.overWhite.colours, 1);
     return this.looks().map((look) => look.propose(this.changed, this.clock)).every(Boolean);
   }
 
@@ -658,8 +693,13 @@ export class FlashGuard {
     }
   }
 
+  private startOverWhite(): void {
+    this.isOpaque = false;
+    takeOver(this.overWhite, this.overBlack);
+  }
+
   private looks(): Look[] {
-    return this.overWhite ? [this.overBlack, this.overWhite] : [this.overBlack];
+    return this.isOpaque ? [this.overBlack] : [this.overBlack, this.overWhite];
   }
 
   private prepare(view: ViewSize, seconds: number): void {
