@@ -15,7 +15,7 @@ const POINTS_ACROSS = 320;
 const FIELD_POSITIONS = 16;
 const CHANNELS = 3;
 const EITHER_WAY = 0;
-const NO_END = Infinity;
+const NEVER = -1;
 
 export interface FlashReport {
   luminance: number;
@@ -193,19 +193,22 @@ class Recording {
 }
 
 interface PixelFlash {
+  point: number;
   open: number;
-  close: number;
   way: number;
 }
 
-type FlashFilter = (flash: PixelFlash) => boolean;
+interface FieldEnds {
+  frame: number;
+  earliestClose: Int32Array;
+  earliestOpen: Int32Array;
+}
 
 class FieldFlashes {
-  private readonly histories: PixelFlash[][] = [];
-  private readonly known = new Map<readonly Transition[], number>();
-  private readonly historyOf: Uint32Array;
+  private readonly closingAt = new Map<number, PixelFlash[]>();
   private readonly counted: AreaCount;
   private readonly fields: { left: number; top: number }[];
+  private readonly points: number;
 
   constructor(
     size: Size,
@@ -213,74 +216,94 @@ class FieldFlashes {
     private readonly enough: number,
     private readonly framesPerSecond: number,
   ) {
-    this.historyOf = new Uint32Array(size.columns * size.rows);
+    this.points = size.columns * size.rows;
     this.counted = new AreaCount(size);
     this.fields = positionsAlong(size.rows, field.rows).flatMap((top) => positionsAlong(size.columns, field.columns).map((left) => ({ left, top })));
   }
 
   add(point: number, transitions: readonly Transition[]): void {
-    if (!this.known.has(transitions)) this.known.set(transitions, this.histories.push(this.flashesIn(transitions)) - 1);
-    this.historyOf[point] = this.known.get(transitions)!;
+    transitions.slice(1).forEach(({ frame, direction }, index) => {
+      const open = transitions[index]!.frame;
+      if (frame === open || frame - open >= this.framesPerSecond) return;
+      if (!this.closingAt.has(frame)) this.closingAt.set(frame, []);
+      this.closingAt.get(frame)!.push({ point, open, way: direction });
+    });
   }
 
   worst(): number {
     return Math.max(...[-1, EITHER_WAY, 1].map((way) => this.mostInTurn(way)), ...[-1, 1].map((way) => this.mostAtOnce(way)));
   }
 
-  private flashesIn(transitions: readonly Transition[]): PixelFlash[] {
-    return transitions.slice(1).flatMap(({ frame, direction }, index): PixelFlash[] => {
-      const open = transitions[index]!.frame;
-      return frame > open && frame - open < this.framesPerSecond ? [{ open, close: frame, way: direction }] : [];
-    });
+  private closingFrames(): number[] {
+    return [...this.closingAt.keys()].sort((one, other) => one - other);
   }
 
   private mostInTurn(way: number): number {
-    const goesThisWay: FlashFilter = (flash) => way === EITHER_WAY || flash.way === way;
-    const following = new Map<number, Float64Array>();
-    const endsAfter = (end: number): Float64Array => {
-      const mayTouch = way !== EITHER_WAY;
-      const ends = following.get(end) ?? this.firstEnds((flash) => goesThisWay(flash) && (flash.open > end || (mayTouch && flash.open === end)), end + this.framesPerSecond);
-      following.set(end, ends);
-      return ends;
-    };
+    const ends = this.closingFrames().map((frame) => this.endsAt(frame, way));
+    const firstOpenAfter = (end: number): number => (way === EITHER_WAY ? end + 1 : end);
     let most = 0;
-    for (const start of new Set(this.histories.flat().filter(goesThisWay).map(({ close }) => close))) {
-      const windowEnd = start + this.framesPerSecond;
-      this.firstEnds((flash) => goesThisWay(flash) && flash.close >= start, windowEnd).forEach((firstEnd, place) => {
-        let count = 0;
-        for (let end = firstEnd; end < windowEnd; end = endsAfter(end)[place]!) count += 1;
+    for (let place = 0; place < this.fields.length; place += 1) {
+      ends.forEach(({ frame, earliestClose }, first) => {
+        if (earliestClose[place] === NEVER) return;
+        const windowEnd = earliestClose[place]! + this.framesPerSecond;
+        let count = 1;
+        let end = frame;
+        for (const next of ends.slice(first + 1)) {
+          if (next.frame >= windowEnd) break;
+          if (next.earliestOpen[place]! < firstOpenAfter(end)) continue;
+          count += 1;
+          end = next.frame;
+        }
         most = Math.max(most, count);
       });
     }
     return most;
   }
 
-  private firstEnds(isCounted: FlashFilter, before: number): Float64Array {
-    const ends = new Float64Array(this.fields.length).fill(NO_END);
-    const together = this.framesPerSecond * CONCURRENT_SECONDS;
-    const closes = this.histories.map((flashes) => flashes.filter(isCounted).map(({ close }) => close).filter((close) => close < before));
-    for (const frame of [...new Set(closes.flat())].sort((one, other) => one - other)) {
-      const isEnding = closes.map((frames) => frames.some((close) => close <= frame && frame - close <= together));
-      if (this.counted.fill((point) => isEnding[this.historyOf[point]!]!) <= this.enough) continue;
+  private endsAt(frame: number, way: number): FieldEnds {
+    const closes = new Int32Array(this.points).fill(NEVER);
+    const opens = new Int32Array(this.points).fill(NEVER);
+    for (let close = Math.ceil(frame - this.framesPerSecond * CONCURRENT_SECONDS); close <= frame; close += 1) {
+      for (const flash of this.closingAt.get(close) ?? []) {
+        if (way !== EITHER_WAY && flash.way !== way) continue;
+        closes[flash.point] = close;
+        opens[flash.point] = flash.open;
+      }
+    }
+    return { frame, earliestClose: this.latestSharedBy(closes), earliestOpen: this.latestSharedBy(opens) };
+  }
+
+  private latestSharedBy(frames: Int32Array): Int32Array {
+    const latest = new Int32Array(this.fields.length).fill(NEVER);
+    const pointsAt = new Map<number, number>();
+    for (const frame of frames) if (frame !== NEVER) pointsAt.set(frame, (pointsAt.get(frame) ?? 0) + 1);
+    let total = 0;
+    let missing = this.fields.length;
+    for (const [frame, points] of [...pointsAt].sort(([one], [other]) => other - one)) {
+      total += points;
+      if (total <= this.enough || missing === 0) continue;
+      this.counted.fill((point) => frames[point]! >= frame);
       this.fields.forEach(({ left, top }, place) => {
-        if (ends[place] === NO_END && this.counted.within(left, top, this.field) > this.enough) ends[place] = frame;
+        if (latest[place] !== NEVER || this.counted.within(left, top, this.field) <= this.enough) return;
+        latest[place] = frame;
+        missing -= 1;
       });
     }
-    return ends;
+    return latest;
   }
 
   private mostAtOnce(way: number): number {
-    const frames = new Set(this.histories.flat().filter((flash) => flash.way === way).map(({ close }) => close));
     const seen = this.fields.map((): number[] => []);
-    for (const frame of [...frames].sort((one, other) => one - other)) {
-      const isEnding = this.histories.map((flashes) => flashes.some((flash) => flash.way === way && flash.close === frame));
-      if (this.counted.fill((point) => isEnding[this.historyOf[point]!]!) <= this.enough) continue;
+    for (const frame of this.closingFrames()) {
+      const isClosing = new Uint8Array(this.points);
+      for (const flash of this.closingAt.get(frame)!) if (flash.way === way) isClosing[flash.point] = 1;
+      if (this.counted.fill((point) => isClosing[point] === 1) <= this.enough) continue;
       this.fields.forEach(({ left, top }, place) => {
-        const isApart = frame - (seen[place]!.at(-1) ?? -NO_END) >= this.framesPerSecond * CONCURRENT_SECONDS;
+        const isApart = frame - (seen[place]!.at(-1) ?? -Infinity) >= this.framesPerSecond * CONCURRENT_SECONDS;
         if (isApart && this.counted.within(left, top, this.field) > this.enough) seen[place]!.push(frame);
       });
     }
-    return seen.reduce((most, events) => Math.max(most, ...events.map((first, index) => events.slice(index).filter((frame) => frame - first < this.framesPerSecond).length)), 0);
+    return seen.reduce((most, frames) => Math.max(most, ...frames.map((first, index) => frames.slice(index).filter((frame) => frame - first < this.framesPerSecond).length)), 0);
   }
 }
 
