@@ -104,11 +104,30 @@ describe("FlashMeter", () => {
   it.each([
     [1, 5],
     [2, 5],
-    [3, 0],
-  ])("adds up two small parts that change %i frames apart only within a tenth of a second", (apart, flashes) => {
+    [3, 5],
+  ])("adds up two small parts that change %i frames apart", (apart, flashes) => {
     const isInPart = (x: number, y: number, part: number): boolean => x >= part * 120 && x < (part + 1) * 120 && y < 120;
     const report = measureScreen((x, y, frame) => [0, 1].some((part) => isInPart(x, y, part) && (frame + part * apart) % 6 < 3 && frame + part * apart >= 6));
     expect(report.area).toBe(flashes);
+  });
+
+  it("adds up a small part that lights up and one that goes dark at the same time", () => {
+    const report = measureScreen((x, y, frame) => y < 120 && x < 240 && x < 120 === isOnFiveTimes(frame));
+    expect(report.area).toBe(5);
+  });
+
+  it("adds up a red that changes in depth and one that changes in hue", () => {
+    const { width, height } = PICTURE;
+    const meter = new FlashMeter(width, height, 16, RATE, WINDOW.width);
+    const colourAt = (x: number, y: number, isOn: boolean): number[] => {
+      if (y >= 120 || x >= 240) return [0, 0, 0, 255];
+      if (x < 120) return [isOn ? 255 : 200, 0, 0, 255];
+      return isOn ? [60, 0, 0, 255] : [40, 40, 40, 255];
+    };
+    for (let frame = 0; frame < RATE * 2; frame += 1) {
+      meter.add(Array.from({ length: width * height }, (_, at) => colourAt((at % width) * CSS_PIXELS, Math.floor(at / width) * CSS_PIXELS, isOnFiveTimes(frame))).flat());
+    }
+    expect(meter.report()).toMatchObject({ area: 5, luminance: 0 });
   });
 
   it("does not take one slow change that crosses the screen for a flash", () => {
