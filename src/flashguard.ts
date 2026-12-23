@@ -19,6 +19,8 @@ const LANDSCAPE_SCREEN_WIDTH = 1920;
 const PORTRAIT_SCREEN_WIDTH = 390;
 const POSITIONS_PER_FIELD = 8;
 const NEVER = -Infinity;
+const DARKER = -1;
+const BRIGHTER = 1;
 const OPAQUE = 255;
 
 export interface ViewSize {
@@ -193,9 +195,11 @@ class AreaChanges {
 }
 
 class Meter {
-  private readonly extremes = new Float32Array(POINTS).fill(NaN);
+  private readonly lows = new Float32Array(POINTS).fill(NaN);
+  private readonly highs = new Float32Array(POINTS).fill(NaN);
   private readonly directions = new Int8Array(POINTS);
-  private readonly nextExtremes = new Float32Array(POINTS);
+  private readonly nextLows = new Float32Array(POINTS);
+  private readonly nextHighs = new Float32Array(POINTS);
   private readonly nextDirections = new Int8Array(POINTS);
   private readonly turning = new Uint8Array(POINTS);
   private readonly turnedAt = [new Float64Array(POINTS).fill(NEVER), new Float64Array(POINTS).fill(NEVER)];
@@ -226,7 +230,8 @@ class Meter {
   }
 
   stayStill(now: number): void {
-    this.nextExtremes.set(this.extremes);
+    this.nextLows.set(this.lows);
+    this.nextHighs.set(this.highs);
     this.nextDirections.set(this.directions);
     this.turning.fill(0);
     this.isTurning = false;
@@ -234,7 +239,8 @@ class Meter {
   }
 
   accept(now: number): void {
-    this.extremes.set(this.nextExtremes);
+    this.lows.set(this.nextLows);
+    this.highs.set(this.nextHighs);
     this.directions.set(this.nextDirections);
     if (this.isTurning) this.noteTurns(now);
     for (const changes of this.changes) changes.accept(now);
@@ -254,20 +260,22 @@ class Meter {
   }
 
   private follow(frame: Uint8Array): void {
-    const { reading, step, darkSideBelow, extremes, directions, nextExtremes, nextDirections, turning } = this;
+    const { reading, step, darkSideBelow, lows, highs, directions, nextLows, nextHighs, nextDirections, turning } = this;
     let isTurning = false;
     for (let point = 0; point < POINTS; point += 1) {
       const at = point * CHANNELS_PER_POINT;
       const value = reading(frame[at]!, frame[at + 1]!, frame[at + 2]!, frame[at + 3]!);
-      const extreme = extremes[point]!;
+      const low = lows[point]!;
+      const high = highs[point]!;
       const direction = directions[point]!;
-      const change = value - extreme;
-      const isFirst = extreme !== extreme;
-      const goesOn = change * direction > 0;
-      const turns = !isFirst && !goesOn && (change >= step || change <= -step);
-      const counts = turns && (value < darkSideBelow || extreme < darkSideBelow);
-      nextExtremes[point] = isFirst || goesOn || turns ? value : extreme;
-      nextDirections[point] = turns ? (change > 0 ? 1 : -1) : direction;
+      const isFirst = low !== low;
+      const falls = direction !== DARKER && high - value >= step;
+      const rises = direction !== BRIGHTER && value - low >= step;
+      const fallsIntoTheDark = direction === DARKER && low >= darkSideBelow && value < darkSideBelow;
+      const counts = fallsIntoTheDark || (falls && value < darkSideBelow) || (rises && low < darkSideBelow);
+      nextLows[point] = isFirst || falls || value < low ? value : low;
+      nextHighs[point] = isFirst || rises || value > high ? value : high;
+      nextDirections[point] = falls ? DARKER : rises ? BRIGHTER : direction;
       turning[point] = counts ? 1 : 0;
       if (counts) isTurning = true;
     }
@@ -287,7 +295,7 @@ class Meter {
     const { points } = marks;
     const { turning, nextDirections } = this;
     const turnedAt = this.turnedAt[way]!;
-    const direction = way === 0 ? -1 : 1;
+    const direction = way === 0 ? DARKER : BRIGHTER;
     let total = 0;
     for (let point = 0; point < POINTS; point += 1) {
       const isMarked = (turning[point] === 1 && nextDirections[point] === direction) || now - turnedAt[point]! < span ? 1 : 0;

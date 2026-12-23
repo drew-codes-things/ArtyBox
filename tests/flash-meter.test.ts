@@ -46,6 +46,32 @@ describe("FlashMeter", () => {
     expect(measure(3, solid(0, 0, 0), solid(97, 97, 97)).luminance).toBe(5);
   });
 
+  it.each([
+    [[255, 240, 0]],
+    [[255, 238, 225]],
+    [[188, 197, 175]],
+  ])("counts greys that fall in steps, %j", (greys) => {
+    const meter = new FlashMeter(SIDE, SIDE, SIDE, RATE);
+    for (let frame = 0; frame < RATE * 3; frame += 1) meter.add(solid(...(Array(3).fill(greys[Math.floor(frame / 2) % greys.length]!) as [number, number, number])));
+    expect(meter.report()).toMatchObject({ luminance: 5, cellsOver: 1 });
+  });
+
+  it.each([30, 60])("counts a soft wave from white to black at %i frames a second", (rate) => {
+    const meter = new FlashMeter(SIDE, SIDE, SIDE, rate);
+    for (let frame = 0; frame < rate * 3; frame += 1) {
+      const level = Math.round(127.5 + 127.5 * Math.cos((2 * Math.PI * 5 * frame) / rate));
+      meter.add(solid(level, level, level));
+    }
+    expect(meter.report()).toMatchObject({ luminance: 5, cellsOver: 1 });
+  });
+
+  it("does not count falls and rises that both stay bright", () => {
+    const meter = new FlashMeter(SIDE, SIDE, SIDE, RATE);
+    const greys = [255, 240, 232, 245];
+    for (let frame = 0; frame < RATE * 3; frame += 1) meter.add(solid(...(Array(3).fill(greys[frame % greys.length]!) as [number, number, number])));
+    expect(meter.report().luminance).toBe(0);
+  });
+
   it("counts a fine checkerboard that keeps the average brightness of every square", () => {
     const isWhiteSquare = (x: number, y: number): boolean => (Math.floor(x / 32) + Math.floor(y / 32)) % 2 === 0;
     const report = measureScreen((x, y, frame) => isWhiteSquare(x, y) === isOnFiveTimes(frame));

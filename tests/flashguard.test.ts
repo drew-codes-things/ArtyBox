@@ -1,22 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { FlashGuard, SAMPLE_GRID, type ViewSize } from "../src/flashguard";
+import { FlashGuard, SAMPLE_GRID } from "../src/flashguard";
 import { seededRandom } from "../src/scenes/kit";
-import { paint, type Colour } from "./helpers/fake-frame";
+import { paint } from "./helpers/fake-frame";
 import { VIEW, flashesTooMuch } from "./helpers/flash-judge";
+import { BLACK, RATE, RED, SECONDS, WHITE, blink, draw, grey, isOn, play, whole, type Picture } from "./helpers/flash-play";
 
-const RATE = 30;
-const SECONDS = 3;
 const { columns: COLUMNS, rows: ROWS } = SAMPLE_GRID;
-const BLACK: Colour = [0, 0, 0];
-const WHITE: Colour = [255, 255, 255];
-const RED: Colour = [255, 0, 0];
 
-type Picture = (column: number, row: number, frame: number) => Colour | null;
-
-const grey = (level: number): Colour => [level, level, level];
-const isOn = (frame: number, perSecond: number): boolean => Math.floor((frame * perSecond * 2) / RATE) % 2 === 0;
-const whole = (colourAt: (frame: number) => Colour | null): Picture => (_column, _row, frame) => colourAt(frame);
-const blink = (perSecond: number, lit: Colour | null = WHITE, dark: Colour | null = BLACK): Picture => whole((frame) => (isOn(frame, perSecond) ? lit : dark));
 const inRing = (column: number, row: number, frame: number): boolean => Math.floor(Math.hypot(column - COLUMNS / 2, row - ROWS / 2) / 6 + frame / 3) % 2 === 0;
 
 const HOSTILE: Record<string, Picture> = {
@@ -56,26 +46,6 @@ const HOSTILE: Record<string, Picture> = {
   "a small flicker on top of slow changes": whole((frame) => grey((isOn(frame, 1) ? 90 : 190) + (isOn(frame, 7.5) ? 30 : -30))),
 };
 
-interface Shown {
-  screen: Uint8Array[];
-  held: number[];
-}
-
-function play(pictures: readonly Uint8Array[], viewAt: (frame: number) => ViewSize = () => VIEW, rate = RATE): Shown {
-  const guard = new FlashGuard();
-  const shown: Shown = { screen: [], held: [] };
-  pictures.forEach((picture, frame) => {
-    if (guard.admits(picture, viewAt(frame), frame / rate)) shown.screen.push(picture);
-    else {
-      shown.held.push(frame);
-      shown.screen.push(shown.screen.at(-1)!);
-    }
-  });
-  return shown;
-}
-
-const draw = (picture: Picture, frames = RATE * SECONDS): Uint8Array[] => Array.from({ length: frames }, (_, frame) => paint((column, row) => picture(column, row, frame)));
-
 describe("the last check before a frame is seen", () => {
   it.each(Object.entries(HOSTILE))("stops %s", (_name, picture) => {
     const wanted = draw(picture);
@@ -108,6 +78,19 @@ describe("the last check before a frame is seen", () => {
     expect(play(wanted, undefined, 2).held).toEqual([]);
     const { screen } = play(wanted, undefined, perSecond * 2);
     expect(flashesTooMuch(screen, perSecond * 2)).toBe(false);
+  });
+
+  it("counts what came with an old time as if it came just now", () => {
+    const guard = new FlashGuard();
+    const [white, black] = [WHITE, BLACK].map((colour) => paint(() => colour)) as [Uint8Array, Uint8Array];
+    guard.record(black, VIEW, 10);
+    const times = [8, 8.1, 8.2, 10.1, 10.2, 10.3];
+    const appeared = times.map((time) => {
+      const isShown = guard.admits(white, VIEW, time);
+      guard.record(black, VIEW, time + 0.05);
+      return isShown;
+    });
+    expect(appeared).toEqual([true, true, true, false, false, false]);
   });
 
   it("shows the newest picture within a second after the flashing ends", () => {

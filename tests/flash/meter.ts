@@ -13,6 +13,8 @@ const TOGETHER_SECONDS = 0.1;
 const POINTS_ACROSS = 320;
 const FIELD_POSITIONS = 16;
 const NEVER = -Infinity;
+const DARKER = -1;
+const BRIGHTER = 1;
 
 export interface FlashReport {
   luminance: number;
@@ -32,35 +34,32 @@ function linear(value: number): number {
 const LINEAR = Float32Array.from({ length: 256 }, (_, value) => linear(value));
 
 interface Track {
-  extreme: number;
+  low: number;
+  high: number;
   direction: number;
   swings: number[];
 }
 
-function follow(track: Track, value: number, frame: number, step: number, counts: (other: number) => boolean): boolean {
-  if (Number.isNaN(track.extreme)) {
-    track.extreme = value;
-    return false;
-  }
-  const change = value - track.extreme;
-  if (track.direction !== 0 && change * track.direction > 0) {
-    track.extreme = value;
-    return false;
-  }
-  if (Math.abs(change) < step) return false;
-  const counted = counts(value);
+function follow(track: Track, value: number, frame: number, step: number, darkSideBelow: number): boolean {
+  const { low, high, direction } = track;
+  const falls = direction !== DARKER && high - value >= step;
+  const rises = direction !== BRIGHTER && value - low >= step;
+  const fallsIntoTheDark = direction === DARKER && low >= darkSideBelow && value < darkSideBelow;
+  if (falls) Object.assign(track, { direction: DARKER, low: value });
+  if (rises) Object.assign(track, { direction: BRIGHTER, high: value });
+  track.low = Math.min(track.low, value);
+  track.high = Math.max(track.high, value);
+  const counted = fallsIntoTheDark || (falls && value < darkSideBelow) || (rises && low < darkSideBelow);
   if (counted) track.swings.push(frame);
-  track.direction = Math.sign(change);
-  track.extreme = value;
   return counted;
 }
 
 function followLight(track: Track, luminance: number, frame: number): boolean {
-  return follow(track, luminance, frame, LUMINANCE_STEP, (value) => Math.min(value, track.extreme) < DARK_SIDE_BELOW);
+  return follow(track, luminance, frame, LUMINANCE_STEP, DARK_SIDE_BELOW);
 }
 
 function followRed(track: Track, redness: number, frame: number): boolean {
-  return follow(track, redness, frame, RED_STEP, () => true);
+  return follow(track, redness, frame, RED_STEP, Infinity);
 }
 
 function luminanceOf(r: number, g: number, b: number): number {
@@ -73,7 +72,7 @@ function rednessOf(r: number, g: number, b: number): number {
 }
 
 function newTrack(): Track {
-  return { extreme: NaN, direction: 0, swings: [] };
+  return { low: Infinity, high: -Infinity, direction: 0, swings: [] };
 }
 
 export function worstInWindow(swings: readonly number[], windowFrames: number): number {
