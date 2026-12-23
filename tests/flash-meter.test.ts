@@ -75,6 +75,16 @@ describe("FlashMeter", () => {
     expect(squareOf(152, 436, 300)).toBe(5);
   });
 
+  it.each([
+    [1, 5],
+    [2, 5],
+    [3, 0],
+  ])("adds up two small parts that change %i frames apart only within a tenth of a second", (apart, flashes) => {
+    const isInPart = (x: number, y: number, part: number): boolean => x >= part * 120 && x < (part + 1) * 120 && y < 120;
+    const report = measureScreen((x, y, frame) => [0, 1].some((part) => isInPart(x, y, part) && (frame + part * apart) % 6 < 3 && frame + part * apart >= 6));
+    expect(report.area).toBe(flashes);
+  });
+
   it("does not take one slow change that crosses the screen for a flash", () => {
     expect(measureScreen((x, _y, frame) => x < frame * 20).luminance).toBeLessThanOrEqual(1);
   });

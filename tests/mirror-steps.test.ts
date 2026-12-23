@@ -41,6 +41,25 @@ describe("a pose that moves like a body", () => {
     expect(movesLikeABody(still, { ...still, ...change }, 60)).toBe(false);
   });
 
+  const hipsMoved = (distance: number): Partial<Pose> => ({ hips: [distance, 0.8, 0] });
+  const boneTurned = (name: string) => (angle: number): Partial<Pose> => ({ bones: { ...still.bones, [name]: turned(angle) } });
+  const faceAt = (name: string) => (value: number): Partial<Pose> => ({ expressions: { ...still.expressions, [name]: value } });
+
+  it.each([
+    ["the hips", hipsMoved, 0.05],
+    ["the trunk", boneTurned("hips"), 0.42],
+    ["a limb", boneTurned("leftHand"), 1.2],
+    ["the face", faceAt("happy"), 0.9],
+  ] as [string, (amount: number) => Partial<Pose>, number][])("draws the line for %s at a tenth of a second's worth of movement", (_name, change, most) => {
+    expect(movesLikeABody(still, { ...still, ...change(most * 0.98) }, 0.1)).toBe(true);
+    expect(movesLikeABody(still, { ...still, ...change(most * 1.02) }, 0.1)).toBe(false);
+  });
+
+  it.each(["aa", "blink"])("draws the line for %s at twenty times its whole way a second", (name) => {
+    expect(movesLikeABody(still, { ...still, ...faceAt(name)(0.98) }, 0.05)).toBe(true);
+    expect(movesLikeABody(still, { ...still, ...faceAt(name)(0.7) }, 0.034)).toBe(false);
+  });
+
   it.each([0.034, 0.05, 0.1])("covers a face that eases in at one picture every %f s", (seconds) => {
     let face: Record<string, number> = { happy: 0 };
     for (let step = 0; step < 10; step += 1) {
@@ -78,6 +97,17 @@ describe("light that turns back", () => {
     expect(afterRising(key([0, 1, 1], 1)).turnsBack(key([0, 1, 1], 0.7))).toBe(false);
   });
 
+  it("is seen in the light from behind as well", () => {
+    const rim = (intensity: number): StreamLights => ({ rim: { color: [1, 1, 1], intensity, position: [-1, 1, -1] } });
+    expect(afterRising(rim(1)).turnsBack(rim(0))).toBe(true);
+  });
+
+  it("is measured from the brightest moment, however slowly it got there", () => {
+    const swings = afterRising(key([1, 1, 1], 1));
+    for (let intensity = 1.1; intensity <= 3; intensity += 0.1) expect(swings.turnsBack(key([1, 1, 1], intensity))).toBe(false);
+    expect(swings.turnsBack(key([1, 1, 1], 2.5))).toBe(true);
+  });
+
   it("is seen however small the steps are", () => {
     const swings = afterRising(key([1, 1, 1], 1));
     const isBack = Array.from({ length: 100 }, (_, step) => swings.turnsBack(key([1, 1, 1], 1 - step / 100)));
@@ -109,6 +139,12 @@ describe("a caption that is spoken on", () => {
   it("grows by a few characters, also when a long reply loses its start", () => {
     expect(isSpokenOn("Hello", "Hello there")).toBe(true);
     expect(isSpokenOn(tail(900), tail(905))).toBe(true);
+  });
+
+  it("grows by twenty characters at a time at the most", () => {
+    const next = (count: number): string => `Hello${"o".repeat(count)}`;
+    expect([20, 21].map((count) => isSpokenOn("Hello", next(count)))).toEqual([true, false]);
+    expect([20, 21].map((count) => isSpokenOn(tail(900), tail(900 + count)))).toEqual([true, false]);
   });
 
   it.each([

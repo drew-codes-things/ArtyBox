@@ -5,6 +5,9 @@ import { installFakeDom } from "./helpers/fake-dom";
 
 const seen = vi.hoisted(() => ({ sizes: 0, fill: 0, camera: 0, rules: [] as unknown[], lights: "", pose: "", items: "", loads: 0 }));
 
+vi.mock("../src/renderedframe", () => import("./helpers/fake-frame"));
+vi.mock("../src/mirror/captionink", () => import("./helpers/fake-ink"));
+
 vi.mock("three", async (original) => ({
   ...(await original<typeof import("three")>()),
   WebGLRenderer: class {
@@ -192,6 +195,34 @@ describe("how often the stream picture changes its look", () => {
     await settle();
     const times = await changesIn(1, 48, (turn) => send({ ...live, rules: rules(`part-${turn}`), hips: [turn * 0.01, 0, 0], caption: `Hello${" you".repeat(turn)}` }), () => seen.pose + captionShown());
     expect(times.length).toBeGreaterThan(15);
+  });
+
+  it("allows a movement only the time since the last one it showed", async () => {
+    const { send, settle } = await open();
+    await settle();
+    const times = await changesIn(2, FRAME_MS, (turn) => send({ ...live, hips: [(turn % 2) * 0.03, 0, 0] }), () => seen.pose);
+    expect(times.length).toBeGreaterThan(4);
+    expect(times.length).toBeLessThan(45);
+  });
+
+  it("starts that time again with a new look", async () => {
+    const { send, settle } = await open();
+    await settle();
+    const poses: string[] = [];
+    for (const place of [1, 2, 3, 3.03]) {
+      send({ ...live, hips: [place, 0, 0] });
+      await vi.advanceTimersByTimeAsync(FRAME_MS);
+      poses.push(seen.pose);
+    }
+    expect(poses.map((pose) => JSON.parse(pose)[0][0])).toEqual([1, 2, 3, 3]);
+  });
+
+  it("follows a slow turn of a joint that every other scene leaves out", async () => {
+    const { send, settle } = await open();
+    const bent = (angle: number) => ({ ...live, bones: { hips: [0, Math.sin(angle / 2), 0, Math.cos(angle / 2)] } });
+    await settle(bent(0));
+    const times = await changesIn(1, 50, (turn) => send(turn % 2 ? bent(turn * 0.01) : live), () => seen.pose);
+    expect(times.length).toBeGreaterThan(7);
   });
 
   it("is at most three a second when the source is resized on every frame", async () => {
