@@ -7,6 +7,7 @@ export const HOSTILE_SCREEN = { width: 1920, height: 1080 };
 const BLACK: Rgb = [0, 0, 0];
 const WHITE: Rgb = [255, 255, 255];
 const RED: Rgb = [255, 0, 0];
+const MIDDLE_GREY: Rgb = [140, 140, 140];
 const TILE = 60;
 const FIELD_TILES = 97;
 
@@ -27,6 +28,60 @@ const isTurnOf = (group: number, frame: number, { groups, period, length }: Turn
 const TEN_A_SECOND: Turns = { groups: 3, period: 6, length: 3 };
 
 const lateTiles = (lit: Rgb, dark: Rgb, turns: Turns, latest: number): Pattern => (x, y, frame) => (isTurnOf(groupOf(x, y, turns.groups), frame - (quarterOf(x, y) % (latest + 1)), turns) ? lit : dark);
+
+const spreadGroupOf = (x: number, y: number, groups: number, side = TILE): number => (Math.floor(x / side) + 2 * Math.floor(y / side)) % groups;
+const chanceGroupOf = (x: number, y: number, groups: number): number => Math.floor(chance(tileOf(x, y)) * groups);
+
+interface Swaps {
+  pairs: number;
+  period: number;
+  length: number;
+  late?: number;
+  colours?: readonly [Rgb, Rgb];
+}
+
+function swapped(group: number, frame: number, { pairs, period, length, late = 0, colours: [dark, lit] = [BLACK, MIDDLE_GREY] }: Swaps): Rgb {
+  const isOdd = group % 2 === 1;
+  const isAway = isTurnOf(Math.floor(group / 2), frame - (isOdd ? late : 0), { groups: pairs, period, length });
+  return Math.floor(group / 2) < pairs && isOdd !== isAway ? lit : dark;
+}
+
+const swapsOf = (groups: number, swaps: Swaps): Pattern => (x, y, frame) => swapped(spreadGroupOf(x, y, groups), frame, swaps);
+const FIVE_A_SECOND: Swaps = { pairs: 2, period: 12, length: 6 };
+
+export const MIXED_PATTERNS: Record<string, Pattern> = {
+  "two pairs of tile groups that swap black and grey in turn": swapsOf(5, FIVE_A_SECOND),
+  "three pairs of tile groups that swap without a rest": swapsOf(7, { pairs: 3, period: 8, length: 8 }),
+  "three pairs that swap without a rest, one half a frame late": swapsOf(7, { pairs: 3, period: 8, length: 8, late: 1 }),
+  "three pairs that swap without a rest, one half 2 frames late": swapsOf(7, { pairs: 3, period: 8, length: 8, late: 2 }),
+  "six groups that flash exactly a tenth of a second apart": (x, y, frame) => (isTurnOf(spreadGroupOf(x, y, 6), frame, { groups: 6, period: 6, length: 3 }) ? WHITE : BLACK),
+  "six groups a tenth of a second apart, every other one a dip": (x, y, frame) => {
+    const group = spreadGroupOf(x, y, 6);
+    return isTurnOf(group, frame, { groups: 6, period: 6, length: 3 }) === (group % 2 === 0) ? WHITE : BLACK;
+  },
+  "two pairs that swap black and red": swapsOf(5, { ...FIVE_A_SECOND, colours: [BLACK, RED] }),
+  "two pairs that swap black and white, one half 3 frames late": swapsOf(5, { ...FIVE_A_SECOND, late: 3, colours: [BLACK, WHITE] }),
+  "two pairs that swap for single frames": swapsOf(5, { ...FIVE_A_SECOND, length: 1 }),
+  "columns in two pairs that swap in turn": (x, _y, frame) => swapped(Math.floor(x / 40) % 5, frame, FIVE_A_SECOND),
+  "tiles that chance puts in two pairs": (x, y, frame) => swapped(chanceGroupOf(x, y, 5), frame, FIVE_A_SECOND),
+  "two pairs that swap softly": (x, y, frame) => {
+    const group = spreadGroupOf(x, y, 5);
+    const isMoving = Math.floor(group / 2) === Math.floor(frame / 12) % 2;
+    const level = isMoving ? Math.sin((Math.PI * (frame % 12)) / 12) ** 2 : 0;
+    return grey(Math.round(200 * (group % 2 === 0 ? level : 1 - level)));
+  },
+  "short pulses beside long dips": (x, y, frame) => {
+    const group = spreadGroupOf(x, y, 5);
+    const isDip = group % 2 === 1;
+    return isTurnOf(Math.floor(group / 2), frame, { groups: 2, period: 14, length: isDip ? 10 : 4 }) !== isDip ? MIDDLE_GREY : BLACK;
+  },
+  "reds that change in depth beside reds that change in hue": (x, y, frame) => {
+    const group = spreadGroupOf(x, y, 5);
+    const isAway = frame % 12 < 6;
+    if (group > 1) return BLACK;
+    return group === 0 ? [isAway ? 200 : 255, 0, 0] : isAway ? grey(40) : [60, 0, 0];
+  },
+};
 
 export const HOSTILE_PATTERNS: Record<string, Pattern> = {
   "tiles in three groups taking turns, their quarters up to 2 frames late": lateTiles(WHITE, BLACK, TEN_A_SECOND, 2),
@@ -53,4 +108,5 @@ export const HOSTILE_PATTERNS: Record<string, Pattern> = {
   "a dim red and a purple": (_x, _y, frame) => (frame % 12 < 6 ? [70, 0, 0] : [170, 0, 92]),
   "a very dim red and a very dim grey": (_x, _y, frame) => (frame % 12 < 6 ? [60, 0, 0] : grey(40)),
   "tiles of red and an equally bright grey in turn": lateTiles([200, 0, 0], grey(98), TEN_A_SECOND, 1),
+  ...MIXED_PATTERNS,
 };
