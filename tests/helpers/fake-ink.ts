@@ -1,5 +1,4 @@
-import { SAMPLE_GRID } from "../../src/flashguard";
-import { paint, type Colour } from "./fake-frame";
+import { PICTURE, paint, type Colour } from "./fake-frame";
 
 const CHARS_PER_LINE = 64;
 const LINES_SHOWN = 3;
@@ -20,8 +19,8 @@ export class CaptionInk {
     if (this.caption.hidden) return under;
     const lines = linesOf(this.caption.textContent ?? "").slice(-LINES_SHOWN);
     const height = lines.length * ROWS_PER_LINE;
-    const top = this.caption.dataset.place === "top" ? MARGIN.rows : SAMPLE_GRID.rows - MARGIN.rows - height;
-    const width = SAMPLE_GRID.columns - 2 * MARGIN.columns;
+    const top = this.caption.dataset.place === "top" ? MARGIN.rows : PICTURE.rows - MARGIN.rows - height;
+    const width = PICTURE.columns - 2 * MARGIN.columns;
     return paint((column, row) => {
       const [x, y] = [column - MARGIN.columns, row - top];
       if (x < 0 || x >= width || y < 0 || y >= height) return null;

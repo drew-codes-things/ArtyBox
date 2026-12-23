@@ -1,4 +1,4 @@
-export const SAMPLE_GRID = { columns: 64, rows: 48 } as const;
+export const SAMPLE_GRID = { columns: 192, rows: 144 } as const;
 export const CHANNELS_PER_POINT = 4;
 const POINTS = SAMPLE_GRID.columns * SAMPLE_GRID.rows;
 
@@ -15,9 +15,11 @@ const RED_SHARE = 0.8;
 const DARK_SIDE_BELOW = 0.8;
 const VIEW_FIELD = { width: 341, height: 256 };
 const LARGEST_CHANGING_SHARE = 0.25;
+const LARGEST_SAMPLING_ERROR = 0.02;
+const JUDGED_SHARES = [LARGEST_CHANGING_SHARE, LARGEST_CHANGING_SHARE - LARGEST_SAMPLING_ERROR] as const;
 const LANDSCAPE_SCREEN_WIDTH = 1920;
 const PORTRAIT_SCREEN_WIDTH = 390;
-const POSITIONS_PER_FIELD = 8;
+const POSITIONS_PER_FIELD = 16;
 const NEVER = -Infinity;
 const DARKER = -1;
 const BRIGHTER = 1;
@@ -62,7 +64,7 @@ function saturatedRed(r: number, g: number, b: number): number {
 interface Field {
   columns: number;
   rows: number;
-  enough: number;
+  size: number;
   lefts: number[];
   tops: number[];
 }
@@ -82,7 +84,7 @@ function fieldFor({ width, height }: ViewSize): Field {
   return {
     columns,
     rows,
-    enough: across * down * LARGEST_CHANGING_SHARE,
+    size: across * down,
     lefts: positionsAlong(SAMPLE_GRID.columns, columns),
     tops: positionsAlong(SAMPLE_GRID.rows, rows),
   };
@@ -93,9 +95,10 @@ class MarkedArea {
 
   constructor(private readonly field: Field) {}
 
-  find({ points, total }: Marks, over: Uint8Array): boolean {
+  find({ points, total }: Marks, share: number, over: Uint8Array): boolean {
     over.fill(0);
-    const { lefts, tops, enough } = this.field;
+    const { lefts, tops, size } = this.field;
+    const enough = size * share;
     if (total <= enough) return false;
     this.addUp(points);
     let at = 0;
@@ -171,15 +174,15 @@ class AreaChanges {
   private readonly darker: ChangesOneWay;
   private readonly brighter: ChangesOneWay;
 
-  constructor(private readonly fields: number, before?: AreaChanges) {
+  constructor(private readonly fields: number, private readonly share: number, before?: AreaChanges) {
     this.darker = new ChangesOneWay(fields, before?.darker);
     this.brighter = new ChangesOneWay(fields, before?.brighter);
   }
 
   propose(area: MarkedArea, darkerPoints: Marks, brighterPoints: Marks, now: number): boolean {
     const { darker, brighter } = this;
-    const isDarkening = area.find(darkerPoints, darker.changing);
-    const isBrightening = area.find(brighterPoints, brighter.changing);
+    const isDarkening = area.find(darkerPoints, this.share, darker.changing);
+    const isBrightening = area.find(brighterPoints, this.share, brighter.changing);
     if (!isDarkening && !isBrightening) return true;
     for (let field = 0; field < this.fields; field += 1) {
       const isChange = darker.startsIn(field) || brighter.startsIn(field);
@@ -207,7 +210,7 @@ class Meter {
   private readonly marks = [newMarks(), newMarks()];
   private area!: MarkedArea;
   private fast!: Uint8Array;
-  private changes: AreaChanges[] = [];
+  private changes: AreaChanges[][] = [];
   private lastTurn = NEVER;
   private isTurning = false;
 
@@ -221,7 +224,7 @@ class Meter {
     const fields = field.lefts.length * field.tops.length;
     this.area = new MarkedArea(field);
     this.fast = new Uint8Array(fields);
-    this.changes = SPANS_SECONDS.map((_, span) => new AreaChanges(fields, this.changes[span]));
+    this.changes = SPANS_SECONDS.map((_, span) => JUDGED_SHARES.map((share, index) => new AreaChanges(fields, share, this.changes[span]?.[index])));
   }
 
   propose(frame: Uint8Array, now: number): boolean {
@@ -243,7 +246,7 @@ class Meter {
     this.highs.set(this.nextHighs);
     this.directions.set(this.nextDirections);
     if (this.isTurning) this.noteTurns(now);
-    for (const changes of this.changes) changes.accept(now);
+    for (const changes of this.changes.flat()) changes.accept(now);
   }
 
   private noteTurns(now: number): void {
@@ -283,9 +286,9 @@ class Meter {
   }
 
   private areasStaySafe(now: number): boolean {
-    return SPANS_SECONDS.map((span, index) => {
+    return SPANS_SECONDS.flatMap((span, index) => {
       this.marks.forEach((marks, way) => this.markTurned(marks, way, now, span));
-      return this.changes[index]!.propose(this.area, this.marks[0]!, this.marks[1]!, now);
+      return this.changes[index]!.map((changes) => changes.propose(this.area, this.marks[0]!, this.marks[1]!, now));
     }).every(Boolean);
   }
 
@@ -315,7 +318,7 @@ class Meter {
       marks.points[point] = isFast;
       marks.total += isFast;
     }
-    return !this.area.find(marks, this.fast);
+    return !this.area.find(marks, LARGEST_CHANGING_SHARE, this.fast);
   }
 }
 
@@ -347,7 +350,7 @@ export class FlashGuard {
   private prepare(view: ViewSize, seconds: number): void {
     this.clock = Math.max(this.clock, seconds);
     const field = fieldFor(view);
-    const key = [field.columns, field.rows, field.enough].join();
+    const key = [field.columns, field.rows, field.size].join();
     if (key === this.fieldKey) return;
     this.fieldKey = key;
     for (const meter of this.meters) meter.setField(field);

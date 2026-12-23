@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { FlashGuard, SAMPLE_GRID } from "../src/flashguard";
+import { FlashGuard } from "../src/flashguard";
 import { seededRandom } from "../src/scenes/kit";
-import { paint } from "./helpers/fake-frame";
+import { PICTURE, paint } from "./helpers/fake-frame";
 import { VIEW, flashesTooMuch } from "./helpers/flash-judge";
 import { BLACK, RATE, RED, SECONDS, WHITE, blink, draw, grey, isOn, play, whole, type Picture } from "./helpers/flash-play";
 
-const { columns: COLUMNS, rows: ROWS } = SAMPLE_GRID;
+const { columns: COLUMNS, rows: ROWS } = PICTURE;
 
 const inRing = (column: number, row: number, frame: number): boolean => Math.floor(Math.hypot(column - COLUMNS / 2, row - ROWS / 2) / 6 + frame / 3) % 2 === 0;
 
@@ -62,8 +62,8 @@ describe("the last check before a frame is seen", () => {
       return column >= x && column < x + size && row >= top && row < top + size;
     });
     const wanted = draw((column, row, frame) => (isCovered(column, row, frame) ? WHITE : BLACK));
-    expect(flashesTooMuch(wanted, RATE)).toBe(true);
-    expect(flashesTooMuch(play(wanted).screen, RATE)).toBe(false);
+    expect(flashesTooMuch(wanted, RATE, 1)).toBe(true);
+    expect(flashesTooMuch(play(wanted).screen, RATE, 1)).toBe(false);
   });
 
   it("is not fooled by a window that changes its size on every frame", () => {
