@@ -12,6 +12,7 @@ const TOTAL_SECONDS = Number(process.env.FLASH_TOTAL_SECONDS ?? 7200);
 const LIMIT = 3;
 const LARGEST_SAFE_SHARE = 0.25;
 const JUDGED_BY_AREA = /starter animation|^desktop stream /;
+const MOST_HELD_SHARES = [[/^\w+ (scene|speaking mouth|built-in) /, 0], [/starter animation/, 0.1]];
 const CELL_PIXELS = Number(process.env.FLASH_CELL_PIXELS ?? 10);
 const VIEWPORTS = { desktop: { width: 320, height: 180 }, phone: { width: 180, height: 390 } };
 const CAPTION_FRAMES_PER_SECOND = 10;
@@ -31,8 +32,9 @@ const failures = [];
 
 function judge(name, report) {
   const movementOnly = JUDGED_BY_AREA.test(name) && report.area <= LIMIT && report.share <= LARGEST_SAFE_SHARE;
-  const passed = (report.luminance <= LIMIT && report.red <= LIMIT) || movementOnly;
-  console.log(`${passed ? "PASS" : "FAIL"} ${name}: flashes/s light ${report.luminance}, red ${report.red}, cells over ${report.cellsOver} of ${report.cells} (${Math.round(report.share * 100)}% of a view field), by area ${report.area}${report.pictures ? `, different pictures ${report.pictures}` : ""}${report.cellsOver > 0 ? `, first at ${report.where.join(" ")}` : ""}`);
+  const isHeldTooOften = MOST_HELD_SHARES.some(([calm, most]) => calm.test(name) && report.held > most * report.frames);
+  const passed = ((report.luminance <= LIMIT && report.red <= LIMIT) || movementOnly) && !isHeldTooOften;
+  console.log(`${passed ? "PASS" : "FAIL"} ${name}: flashes/s light ${report.luminance}, red ${report.red}, cells over ${report.cellsOver} of ${report.cells} (${Math.round(report.share * 100)}% of a view field), by area ${report.area}${report.frames ? `, held ${report.held} of ${report.frames} frames` : ""}${report.pictures ? `, different pictures ${report.pictures}` : ""}${report.cellsOver > 0 ? `, first at ${report.where.join(" ")}` : ""}`);
   if (!passed) failures.push(name);
 }
 
@@ -65,6 +67,14 @@ async function heldFrameScenario(cdp, viewport, label) {
   if (!passed) failures.push(label);
 }
 
+async function uprightScenario(cdp, viewport, label) {
+  await openHarness(cdp, viewport);
+  const [top, bottom] = await cdp.evaluate("window.flash.lightAtTopAndBottom()");
+  const passed = top === 255 && bottom === 0;
+  console.log(`${passed ? "PASS" : "FAIL"} ${label}: top ${top}, bottom ${bottom} of 255`);
+  if (!passed) failures.push(label);
+}
+
 async function stopBrowser(chrome) {
   const gone = new Promise((resolve) => chrome.once("exit", resolve));
   chrome.kill();
@@ -85,6 +95,8 @@ async function listJobs(cdp, current) {
     }
     const held = `${shape} held frame stays on screen`;
     jobs.push({ label: held, run: () => heldFrameScenario(current().cdp, viewport, held) });
+    const upright = `${shape} picture is checked the right way up`;
+    jobs.push({ label: upright, run: () => uprightScenario(current().cdp, viewport, upright) });
     for (const background of ["beach", "starry"]) {
       const label = `${shape} captions at speaking pace over ${background}`;
       jobs.push({ label, run: () => captionScenario(current().cdp, viewport, background, label) });

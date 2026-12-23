@@ -1,9 +1,12 @@
+import * as THREE from "three";
 import { Avatar } from "../../src/avatar";
 import { BACKGROUNDS, type BackgroundId } from "../../src/backgrounds";
 import { showCaption } from "../../src/captions";
 import { EMOTIONS } from "../../src/cues/protocol";
+import { CHANNELS_PER_POINT } from "../../src/flashguard";
 import { MOVE_LIMITS, type MoveStep } from "../../src/moves/format";
 import { PHOTO_EXPRESSIONS, PHOTO_POSES } from "../../src/photo";
+import { RenderedFrame } from "../../src/renderedframe";
 import { Room, type CameraMode } from "../../src/room";
 import { SCENERY_CHOICES, type SceneryChoice } from "../../src/scenery/mood";
 import { seededRandom } from "../../src/scenes/kit";
@@ -62,15 +65,43 @@ async function show(url: string): Promise<void> {
   room.frame(avatar.headHeight(), avatar.bodyHeight(), avatar.verticalExtent());
 }
 
-async function measure(seconds: number, step: (frame: number) => void | Promise<void> = () => undefined): Promise<FlashReport> {
+interface Measured extends FlashReport {
+  held: number;
+  frames: number;
+}
+
+async function measure(seconds: number, step: (frame: number) => void | Promise<void> = () => undefined): Promise<Measured> {
   const meter = newMeter(FRAMES_PER_SECOND);
   const areaMeter = newMeter(FRAMES_PER_SECOND, AREA_CELL_PIXELS);
-  for (let frame = 0; frame < seconds * FRAMES_PER_SECOND; frame += 1) {
+  const frames = seconds * FRAMES_PER_SECOND;
+  let held = 0;
+  for (let frame = 0; frame < frames; frame += 1) {
     await step(frame);
-    sample(meter, draw() ? canvas : null);
+    const isDrawn = draw();
+    if (!isDrawn) held += 1;
+    sample(meter, isDrawn ? canvas : null);
     sample(areaMeter, null);
   }
-  return { ...meter.report(), share: areaMeter.report().share };
+  return { ...meter.report(), share: areaMeter.report().share, held, frames };
+}
+
+function lightAtTopAndBottom(): number[] {
+  const renderer = new THREE.WebGLRenderer();
+  const { width, height } = renderer.domElement;
+  const top = new THREE.Vector4(0, height / 2, width, height / 2);
+  renderer.setClearColor(0x000000);
+  renderer.clear();
+  renderer.setScissorTest(true);
+  renderer.setScissor(top);
+  renderer.setClearColor(0xffffff);
+  renderer.clear();
+  renderer.setScissorTest(false);
+  const frame = new RenderedFrame(renderer);
+  const points = frame.read();
+  const read = [points[0]!, points[points.length - CHANNELS_PER_POINT]!];
+  frame.dispose();
+  renderer.dispose();
+  return read;
 }
 
 async function settle(background: BackgroundId, scenery: SceneryChoice, view: CameraMode = "close"): Promise<void> {
@@ -102,7 +133,7 @@ function materialNames(): string[] {
   return [...names];
 }
 
-type Scenario = () => Promise<FlashReport>;
+type Scenario = () => Promise<Measured>;
 
 const scenarios: Record<string, Scenario> = {};
 
@@ -304,6 +335,7 @@ Object.assign(window, {
       const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
       sample(captionMeter!, image);
     },
+    lightAtTopAndBottom,
     captionsReport: () => captionMeter!.report(),
     async holdBrightFrame() {
       await settle("starry", "off");
