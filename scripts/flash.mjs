@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "vite";
 import { connect, sleep } from "./cdp.mjs";
+import { STREAM_SCENARIOS, runStreamScenario } from "./flash-stream.mjs";
 import { runInTime } from "./timelimit.mjs";
 
 const SITE_PORT = Number(process.env.FLASH_SITE_PORT ?? 5217);
@@ -10,7 +11,7 @@ const SCENARIO_SECONDS = Number(process.env.FLASH_SCENARIO_SECONDS ?? 180);
 const TOTAL_SECONDS = Number(process.env.FLASH_TOTAL_SECONDS ?? 7200);
 const LIMIT = 3;
 const LARGEST_SAFE_SHARE = 0.25;
-const JUDGED_BY_AREA = /starter animation/;
+const JUDGED_BY_AREA = /starter animation|^desktop stream /;
 const CELL_PIXELS = Number(process.env.FLASH_CELL_PIXELS ?? 10);
 const VIEWPORTS = { desktop: { width: 320, height: 180 }, phone: { width: 180, height: 390 } };
 const CAPTION_FRAMES_PER_SECOND = 10;
@@ -31,7 +32,7 @@ const failures = [];
 function judge(name, report) {
   const movementOnly = JUDGED_BY_AREA.test(name) && report.area <= LIMIT && report.share <= LARGEST_SAFE_SHARE;
   const passed = (report.luminance <= LIMIT && report.red <= LIMIT) || movementOnly;
-  console.log(`${passed ? "PASS" : "FAIL"} ${name}: flashes/s light ${report.luminance}, red ${report.red}, cells over ${report.cellsOver} of ${report.cells} (${Math.round(report.share * 100)}% of a view field), by area ${report.area}${report.cellsOver > 0 ? `, first at ${report.where.join(" ")}` : ""}`);
+  console.log(`${passed ? "PASS" : "FAIL"} ${name}: flashes/s light ${report.luminance}, red ${report.red}, cells over ${report.cellsOver} of ${report.cells} (${Math.round(report.share * 100)}% of a view field), by area ${report.area}${report.pictures ? `, different pictures ${report.pictures}` : ""}${report.cellsOver > 0 ? `, first at ${report.where.join(" ")}` : ""}`);
   if (!passed) failures.push(name);
 }
 
@@ -88,6 +89,11 @@ async function listJobs(cdp, current) {
       const label = `${shape} captions at speaking pace over ${background}`;
       jobs.push({ label, run: () => captionScenario(current().cdp, viewport, background, label) });
     }
+  }
+  for (const [name, sceneAt] of Object.entries(STREAM_SCENARIOS)) {
+    const label = `desktop ${name}`;
+    const address = `http://127.0.0.1:${SITE_PORT}/output.html`;
+    jobs.push({ label, run: async () => judge(label, await runStreamScenario(current().cdp, VIEWPORTS.desktop, address, sceneAt, CELL_PIXELS)) });
   }
   return jobs.filter(({ label }) => !only || only.test(label));
 }
