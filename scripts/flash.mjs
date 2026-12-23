@@ -11,7 +11,7 @@ const SCENARIO_SECONDS = Number(process.env.FLASH_SCENARIO_SECONDS ?? 180);
 const TOTAL_SECONDS = Number(process.env.FLASH_TOTAL_SECONDS ?? 7200);
 const LIMIT = 3;
 const LARGEST_SAFE_SHARE = 0.25;
-const JUDGED_BY_AREA = /starter animation|^desktop stream /;
+const JUDGED_BY_AREA = /starter animation|^desktop stream |^\w+ hostile /;
 const MOST_HELD_SHARES = [[/^\w+ (scene|speaking mouth|built-in) /, 0], [/starter animation/, 0.1]];
 const CELL_PIXELS = Number(process.env.FLASH_CELL_PIXELS ?? 10);
 const VIEWPORTS = { desktop: { width: 320, height: 180 }, phone: { width: 180, height: 390 } };
@@ -34,7 +34,7 @@ function judge(name, report) {
   const movementOnly = JUDGED_BY_AREA.test(name) && report.area <= LIMIT && report.share <= LARGEST_SAFE_SHARE;
   const isHeldTooOften = MOST_HELD_SHARES.some(([calm, most]) => calm.test(name) && report.held > most * report.frames);
   const passed = ((report.luminance <= LIMIT && report.red <= LIMIT) || movementOnly) && !isHeldTooOften;
-  console.log(`${passed ? "PASS" : "FAIL"} ${name}: flashes/s light ${report.luminance}, red ${report.red}, cells over ${report.cellsOver} of ${report.cells} (${Math.round(report.share * 100)}% of a view field), by area ${report.area}${report.frames ? `, held ${report.held} of ${report.frames} frames` : ""}${report.pictures ? `, different pictures ${report.pictures}` : ""}${report.cellsOver > 0 ? `, first at ${report.where.join(" ")}` : ""}`);
+  console.log(`${passed ? "PASS" : "FAIL"} ${name}: flashes/s light ${report.luminance}, red ${report.red}, cells over ${report.cellsOver} of ${report.cells} (${Math.round(report.share * 100)}% of a view field), by area ${report.area}${report.frames ? `, held ${report.held} of ${report.frames} frames, still for ${report.longestStill} at most` : ""}${report.pictures ? `, different pictures ${report.pictures}` : ""}${report.cellsOver > 0 ? `, first at ${report.where.join(" ")}` : ""}`);
   if (!passed) failures.push(name);
 }
 

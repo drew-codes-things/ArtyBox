@@ -12,6 +12,7 @@ import { SCENERY_CHOICES, type SceneryChoice } from "../../src/scenery/mood";
 import { seededRandom } from "../../src/scenes/kit";
 import { STARTER_CLIPS } from "../../src/starterpack";
 import { TextTimedSpeech } from "../../src/visemes";
+import { HOSTILE_PATTERNS, HOSTILE_RATE, HOSTILE_SCREEN, type Pattern } from "./hostile";
 import { FlashMeter, type FlashReport } from "./meter";
 
 const FRAMES_PER_SECOND = 30;
@@ -43,17 +44,19 @@ function newMeter(framesPerSecond: number, cellPixels = CELL_PIXELS): FlashMeter
   return new FlashMeter(copy.width, copy.height, cellPixels, framesPerSecond);
 }
 
-function sample(meter: FlashMeter, source: CanvasImageSource | null): void {
+function sample(meter: FlashMeter, source: CanvasImageSource | null): Uint8ClampedArray {
   if (source) context.drawImage(source, 0, 0, copy.width, copy.height);
-  meter.add(context.getImageData(0, 0, copy.width, copy.height).data);
+  const { data } = context.getImageData(0, 0, copy.width, copy.height);
+  meter.add(data);
+  return data;
 }
 
 const SPOKEN = "Oh my, what a lovely day for a walk, is it not? Yes! Absolutely, we should go. ".repeat(6);
 
-function draw(shown = true): boolean {
-  avatar.update(1 / FRAMES_PER_SECOND);
+function draw(shown = true, framesPerSecond = FRAMES_PER_SECOND): boolean {
+  avatar.update(1 / framesPerSecond);
   room.setWaving(avatar.isWaving());
-  return room.render(1 / FRAMES_PER_SECOND, shown, avatar.look);
+  return room.render(1 / framesPerSecond, shown, avatar.look);
 }
 
 function letTimePass(): void {
@@ -67,22 +70,31 @@ async function show(url: string): Promise<void> {
 
 interface Measured extends FlashReport {
   held: number;
+  longestStill: number;
   frames: number;
 }
 
-async function measure(seconds: number, step: (frame: number) => void | Promise<void> = () => undefined): Promise<Measured> {
-  const meter = newMeter(FRAMES_PER_SECOND);
-  const areaMeter = newMeter(FRAMES_PER_SECOND, AREA_CELL_PIXELS);
-  const frames = seconds * FRAMES_PER_SECOND;
+async function measure(seconds: number, step: (frame: number) => void | Promise<void> = () => undefined, framesPerSecond = FRAMES_PER_SECOND): Promise<Measured> {
+  const meter = newMeter(framesPerSecond);
+  const areaMeter = newMeter(framesPerSecond, AREA_CELL_PIXELS);
+  const frames = seconds * framesPerSecond;
   let held = 0;
+  let still = 0;
+  let longestStill = 0;
+  let onScreen: Uint8ClampedArray | null = null;
   for (let frame = 0; frame < frames; frame += 1) {
     await step(frame);
-    const isDrawn = draw();
-    if (!isDrawn) held += 1;
-    sample(meter, isDrawn ? canvas : null);
+    const drawnBefore = room.renderer.info.render.frame;
+    const isShown = draw(true, framesPerSecond);
+    const picture = sample(meter, room.renderer.info.render.frame > drawnBefore ? canvas : null);
+    const standsStill = !isShown && picture.every((value, at) => value === onScreen?.[at]);
+    if (!isShown) held += 1;
+    still = standsStill ? still + 1 : 0;
+    longestStill = Math.max(longestStill, still);
+    onScreen = picture;
     sample(areaMeter, null);
   }
-  return { ...meter.report(), share: areaMeter.report().share, held, frames };
+  return { ...meter.report(), share: areaMeter.report().share, held, longestStill, frames };
 }
 
 function lightAtTopAndBottom(): number[] {
@@ -316,6 +328,33 @@ for (const gesture of ["wave", "bounce", "nod", "shake", "tilt"] as const) {
     avatar.triggerGesture(gesture);
     return measure(4);
   };
+}
+
+function showPattern(pattern: Pattern): (frame: number) => void {
+  const { innerWidth: width, innerHeight: height } = window;
+  const scale = HOSTILE_SCREEN.width / width;
+  const pixels = new Uint8Array(width * height * CHANNELS_PER_POINT).fill(255);
+  const texture = new THREE.DataTexture(pixels, width, height);
+  const material = new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    vertexShader: "in vec3 position; out vec2 place; void main() { place = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+    fragmentShader: "precision highp float; uniform sampler2D pattern; in vec2 place; out vec4 color; void main() { color = texture(pattern, place); }",
+    uniforms: { pattern: { value: texture } },
+    depthTest: false,
+  });
+  const cover = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+  cover.frustumCulled = false;
+  cover.renderOrder = Infinity;
+  for (const other of room.scene.children) other.visible = false;
+  room.scene.add(cover);
+  return (frame) => {
+    for (let at = 0; at < width * height; at += 1) pixels.set(pattern(((at % width) + 0.5) * scale, (Math.floor(at / width) + 0.5) * scale, frame), at * CHANNELS_PER_POINT);
+    texture.needsUpdate = true;
+  };
+}
+
+for (const [name, pattern] of Object.entries(HOSTILE_PATTERNS)) {
+  scenarios[`hostile ${name}`] = async () => measure(2, showPattern(pattern), HOSTILE_RATE);
 }
 
 let captionMeter: FlashMeter | null = null;
