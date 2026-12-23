@@ -68,7 +68,7 @@ The mouth follows sounds, not only loudness. While a voice plays, the vowel shap
 
 ## Flashing and sound
 
-The aim is that no part of the picture flashes more than three times in any second (WCAG 2.3.1). The built-in scenes, weather, feelings, the talking mouth, some animations and captions at speaking pace are measured from real pixels with `npm run flash`, in squares of a thirty-second of the width on a 16:9 window.
+The aim is that no part of the picture flashes more than three times in any second (WCAG 2.3.1). The built-in scenes, weather, feelings, the talking mouth, some animations and captions at speaking pace are measured from real pixels with `npm run flash`, in squares of a thirty-second of the width on a 16:9 window. The same pictures are also judged by area as WCAG 2.2 does: a flash counts, wherever its parts lie, when more than a quarter of any 341 by 256 pixels gets darker and brighter again.
 
 What is held back:
 
@@ -76,11 +76,12 @@ What is held back:
 - Starting an animation: it waits until two seconds after the last one started, and only the last one you chose is played. Stop is immediate.
 - A described move gives each of its steps at least half a second, and no new move or gesture starts while one is running. A touch reaction takes 1.4 seconds, and the next one starts only after it.
 - Weather and its light fade over about a second, and the last choice wins.
-- The stream page holds the character, outfit, items, photo pose, framing, size, sudden lighting changes and showing the character again the same way. Hiding it is immediate.
+- The stream page has one such limit for everything it draws: the character, outfit, items, framing, size, light, pose, face, and the text, place and size of the caption, and showing the character again. Three things pass without waiting: light that does not turn back by a visible amount (a tenth of the brightness, or less for red), movement no faster than a body moves, and a caption that grows as it is spoken. Movement faster than that is shown as three still pictures a second. Hiding the character is immediate.
+- The wave swings twice instead of four times. With four swings the arm made more than a quarter of a 10 degree view flash four or more times a second on a desktop window.
 
 Not covered:
 
-- What a character file, add-on item or animation draws by itself (blinking textures, fast clips, flashing expressions). Clap, Stretch, the dances and Laugh still read four or five a second in a few small squares where an arm or the head passes. That is movement, not a flash by the guideline, which counts only more than a quarter of a 10 degree view changing at once: the most measured was 14% on a desktop window and less on a phone. Laugh went over it and was slowed down. `npm run flash` therefore judges starter animations by that area and everything else by every single square.
+- What a character file, add-on item or animation draws by itself (blinking textures, fast clips, flashing expressions). Clap, Stretch, the dances and Laugh still read four or five a second in a few small squares where an arm or the head passes. That is movement, not a flash by the guideline, which counts only more than a quarter of a 10 degree view changing at once: the most measured was 14% on a desktop window and less on a phone. Laugh went over it and was slowed down. `npm run flash` therefore judges starter animations by area and everything else by every single square as well.
 - The page's own switches that you press yourself (Portrait mode, Reduce motion, opening and closing photo mode, camera steps with Reduce motion on), the character and its outfit in the room view (holding the picture there would make it lag behind your head), and the film you open under Together.
 - Not measured from pixels: the stream page, the camera director, walking, the status badge, the job helper's figure and bubbles, and a mouth shaped by a real voice.
 
@@ -291,7 +292,7 @@ In plain mode chat streams through `POST /v1/chat/completions` as usual, and the
 npm test        unit tests (vitest)
 npm run build   typecheck and production build
 npm run smoke   headless Chrome (CDP) against the fake brain
-npm run flash   counts flashes from real pixels in headless Chrome (about 45 minutes; pass a pattern to run part of it)
+npm run flash   counts flashes from real pixels in headless Chrome (about an hour; pass a pattern to run part of it; a scenario without a reading after 3 minutes fails, and the whole check ends after 2 hours)
 npm run sound   checks in headless Chrome that sound stops and comes back
 npm run smoke:continue   headless Chrome, Continue in ArtyBox across origins, with hostile senders
 ```
@@ -371,7 +372,7 @@ Hold-to-talk and hands-free need a speech recognition service. Whether they work
 - `src/phonetics.ts` and `src/mouthtrack.ts` shapes from spelling. `src/vowels.ts` shapes from sound. `src/mouthshape.ts` blending and limits.
 - `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
 - `src/cues/` feelings, gestures and outfits asked for by the reply: `protocol.ts` the names and limits, `tags.ts` removes the tags, `director.ts` times them by the spoken text, `gesturegate.ts` keeps gestures apart, `outfitask.ts` asks before an outfit change. `src/folderwardrobe.ts` the outfits of a character served by Arty.
-- `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera. `src/swapgate.ts` limits how often the room and the stream page change their look.
+- `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera. `src/swapgate.ts` limits how often the room and the stream page change their look. `src/mirror/steps.ts` tells which changes on the stream page are small enough to pass.
 - `src/mixed/` the room view: `session.ts` the WebXR session, placing and leaving, `setup.ts` the button, touches and support check, `placement.ts` the floor and turning maths, `panel.ts` the headset panel, `surroundings.ts` the lights, shadow and ring.
 - `src/speechdetect.ts` finds speech in loudness frames. `src/micinput.ts` the open microphone. `src/handsfree.ts` and `src/handsfreeui.ts` hands-free voice. `src/echo.ts` judges whether what was heard is the reply itself. `src/spokenbox.ts` shows speech in the message box without losing a draft. `src/turnreport.ts` tells the brain about a talk-over. `src/health.ts` and `src/healthlight.ts` the status light.
 - `src/helper/` the job helper: `feed.ts` the job list shape, `board.ts` phrases and what is shown, `watcher.ts` polling, `layout.ts` room on screen, `figure.ts` and `setup.ts` the drawing.
