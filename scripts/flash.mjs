@@ -3,8 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "vite";
 import { connect, sleep } from "./cdp.mjs";
+import { runInTime } from "./timelimit.mjs";
 
 const SITE_PORT = Number(process.env.FLASH_SITE_PORT ?? 5217);
+const SCENARIO_SECONDS = Number(process.env.FLASH_SCENARIO_SECONDS ?? 180);
+const TOTAL_SECONDS = Number(process.env.FLASH_TOTAL_SECONDS ?? 7200);
 const LIMIT = 3;
 const LARGEST_SAFE_SHARE = 0.25;
 const JUDGED_BY_AREA = /starter animation/;
@@ -26,9 +29,9 @@ const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
 const failures = [];
 
 function judge(name, report) {
-  const movementOnly = JUDGED_BY_AREA.test(name) && report.share <= LARGEST_SAFE_SHARE;
+  const movementOnly = JUDGED_BY_AREA.test(name) && report.area <= LIMIT && report.share <= LARGEST_SAFE_SHARE;
   const passed = (report.luminance <= LIMIT && report.red <= LIMIT) || movementOnly;
-  console.log(`${passed ? "PASS" : "FAIL"} ${name}: flashes/s light ${report.luminance}, red ${report.red}, cells over ${report.cellsOver} of ${report.cells} (${Math.round(report.share * 100)}% of a view field)${report.cellsOver > 0 ? `, first at ${report.where.join(" ")}` : ""}`);
+  console.log(`${passed ? "PASS" : "FAIL"} ${name}: flashes/s light ${report.luminance}, red ${report.red}, cells over ${report.cellsOver} of ${report.cells} (${Math.round(report.share * 100)}% of a view field), by area ${report.area}${report.cellsOver > 0 ? `, first at ${report.where.join(" ")}` : ""}`);
   if (!passed) failures.push(name);
 }
 
@@ -67,30 +70,47 @@ async function stopBrowser(chrome) {
   await gone;
 }
 
+async function listJobs(cdp, current) {
+  const jobs = [];
+  for (const [shape, viewport] of Object.entries(VIEWPORTS)) {
+    await openHarness(cdp, viewport);
+    for (const name of await cdp.evaluate("window.flash.names()")) {
+      const label = `${shape} ${name}`;
+      jobs.push({ label, run: async () => {
+        const { cdp: page } = current();
+        await openHarness(page, viewport);
+        judge(label, await page.evaluate(`window.flash.run(${JSON.stringify(name)})`));
+      } });
+    }
+    const held = `${shape} held frame stays on screen`;
+    jobs.push({ label: held, run: () => heldFrameScenario(current().cdp, viewport, held) });
+    for (const background of ["beach", "starry"]) {
+      const label = `${shape} captions at speaking pace over ${background}`;
+      jobs.push({ label, run: () => captionScenario(current().cdp, viewport, background, label) });
+    }
+  }
+  return jobs.filter(({ label }) => !only || only.test(label));
+}
+
 async function main() {
   const site = await createServer({ server: { port: SITE_PORT, host: "127.0.0.1", strictPort: true }, logLevel: "error" });
   await site.listen();
   const profile = mkdtempSync(join(tmpdir(), "artybox-flash-"));
   let session = null;
-  try {
+  const start = async () => {
     session = await connect(profile);
-    const { cdp } = session;
-    await cdp.send("Page.enable");
-    for (const [shape, viewport] of Object.entries(VIEWPORTS)) {
-      await openHarness(cdp, viewport);
-      const names = await cdp.evaluate("window.flash.names()");
-      for (const name of names) {
-        const label = `${shape} ${name}`;
-        if (only && !only.test(label)) continue;
-        await openHarness(cdp, viewport);
-        judge(label, await cdp.evaluate(`window.flash.run(${JSON.stringify(name)})`));
-      }
-      const held = `${shape} held frame stays on screen`;
-      if (!only || only.test(held)) await heldFrameScenario(cdp, viewport, held);
-      for (const background of ["beach", "starry"]) {
-        const label = `${shape} captions at speaking pace over ${background}`;
-        if (!only || only.test(label)) await captionScenario(cdp, viewport, background, label);
-      }
+    await session.cdp.send("Page.enable");
+  };
+  const restart = async () => {
+    await stopBrowser(session.chrome);
+    await start();
+  };
+  try {
+    await start();
+    const jobs = await listJobs(session.cdp, () => session);
+    for (const { label, reason } of await runInTime(jobs, { jobSeconds: SCENARIO_SECONDS, totalSeconds: TOTAL_SECONDS, now: Date.now, restart })) {
+      console.log(`FAIL ${label}: ${reason}`);
+      failures.push(label);
     }
   } finally {
     if (session) await stopBrowser(session.chrome);
