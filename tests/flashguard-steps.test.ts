@@ -41,6 +41,9 @@ describe("changes that add up over several frames", () => {
     ["a red just over the step", [71, 0, 0], BLACK, true],
     ["a red just under the step", [70, 0, 0], BLACK, false],
     ["greys between a half and three quarters of the light", grey(225), grey(188), true],
+    ["a dim red and a purple that is not saturated", [70, 0, 0], [170, 0, 92], true],
+    ["a red and a purple at even redness, less than a fifth of the hue apart", [170, 0, 80], [170, 0, 92], false],
+    ["a very dim red and a grey, more than a fifth of the hue apart", [60, 0, 0], grey(40), true],
     ["white and a grey just under the bright limit", WHITE, grey(231), true],
     ["white and a grey just over the bright limit", WHITE, grey(232), false],
   ] as [string, Colour, Colour, boolean][])("judges %s by the limits of the guideline", (_name, lit, dark, isStopped) => {

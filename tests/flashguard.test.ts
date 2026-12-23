@@ -117,6 +117,12 @@ describe("the last check before a frame is seen", () => {
     expect(play(draw(picture)).held).toEqual([]);
   });
 
+  it("still counts what was solid once the picture turns see-through", () => {
+    const wanted = draw(whole((frame) => (isOn(frame, 5) ? (frame < 15 ? WHITE : null) : BLACK)));
+    expect(flashesTooMuch(wanted, RATE)).toBe(true);
+    expect(flashesTooMuch(play(wanted).screen, RATE)).toBe(false);
+  });
+
   it("counts a picture that was taken away at once", () => {
     const guard = new FlashGuard();
     const [white, black] = [WHITE, BLACK].map((colour) => paint(() => colour)) as [Uint8Array, Uint8Array];
