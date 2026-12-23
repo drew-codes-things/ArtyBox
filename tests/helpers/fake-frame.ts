@@ -42,5 +42,10 @@ export class RenderedFrame {
     canvas.pixels = this.kept;
   }
 
+  mixIn(newerShare: number): void {
+    const { kept, latest } = this;
+    canvas.pixels = kept.map((value, at) => Math.round(value + (latest[at]! - value) * newerShare));
+  }
+
   dispose(): void {}
 }

@@ -65,6 +65,13 @@ describe("what the room leaves on the canvas", () => {
     expect(flashesTooMuch(pictures, RATE)).toBe(false);
   });
 
+  it("moves a fifth of the way to a picture it holds back when that is safe", () => {
+    const greys = [...Array.from({ length: 21 }, (_, frame) => (frame % 6 < 3 ? 0 : 255)), 90];
+    const { pictures, drawn } = play(build(), greys.length / RATE, (frame) => [greys[frame]!, greys[frame]!, greys[frame]!]);
+    expect(drawn.at(-1)).toBe(false);
+    expect([pictures.at(-2)![0], pictures.at(-1)![0]]).toEqual([0, 18]);
+  });
+
   it("draws every frame of a calm scene", () => {
     const { drawn } = play(build(), 2, (frame) => [frame, frame, frame]);
     expect(drawn).not.toContain(false);

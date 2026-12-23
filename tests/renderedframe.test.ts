@@ -7,6 +7,7 @@ type Drawn = THREE.Mesh<THREE.PlaneGeometry, THREE.RawShaderMaterial>;
 class FakeRenderer {
   readonly domElement = { width: 40, height: 30 };
   onCanvas = "nothing";
+  mixed = { newer: "nothing", share: 0 };
   private readonly textures = new Map<unknown, string>();
   private target: unknown = null;
 
@@ -19,7 +20,10 @@ class FakeRenderer {
   }
 
   render({ material }: Drawn): void {
-    if (this.target === null) this.onCanvas = this.textures.get(material.uniforms.picture!.value) ?? "nothing";
+    if (this.target !== null) return;
+    const { picture, newer, newerShare } = material.uniforms;
+    this.onCanvas = this.textures.get(picture!.value) ?? "nothing";
+    this.mixed = { newer: this.textures.get(newer!.value) ?? "nothing", share: newerShare!.value };
   }
 
   readRenderTargetPixels(): void {}
@@ -45,6 +49,17 @@ describe("the finished frame", () => {
       frame.restore();
       expect(renderer.onCanvas).toBe(safe);
     }
+  });
+
+  it("mixes the newer picture into the one that was kept", () => {
+    const { renderer, frame, draw } = open();
+    draw("safe");
+    frame.keep();
+    draw("newer");
+    frame.mixIn(0.2);
+    expect(renderer.mixed).toEqual({ newer: "newer", share: 0.2 });
+    frame.restore();
+    expect(renderer.mixed.share).toBe(0);
   });
 
   it("can put the same picture back again and again", () => {

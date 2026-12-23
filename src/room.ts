@@ -39,6 +39,7 @@ interface WaitingPicture {
 const DIRECTED_SMOOTHING = 1.4;
 const FOV = 28;
 const FOG_MARGIN = 1.5;
+const SOFTENED_SHARE = 0.2;
 
 export class Room {
   readonly scene = new THREE.Scene();
@@ -305,9 +306,15 @@ export class Room {
   }
 
   private staysSafe(): boolean {
+    if (this.keepsIfSafe()) return true;
+    this.frameOnCanvas.mixIn(SOFTENED_SHARE);
+    if (!this.keepsIfSafe()) this.frameOnCanvas.restore();
+    return false;
+  }
+
+  private keepsIfSafe(): boolean {
     const isSafe = this.guard.admits(this.frameOnCanvas.read(), { width: window.innerWidth, height: window.innerHeight }, this.swapClock);
     if (isSafe) this.frameOnCanvas.keep();
-    else this.frameOnCanvas.restore();
     return isSafe;
   }
 

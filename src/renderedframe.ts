@@ -19,10 +19,12 @@ void main() {
 
 const COPY = `
 uniform sampler2D picture;
+uniform sampler2D newer;
+uniform float newerShare;
 in vec2 place;
 out vec4 color;
 void main() {
-  color = texture(picture, place);
+  color = mix(texture(picture, place), texture(newer, place), newerShare);
 }`;
 
 const SAMPLE = `
@@ -61,7 +63,9 @@ export class RenderedFrame {
   private readonly points = new Uint8Array(SAMPLE_GRID.columns * SAMPLE_GRID.rows * CHANNELS_PER_POINT);
   private readonly picture: THREE.IUniform<THREE.Texture | null> = { value: null };
   private readonly canvasBox = { value: new THREE.Vector4() };
-  private readonly copy = fullScreen(COPY, { picture: this.picture });
+  private readonly newer: THREE.IUniform<THREE.Texture | null> = { value: null };
+  private readonly newerShare = { value: 0 };
+  private readonly copy = fullScreen(COPY, { picture: this.picture, newer: this.newer, newerShare: this.newerShare });
   private readonly sample = fullScreen(SAMPLE, { picture: this.picture, canvasBox: this.canvasBox });
   private kept = new THREE.FramebufferTexture(1, 1);
   private latest = new THREE.FramebufferTexture(1, 1);
@@ -82,6 +86,12 @@ export class RenderedFrame {
   }
 
   restore(): void {
+    this.mixIn(0);
+  }
+
+  mixIn(newerShare: number): void {
+    this.newer.value = this.latest;
+    this.newerShare.value = newerShare;
     this.draw(this.copy, this.kept, null);
   }
 
