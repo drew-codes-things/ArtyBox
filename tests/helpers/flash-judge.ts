@@ -26,10 +26,11 @@ function thinOut(pixels: Uint8Array, pointsApart: number): Uint8Array {
 }
 
 export function measure(pictures: readonly Uint8Array[], framesPerSecond: number, pointsApart: number = POINTS_PER_SQUARE): FlashReport[] {
-  const meters = [0, 1].map(() => new FlashMeter(SAMPLE_GRID.columns / pointsApart, SAMPLE_GRID.rows / pointsApart, CELL, framesPerSecond, SCREEN_WIDTH));
+  const isSeeThrough = pictures.some((pixels) => pixels.some((value, at) => at % CHANNELS_PER_POINT === ALPHA && value < OPAQUE));
+  const meters = (isSeeThrough ? [0, 1] : [0]).map(() => new FlashMeter(SAMPLE_GRID.columns / pointsApart, SAMPLE_GRID.rows / pointsApart, CELL, framesPerSecond, SCREEN_WIDTH));
   for (const picture of pictures.map((pixels) => thinOut(pixels, pointsApart))) {
     meters[0]!.add(picture);
-    meters[1]!.add(overWhite(picture));
+    meters[1]?.add(overWhite(picture));
   }
   return meters.map((meter) => meter.report());
 }

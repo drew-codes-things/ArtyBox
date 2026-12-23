@@ -140,6 +140,15 @@ describe("FlashMeter", () => {
     expect(report.cellsOver).toBe(1);
   });
 
+  it.each([
+    [[70, 0, 0], [170, 0, 92], 5],
+    [[170, 0, 80], [170, 0, 92], 0],
+    [[60, 0, 0], [40, 40, 40], 5],
+    [[70, 0, 0], [0, 0, 0], 0],
+  ] as [number[], number[], number][])("counts red as the guideline does, %j and %j", (first, second, flashes) => {
+    expect(measure(3, solid(first[0]!, first[1]!, first[2]!), solid(second[0]!, second[1]!, second[2]!)).red).toBe(flashes);
+  });
+
   it("tells how much of a 10 degree view flashes too fast in the same second", () => {
     const width = 192;
     const height = 108;
