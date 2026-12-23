@@ -4,6 +4,23 @@ import { FlashMeter } from "./flash/meter";
 const SIDE = 4;
 const RATE = 30;
 const LARGEST_SAFE_SHARE = 0.25;
+const WINDOW = { width: 1024, height: 768 };
+const PICTURE = { width: 256, height: 192 };
+const CSS_PIXELS = WINDOW.width / PICTURE.width;
+
+function measureScreen(isLit: (x: number, y: number, frame: number) => boolean, light: readonly number[] = [255, 255, 255], dark: readonly number[] = [0, 0, 0], cellSize = 16) {
+  const { width, height } = PICTURE;
+  const meter = new FlashMeter(width, height, cellSize, RATE, WINDOW.width);
+  const pixels = new Uint8Array(width * height * 4);
+  for (let frame = 0; frame < RATE * 2; frame += 1) {
+    for (let at = 0; at < width * height; at += 1) pixels.set(isLit((at % width) * CSS_PIXELS, Math.floor(at / width) * CSS_PIXELS, frame) ? light : dark, at * 4);
+    meter.add(pixels);
+  }
+  return meter.report();
+}
+
+const isOnAt = (perSecond: number) => (frame: number): boolean => Math.floor((frame * perSecond * 2) / RATE) % 2 === 0;
+const isOnFiveTimes = isOnAt(5);
 
 function solid(red: number, green: number, blue: number): number[] {
   return Array.from({ length: SIDE * SIDE }, () => [red, green, blue, 255]).flat();
@@ -23,6 +40,57 @@ describe("FlashMeter", () => {
 
   it("ignores changes under a tenth of relative luminance", () => {
     expect(measure(3, solid(0, 0, 0), solid(80, 80, 80)).luminance).toBe(0);
+  });
+
+  it("counts changes just over a tenth of relative luminance", () => {
+    expect(measure(3, solid(0, 0, 0), solid(97, 97, 97)).luminance).toBe(5);
+  });
+
+  it("counts a fine checkerboard that keeps the average brightness of every square", () => {
+    const isWhiteSquare = (x: number, y: number): boolean => (Math.floor(x / 32) + Math.floor(y / 32)) % 2 === 0;
+    const report = measureScreen((x, y, frame) => isWhiteSquare(x, y) === isOnFiveTimes(frame));
+    expect(report).toMatchObject({ cellsOver: 0, share: 0 });
+    expect(report.area).toBeGreaterThan(3);
+    expect(report.luminance).toBe(report.area);
+  });
+
+  it.each([
+    ["in opposite steps", (left: boolean, frame: number) => left === isOnAt(3)(frame)],
+    ["one after the other with dark gaps", (left: boolean, frame: number) => frame % 5 < 2 && (Math.floor(frame / 5) % 2 === 0) === left],
+  ])("adds up two halves of the screen that flash three times a second each, %s", (_name, isLit) => {
+    const report = measureScreen((x, _y, frame) => isLit(x < WINDOW.width / 2, frame));
+    expect(report).toMatchObject({ luminance: 6, area: 6, cellsOver: 0 });
+  });
+
+  it("counts saturated red by area as well", () => {
+    const report = measureScreen((x, _y, frame) => x < WINDOW.width / 2 === isOnAt(3)(frame), [255, 0, 0]);
+    expect(report).toMatchObject({ red: 6, area: 6 });
+  });
+
+  it("takes an area as flashing only above a quarter of 341 by 256 pixels, wherever it is", () => {
+    const squareOf = (side: number, left: number, top: number) => measureScreen((x, y, frame) => isOnFiveTimes(frame) && x >= left && x < left + side && y >= top && y < top + side).area;
+    expect(squareOf(144, 0, 0)).toBe(0);
+    expect(squareOf(152, 0, 0)).toBe(5);
+    expect(squareOf(152, WINDOW.width - 152, WINDOW.height - 152)).toBe(5);
+    expect(squareOf(152, 436, 300)).toBe(5);
+  });
+
+  it("does not take one slow change that crosses the screen for a flash", () => {
+    expect(measureScreen((x, _y, frame) => x < frame * 20).luminance).toBeLessThanOrEqual(1);
+  });
+
+  it("counts a flicker faster than ten a second", () => {
+    expect(measureScreen((_x, _y, frame) => frame % 2 === 0).area).toBe(15);
+  });
+
+  it("takes a bright bar that sweeps by for one flash a time, not one for every step", () => {
+    expect(measureScreen((x, _y, frame) => Math.abs(x - ((frame % 15) / 15) * WINDOW.width) < 150).area).toBeLessThanOrEqual(3);
+  });
+
+  it("gives its reading within seconds when the whole picture flashes", () => {
+    const started = performance.now();
+    expect(measureScreen((_x, _y, frame) => isOnFiveTimes(frame), undefined, undefined, 4)).toMatchObject({ luminance: 5, share: 1 });
+    expect(performance.now() - started).toBeLessThan(10_000);
   });
 
   it("ignores changes where even the darker side is nearly white", () => {
