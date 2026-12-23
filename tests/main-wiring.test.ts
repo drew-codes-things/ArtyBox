@@ -9,6 +9,7 @@ const seen = vi.hoisted(() => ({
   panels: [] as string[],
   helper: null as null | HeldDrawing,
   renders: 0,
+  stream: null as null | { holdsPicture(): boolean },
   voice: null as null | { talkOver(): void; send(text: string): void; onWorking(): void },
 }));
 
@@ -125,6 +126,15 @@ vi.mock("../src/together/panel", () => ({
     return { filmAudible: () => false, holdFilm: () => ({ release: () => {}, wasAudible: () => false }), personSaid: () => {}, interrupt: () => {}, followSpeech: () => {}, animate: () => void (seen.animated += 1), close: () => {} };
   },
 }));
+vi.mock("../src/mirror/controls", async (original) => {
+  const { setupStream } = await original<typeof import("../src/mirror/controls")>();
+  return {
+    setupStream: (...[elements, host]: Parameters<typeof setupStream>) => {
+      seen.stream = host;
+      return setupStream(elements, host);
+    },
+  };
+});
 vi.mock("../src/healthlight", () => ({
   setupHealthLight: () => ({ check: async () => {}, health: { heardVoiceAnswer: () => {}, setMic: () => {}, micProblem: () => null, setVoice: () => {} } }),
 }));
@@ -317,6 +327,19 @@ describe("the job helper on the page", () => {
     });
     expectThreeASecond(drawn);
     expect(seen.renders - pictures[0]!).toBe(drawn.length);
+  });
+
+  it("tells the stream that the picture is held exactly while nothing new is drawn", async () => {
+    const room = await page();
+    room.run(2);
+    const frames = Array.from({ length: 20 }, () => {
+      const before = seen.renders;
+      seen.helper!.want(() => undefined);
+      room.run(FRAME_MS / 1000);
+      return { isDrawn: seen.renders > before, isHeld: seen.stream!.holdsPicture() };
+    });
+    expect(new Set(frames.map(({ isHeld }) => isHeld))).toEqual(new Set([true, false]));
+    for (const { isDrawn, isHeld } of frames) expect(isHeld).toBe(!isDrawn);
   });
 
   it("keeps the limit in portrait mode, where no room is drawn", async () => {

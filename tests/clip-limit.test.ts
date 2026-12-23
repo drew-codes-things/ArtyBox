@@ -83,6 +83,15 @@ describe("changing between animations", () => {
     expect(set.playing()).toBeNull();
   });
 
+  it("forgets the waiting choice when the character settles into its idle", () => {
+    const set = rig();
+    set.tap("a");
+    set.tap("b");
+    set.avatar.settleInIdle();
+    set.run(3);
+    expect(set.starts.map((start) => start.clip)).toEqual(["a"]);
+  });
+
   it("counts a start after a stop against the one before", () => {
     const set = rig();
     set.tap("a");

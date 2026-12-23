@@ -156,6 +156,14 @@ describe("status badge", () => {
     expect(node.hidden).toBe(true);
   });
 
+  it("is a new look when it comes back with the same icon after it was hidden", () => {
+    const { badge, tracker } = rig();
+    tracker.begin(0);
+    const before = badge.wantedLook(0);
+    badge.hide();
+    expect(badge.wantedLook(16)).not.toBe(before);
+  });
+
   it("is a new look when it appears, changes or comes back, and hides without waiting", () => {
     const { badge, node, tracker, frame } = rig();
     const idle = badge.wantedLook(0);
