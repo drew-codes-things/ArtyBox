@@ -6,6 +6,9 @@ import { installFakeDom } from "./helpers/fake-dom";
 
 const drawn = vi.hoisted(() => ({ scenes: [] as unknown[], disposed: 0 }));
 
+vi.mock("../src/renderedframe", () => import("./helpers/fake-frame"));
+vi.mock("../src/mirror/captionink", () => import("./helpers/fake-ink"));
+
 vi.mock("three", async (original) => ({
   ...(await original<typeof import("three")>()),
   WebGLRenderer: class {

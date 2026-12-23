@@ -2,9 +2,12 @@ import * as THREE from "three";
 import { LARGE_MODEL_LIMITS } from "../addons/modelguard";
 import { Avatar } from "../avatar";
 import { showCaption } from "../captions";
+import { CHANNELS_PER_POINT, FlashGuard, SAMPLE_GRID } from "../flashguard";
+import { RenderedFrame } from "../renderedframe";
 import { SwapGate } from "../swapgate";
 import { closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "../framing";
 import { addAvatarLights } from "../scenes/kit";
+import { CaptionInk } from "./captionink";
 import { applyLights, sampleLights } from "./lights";
 import { HIDDEN_SCENE, STALE_AFTER_MS, STREAM_ROUTE, parseScene, type LiveScene, type Pose, type Scene, type StreamLights } from "./message";
 import { applyPose } from "./pose";
@@ -60,6 +63,17 @@ const lightSwings = new LightSwings();
 let changeCount = 0;
 let held: Picture | null = null;
 let poseChangedAt = 0;
+
+interface Screen {
+  picture: Picture;
+  hasCharacter: boolean;
+}
+
+const guard = new FlashGuard();
+const captionInk = new CaptionInk(captions);
+const emptyFrame = new Uint8Array(SAMPLE_GRID.columns * SAMPLE_GRID.rows * CHANNELS_PER_POINT);
+let frame: RenderedFrame | null = null;
+let onScreen: Screen | null = null;
 
 function fillIn(next: LiveScene, before: Shown | undefined): Shown {
   return {
@@ -200,13 +214,44 @@ function showText(live: LiveScene): void {
   showCaption(captions, captions.hidden ? "" : live.caption);
 }
 
+function clearScreen(): void {
+  onScreen = null;
+  canvas.hidden = true;
+  captions.hidden = true;
+  captions.textContent = "";
+}
+
 function blank(): void {
   cancelAnimationFrame(frameHandle);
   frameHandle = 0;
   held = null;
-  canvas.hidden = true;
-  captions.hidden = true;
-  captions.textContent = "";
+  clearScreen();
+  guard.record(emptyFrame, viewSize(), performance.now() / 1000);
+}
+
+function viewSize(): { width: number; height: number } {
+  return { width: window.innerWidth, height: window.innerHeight };
+}
+
+function sampleScreen({ left, top, width, height }: Box): Uint8Array {
+  const view = viewSize();
+  const character = canvas.hidden ? null : frame?.read({ left: left / view.width, top: top / view.height, width: width / view.width, height: height / view.height });
+  return captionInk.over(character ?? emptyFrame.slice());
+}
+
+function showIfSafe(picture: Picture, seconds: number): void {
+  if (guard.admits(sampleScreen(picture.box), viewSize(), seconds)) {
+    onScreen = { picture, hasCharacter: !canvas.hidden };
+    if (onScreen.hasCharacter) frame?.keep();
+  } else if (onScreen) putBack(onScreen);
+  else clearScreen();
+}
+
+function putBack({ picture: { live, box }, hasCharacter }: Screen): void {
+  layOut(box);
+  if (hasCharacter) frame?.restore();
+  canvas.hidden = !hasCharacter;
+  showText(live);
 }
 
 function draw(now: number): void {
@@ -215,7 +260,10 @@ function draw(now: number): void {
   const deltaSeconds = Math.min(MAX_FRAME_SECONDS, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
   const picture = holdPicture(latest, now / 1000);
-  if (picture) drawPicture(picture, deltaSeconds);
+  if (picture) {
+    drawPicture(picture, deltaSeconds);
+    showIfSafe(picture, now / 1000);
+  }
   frameHandle = requestAnimationFrame(draw);
 }
 
@@ -251,6 +299,7 @@ function show(next: Scene): void {
   }
   staleTimer = window.setTimeout(() => show(HIDDEN_SCENE), STALE_AFTER_MS);
   renderer ??= new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  frame ??= new RenderedFrame(renderer);
   if (frameHandle === 0) {
     lastFrame = performance.now();
     frameHandle = requestAnimationFrame(draw);
