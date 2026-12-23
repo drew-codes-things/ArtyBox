@@ -40,15 +40,6 @@ describe("SwapGate", () => {
     expect(gate.allows(4, 0.1)).toBe(false);
     expect(gate.allows(3, 0.2)).toBe(true);
   });
-
-  it("counts a look that comes back after the picture was cleared", () => {
-    const gate = new SwapGate();
-    for (const look of [1, 2, 3]) gate.allows(look, 0.5);
-    expect(gate.allows(3, 0.6)).toBe(true);
-    gate.clear();
-    expect(gate.allows(3, 1.4)).toBe(false);
-    expect(gate.allows(3, 1.5)).toBe(true);
-  });
 });
 
 describe("a drawing that waits for the limit", () => {

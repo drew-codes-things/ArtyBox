@@ -5,17 +5,17 @@ import { showCaption } from "../captions";
 import { SwapGate } from "../swapgate";
 import { closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "../framing";
 import { addAvatarLights } from "../scenes/kit";
-import { applyLights } from "./lights";
-import { HIDDEN_SCENE, LIGHT_ROLES, STALE_AFTER_MS, STREAM_ROUTE, parseScene, type LiveScene, type Scene, type StreamLights } from "./message";
+import { applyLights, sampleLights } from "./lights";
+import { HIDDEN_SCENE, STALE_AFTER_MS, STREAM_ROUTE, parseScene, type LiveScene, type Pose, type Scene, type StreamLights } from "./message";
 import { applyPose } from "./pose";
-import { characterBox, type Box, type OutputSettings } from "./settings";
+import { characterBox, type Box } from "./settings";
+import { LightSwings, isSpokenOn, movesLikeABody } from "./steps";
 import "./output.css";
 
 const FOV = 28;
 const MAX_FRAME_SECONDS = 0.1;
 const RETRY_ASSET_MS = 1000;
 const RECONNECT_MS = 10000;
-const LIGHT_STEP = 0.02;
 const HOSTED = import.meta.env.VITE_ARTYBOX_HOSTED === "1";
 const HOSTED_HELP = "No picture: a hosted copy of ArtyBox cannot stream. Run ArtyBox with npm run dev or npm run preview on this computer and use the address shown in its Stream panel.";
 const UNREACHABLE_HELP = "No picture: this page gets it from ArtyBox run with npm run dev or npm run preview on this computer, opened at 127.0.0.1 or localhost. A hosted copy cannot stream. Trying again.";
@@ -48,42 +48,63 @@ let springsNeedReset = false;
 const items = new Set<string>();
 const loadingItems = new Set<string>();
 
-type Look = Pick<LiveScene, "model" | "rules" | "items"> & { view: OutputSettings["view"]; box: Box };
+type Shown = LiveScene & { lights: StreamLights };
 
-const looks = new SwapGate();
-const lightJumps = new SwapGate();
-let jumpCount = 0;
-let heldLook: Look | null = null;
-let heldLights: StreamLights | undefined;
-
-function holdLook(live: LiveScene, seconds: number): Look | null {
-  const box = characterBox(live.settings, window.innerWidth, window.innerHeight);
-  const { model, rules, items, settings } = live;
-  const { view } = settings;
-  if (looks.allows(JSON.stringify([model, rules, items, view, box]), seconds)) heldLook = { model, rules, items, view, box };
-  return heldLook;
+interface Picture {
+  live: Shown;
+  box: Box;
 }
 
-function lightValues(lights: StreamLights): number[] {
-  return LIGHT_ROLES.flatMap((role) => {
-    const light = lights[role];
-    return light ? [...light.color, light.intensity, ...light.position] : [];
-  });
+const changes = new SwapGate();
+const lightSwings = new LightSwings();
+let changeCount = 0;
+let held: Picture | null = null;
+let poseChangedAt = 0;
+
+function fillIn(next: LiveScene, before: Shown | undefined): Shown {
+  return {
+    ...next,
+    bones: { ...before?.bones, ...next.bones },
+    expressions: { ...before?.expressions, ...next.expressions },
+    lights: { ...(before?.lights ?? sampleLights(scene)), ...next.lights },
+  };
 }
 
-function isSmallStep(from: StreamLights, to: StreamLights): boolean {
-  const before = lightValues(from);
-  const after = lightValues(to);
-  return before.length === after.length && after.every((value, index) => Math.abs(value - before[index]!) <= LIGHT_STEP);
+function lookOf({ live: { model, rules, items, settings }, box }: Picture): string {
+  return JSON.stringify([model, rules, items, settings, box]);
 }
 
-function holdLights(wanted: StreamLights, seconds: number): StreamLights | undefined {
-  if (heldLights && isSmallStep(heldLights, wanted)) heldLights = wanted;
-  else if (lightJumps.allows(jumpCount + 1, seconds)) {
-    jumpCount += 1;
-    heldLights = wanted;
-  }
-  return heldLights;
+function poseOf({ bones, hips, expressions, waving }: LiveScene): Pose {
+  return { bones, hips, expressions, waving };
+}
+
+function followSmallSteps(shown: Picture, wanted: Picture, seconds: number): boolean {
+  const { live } = wanted;
+  const hasSteadyPose = movesLikeABody(shown.live, live, seconds - poseChangedAt);
+  const hasSteadyLights = !lightSwings.turnsBack(live.lights);
+  const hasSteadyCaption = isSpokenOn(shown.live.caption, live.caption);
+  if (hasSteadyPose && JSON.stringify(poseOf(live)) !== JSON.stringify(poseOf(shown.live))) poseChangedAt = seconds;
+  held = {
+    box: shown.box,
+    live: {
+      ...shown.live,
+      ...(hasSteadyPose && poseOf(live)),
+      ...(hasSteadyLights && { lights: live.lights }),
+      ...(hasSteadyCaption && { caption: live.caption }),
+    },
+  };
+  return hasSteadyPose && hasSteadyLights && hasSteadyCaption && lookOf(shown) === lookOf(wanted);
+}
+
+function holdPicture(next: LiveScene, seconds: number): Picture | null {
+  const wanted = { live: fillIn(next, held?.live), box: characterBox(next.settings, window.innerWidth, window.innerHeight) };
+  if (held && followSmallSteps(held, wanted, seconds)) return held;
+  if (!changes.allows(changeCount + 1, seconds)) return held;
+  changeCount += 1;
+  lightSwings.accept(wanted.live.lights);
+  poseChangedAt = seconds;
+  held = wanted;
+  return held;
 }
 
 async function fetchAsset(id: string): Promise<Blob> {
@@ -182,9 +203,7 @@ function showText(live: LiveScene): void {
 function blank(): void {
   cancelAnimationFrame(frameHandle);
   frameHandle = 0;
-  looks.clear();
-  heldLook = null;
-  heldLights = undefined;
+  held = null;
   canvas.hidden = true;
   captions.hidden = true;
   captions.textContent = "";
@@ -195,18 +214,14 @@ function draw(now: number): void {
   if (!latest.visible) return;
   const deltaSeconds = Math.min(MAX_FRAME_SECONDS, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
-  const look = holdLook(latest, now / 1000);
-  if (look) {
-    const { box, view, ...worn } = look;
-    drawLook({ ...latest, ...worn, settings: { ...latest.settings, view } }, box, deltaSeconds, now / 1000);
-  }
+  const picture = holdPicture(latest, now / 1000);
+  if (picture) drawPicture(picture, deltaSeconds);
   frameHandle = requestAnimationFrame(draw);
 }
 
-function drawLook(live: LiveScene, box: Box, deltaSeconds: number, seconds: number): void {
+function drawPicture({ live, box }: Picture, deltaSeconds: number): void {
   layOut(box);
-  const lights = live.lights && holdLights(live.lights, seconds);
-  if (lights) applyLights(scene, lights);
+  applyLights(scene, live.lights);
   if (shownModel !== live.model) {
     canvas.hidden = true;
     loadModel(live.model);

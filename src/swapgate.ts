@@ -34,10 +34,6 @@ export class SwapGate {
     return true;
   }
 
-  clear(): void {
-    this.shown = null;
-  }
-
   private forget(now: number): void {
     while (this.times.length > 0 && now - this.times[0]! >= WINDOW_SECONDS) this.times.shift();
   }
