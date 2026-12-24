@@ -625,7 +625,7 @@ describe("a fact that changed meanwhile", () => {
     override = (call) => (call.startsWith("POST") ? new Response("", { status: 404 }) : null);
     undo().click();
     await settle();
-    expect([status(), undoOffer()]).toEqual(["That can no longer be undone.", "no undo"]);
+    expect([status(), undoOffer()]).toEqual(["That can no longer be undone. Arty keeps an undo for 10 minutes, and loses it at the next change or when it restarts.", "no undo"]);
   });
 
   it("cannot be changed at all when it came without a version", async () => {
@@ -633,6 +633,77 @@ describe("a fact that changed meanwhile", () => {
     await open();
     expect(texts()).toEqual(["Prefers tea"]);
     expect(rows()[0].descendants().filter((made) => made.tag === "button")).toEqual([]);
+  });
+});
+
+describe("the answers of the finished routes", () => {
+  it("says that the words are already there, about whom, and keeps the draft in its question", async () => {
+    await rebuild({ facts: [{ id: "f1", entity: "Sam", text: "Likes tea" }, { id: "f2", entity: "Sam", text: "Has a cat" }, { id: "f3", text: "Likes tea" }, { id: "f4", text: "Has a dog" }] });
+    await open();
+    await edit(1, "Likes tea");
+    expect([status(), undoOffer()]).toEqual(["Arty already remembers those words about Sam, so they were not saved again.", "no undo"]);
+    expect(rows()[1].textContent).toContain("Change it to this?Likes tea");
+    press("No, keep it");
+    expect(draft().value).toBe("Likes tea");
+    press("Cancel");
+    await edit(3, "Likes tea");
+    expect(status()).toBe("Arty already remembers those words, so they were not saved again.");
+    expect(memory.facts().map(({ text }) => text)).toEqual(["Likes tea", "Has a cat", "Likes tea", "Has a dog"]);
+  });
+
+  it("says that a fact may be reworded elsewhere, and shows it in its new words", async () => {
+    const reworded = [{ id: "f9", text: "Prefers green tea" }, ...FACTS.slice(1)];
+    await open();
+    await rebuild({ facts: reworded });
+    await forget(0);
+    expect([status(), texts()[0]]).toEqual([expect.stringMatching(/already gone.*reworded elsewhere.*new words/), "Prefers green tea"]);
+    await rebuild();
+    await open();
+    await rebuild({ facts: reworded });
+    await edit(0, "Prefers cocoa");
+    expect(status()).toMatch(/your words were not saved.*reworded elsewhere.*new fact/);
+    expect([draft().value, rows()[1].textContent]).toEqual(["Prefers cocoa", expect.stringContaining("Prefers green tea")]);
+  });
+
+  it("asks about the one line that Arty saves, says why, and takes it for the typed words", async () => {
+    await open();
+    press("Edit", rows()[0]);
+    type("Prefers cocoa\n\nand\ttoast");
+    press("Save");
+    expect(rows()[0].textContent).toContain("Change it to this?Prefers cocoa and toastArty keeps a fact on one line");
+    press("No, keep it");
+    expect(draft().value).toBe("Prefers cocoa\n\nand\ttoast");
+    press("Save");
+    press("Yes, change it");
+    await settle();
+    expect(requests.find(({ call }) => call.startsWith("PATCH"))!.init.body).toBe('{"text":"Prefers cocoa and toast"}');
+    expect([status(), texts()[0], undoOffer()]).toEqual(["Changed.", "Prefers cocoa and toast", "undo"]);
+    press("Edit", rows()[0]);
+    type("Prefers\ncocoa and toast");
+    press("Save");
+    expect(panel().querySelector("textarea")).toBeNull();
+    expect(rows()[0].textContent).not.toContain("Change it");
+  });
+
+  it("does not speak of line breaks when there are none, and counts them as the spaces they become", async () => {
+    await open();
+    press("Edit", rows()[0]);
+    type("x".repeat(1998) + "\n\n\ny");
+    press("Save");
+    expect(rows()[0].textContent).toContain("one line");
+    press("No, keep it");
+    type("Prefers cocoa");
+    press("Save");
+    expect(rows()[0].textContent).not.toContain("one line");
+  });
+
+  it("says that an undo is lost when Arty restarted", async () => {
+    await open();
+    await forget(0);
+    await rebuild({ facts: memory.facts() });
+    undo().click();
+    await settle();
+    expect([status(), undoOffer(), texts().length]).toEqual([expect.stringMatching(/no longer be undone.*restarts/), "no undo", 2]);
   });
 });
 

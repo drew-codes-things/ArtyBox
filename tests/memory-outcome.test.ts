@@ -28,6 +28,14 @@ describe("what became of a change", () => {
     expect(outcomeOf(FORGET, BEFORE, CHANGED, CUT)).toMatchObject({ isMade: true, message: "Forgotten." });
   });
 
+  it("is made when the list shows the same words with composed accents or on one line", () => {
+    const typed = "Loves cafe\u0301s\nin Malmo\u0308";
+    const shown = listOf({ id: "f1", version: "2", text: typed.normalize("NFC").replace("\n", " ") });
+    expect(outcomeOf({ ...EDIT, text: typed }, BEFORE, CHANGED, shown)).toEqual({ message: "Changed.", isMade: true, undo: "renewed" });
+    expect(outcomeOf(UNDO, { ...BEFORE, text: typed }, CHANGED, shown)).toMatchObject({ message: "Undone.", isMade: true });
+    expect(outcomeOf({ ...EDIT, text: "Loves cafes in Malmo" }, BEFORE, CHANGED, shown).isMade).toBe(false);
+  });
+
   it("gives a new undo only for a change that shows, and keeps the one before otherwise", () => {
     expect(outcomeOf(FORGET, BEFORE, CHANGED, EMPTY).undo).toBe("renewed");
     expect(outcomeOf(FORGET, BEFORE, CHANGED, SAME).undo).toBe("kept");

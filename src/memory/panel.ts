@@ -1,6 +1,6 @@
 import { codePointLength } from "../addons/format";
 import type { RoomConfig } from "../config";
-import { MAX_TEXT_LENGTH, describeDate, fetchFacts, fetchOffer, readableText, sendChange, type ChangeAnswer, type Fact, type FactList, type MemoryChange, type MemoryOffer } from "./feed";
+import { MAX_TEXT_LENGTH, describeDate, fetchFacts, fetchOffer, onOneLine, readableText, sendChange, type ChangeAnswer, type Fact, type FactList, type MemoryChange, type MemoryOffer } from "./feed";
 import { UNSEEN_RESULT, outcomeOf, type Outcome, type SettledAnswer } from "./outcome";
 
 const READING = "Reading what Arty remembers.";
@@ -16,6 +16,7 @@ const UNSEEN_FAILURE = "A change to Arty's memory may not have been made. Open M
 const UNCHECKED = "Memory was closed, because Arty did not say whose session this is now.";
 const UNSENT = "Nothing was sent, because Arty did not say whose session this is now. Try again.";
 const UNOFFERED = "Arty no longer offers that, so nothing was sent.";
+const ON_ONE_LINE = "Arty keeps a fact on one line, so the line breaks and tabs become spaces.";
 const SAYS_NOW = "It was changed meanwhile. It says now:";
 const DRAFT_ALONE = "This fact can no longer be changed. Your words were not saved:";
 
@@ -203,8 +204,8 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
   function review(session: Opened, handling: Handling): void {
     const text = readableText(handling.draft);
     if (!text) return say(NO_TEXT);
-    if (codePointLength(text) > MAX_TEXT_LENGTH) return say(TOO_LONG);
-    handle(session, text === handling.fact.text ? null : { ...handling, step: "confirming edit", draft: text });
+    if (codePointLength(onOneLine(text)) > MAX_TEXT_LENGTH) return say(TOO_LONG);
+    handle(session, onOneLine(text) === onOneLine(handling.fact.text) ? null : { ...handling, step: "confirming edit", draft: text });
   }
 
   function draftBox(handling: Handling): HTMLTextAreaElement {
@@ -258,8 +259,10 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     if (handling.step === "confirming forget") {
       return questionRow(session, fact, [forgetQuestion(fact)], "Yes, forget it", { kind: "forget", id, version }, null);
     }
-    const edit: MemoryChange = { kind: "edit", id, version, text: handling.draft };
-    return questionRow(session, fact, [paragraph("", "Change it to this?"), factText(handling.draft)], "Yes, change it", edit, { ...handling, step: "typing" });
+    const text = onOneLine(handling.draft);
+    const edit: MemoryChange = { kind: "edit", id, version, text };
+    const joined = text === handling.draft ? [] : [paragraph("addons-note", ON_ONE_LINE)];
+    return questionRow(session, fact, [paragraph("", "Change it to this?"), factText(text), ...joined], "Yes, change it", edit, { ...handling, step: "typing" });
   }
 
   function show(session: Opened): Map<string, HTMLElement> {

@@ -145,6 +145,12 @@ describe("requests about memory", () => {
     expect(ends).toEqual(["changed", "refused", "refused", "gone", "gone", "unoffered", "unoffered", "conflict", "conflict", "failed", "failed"]);
   });
 
+  it("tell words that are already saved from a fact that changed", async () => {
+    const endOf = async (change: Parameters<typeof sendChange>[1], status: number) => (await sendChange(CONFIG, change, answering(status, ""))).kind;
+    const edit = { kind: "edit", id: "f1", version: "7", text: "new" } as const;
+    expect([await endOf(edit, 409), await endOf(edit, 412), await endOf({ kind: "undo", undo: "u1" }, 409)]).toEqual(["doubled", "conflict", "conflict"]);
+  });
+
   it("offer no undo when the brain sends none", async () => {
     for (const body of ["", "{}", '{"undo":""}', '{"undo":5}']) expect(await sendChange(CONFIG, { kind: "forget", id: "f1", version: "7" }, answering(200, body))).toEqual({ kind: "changed", undo: null });
   });

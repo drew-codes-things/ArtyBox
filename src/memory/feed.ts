@@ -18,6 +18,7 @@ const REFUSED_STATUSES: readonly number[] = [401, 403];
 const GONE_STATUSES: readonly number[] = [404, 410];
 const UNOFFERED_STATUSES: readonly number[] = [405, 501];
 const CONFLICT_STATUSES: readonly number[] = [409, 412];
+const ALREADY_SAVED = 409;
 const FACT_ID = /^[A-Za-z0-9_-]+$/;
 const VERSION = /^[A-Za-z0-9._-]+$/;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -58,6 +59,7 @@ export type ChangeAnswer =
   | { kind: "gone" }
   | { kind: "unoffered" }
   | { kind: "conflict" }
+  | { kind: "doubled" }
   | { kind: "failed"; status: number }
   | { kind: "silent" };
 
@@ -98,6 +100,11 @@ export function readableText(value: unknown): string {
 
 export function onOneLine(text: string): string {
   return text.replace(LINE_BREAKS, " ");
+}
+
+export function hasSameWords(one: string, other: string): boolean {
+  const [first, second] = [one, other].map((text) => onOneLine(text).normalize());
+  return first === second;
 }
 
 function readableVersion(value: unknown): string | null {
@@ -207,5 +214,6 @@ export async function sendChange(config: RoomConfig, change: MemoryChange, fetch
   if (REFUSED_STATUSES.includes(reply.status)) return { kind: "refused" };
   if (GONE_STATUSES.includes(reply.status)) return { kind: "gone" };
   if (UNOFFERED_STATUSES.includes(reply.status)) return { kind: "unoffered" };
+  if (change.kind === "edit" && reply.status === ALREADY_SAVED) return { kind: "doubled" };
   return CONFLICT_STATUSES.includes(reply.status) ? { kind: "conflict" } : reply;
 }
