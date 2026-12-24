@@ -1,26 +1,18 @@
 import type * as THREE from "three";
-import type { VRM, VRMHumanBoneName } from "@pixiv/three-vrm";
+import type { VRM } from "@pixiv/three-vrm";
 import type { AvatarState } from "./avatar";
 import { measureFigure } from "./figure";
+import { poseLegs, STANDING } from "./legs";
 import { CLOSE_ZOOM, FULL_ZOOM, type OrbitState } from "./orbit";
 import type { Figure } from "./shotframing";
 import { ShotDirector, type ShotName } from "./shots";
 import { Walker, parseMoveCommand, type LegPose, type MoveCommand, type Spot } from "./walk";
-import { inFrame, isMirroredFrame } from "./wave";
 
 export const DIRECTOR_KEY = "artybox.camera-director";
 export const STILL_NOTICE = "Reduce motion is on, so the character stays in place.";
 export const FILM_NOTICE = "The character stays beside the film. Close Together to move around.";
 
 const SHOT_ZOOM: Record<ShotName, number> = { face: CLOSE_ZOOM, waist: (CLOSE_ZOOM + FULL_ZOOM) / 2, full: FULL_ZOOM };
-const STANDING: LegPose = { leftHip: 0, rightHip: 0, leftKnee: 0, rightKnee: 0 };
-const LEG_BONES: Record<keyof LegPose, VRMHumanBoneName> = {
-  leftHip: "leftUpperLeg",
-  rightHip: "rightUpperLeg",
-  leftKnee: "leftLowerLeg",
-  rightKnee: "rightLowerLeg",
-};
-
 export interface DirectedStage {
   room: {
     orbitState(): OrbitState;
@@ -233,18 +225,8 @@ export class Direction {
     stage.avatar.root.rotation.y = this.walker.heading;
     stage.room.setSpot({ x, z });
     stage.avatar.releasePose?.();
-    if (stage.avatar.vrm) this.poseLegs(stage.avatar.vrm, legs ?? STANDING);
+    if (stage.avatar.vrm) poseLegs(stage.avatar.vrm, legs ?? STANDING);
     this.walked = this.walker.busy;
-  }
-
-  private poseLegs(vrm: VRM, legs: LegPose): void {
-    const mirrored = isMirroredFrame(vrm.humanoid.getNormalizedBoneNode("rightLowerArm")?.position.x ?? 0);
-    for (const [joint, bone] of Object.entries(LEG_BONES) as [keyof LegPose, VRMHumanBoneName][]) {
-      const node = vrm.humanoid.getNormalizedBoneNode(bone);
-      if (!node) continue;
-      const bend = joint === "leftHip" || joint === "rightHip" ? -legs[joint] : legs[joint];
-      node.rotation.x = inFrame({ x: bend, y: 0, z: 0 }, mirrored).x;
-    }
   }
 
   private yieldCamera(): void {
