@@ -23,7 +23,7 @@ async function start(options: object = {}): Promise<string> {
 }
 
 afterEach(async () => {
-  await new Promise((resolveClose) => running?.server.close(resolveClose));
+  if (running) await new Promise((resolveClose) => running!.server.close(resolveClose));
   running = null;
 });
 
@@ -118,14 +118,42 @@ describe("fake brain memory", () => {
   const json = async (url: string, init?: RequestInit) => (await fetch(url, init)).json() as Promise<Record<string, unknown>>;
 
   it("says whose session it is, changes a fact and takes the change back", async () => {
-    const base = await start({ facts: [{ id: "f1", text: "Likes tea" }] });
+    const base = await start({ facts: [{ id: "f1", version: "a", text: "Likes tea" }] });
     expect(await json(base + MEMORY)).toEqual({ session: "owner", can: ["edit", "forget"] });
-    const { undo } = await json(`${base}${MEMORY}/facts/f1`, { method: "PATCH", body: JSON.stringify({ text: "Likes cocoa" }) });
-    expect(await json(`${base}${MEMORY}/facts`)).toEqual({ facts: [{ id: "f1", text: "Likes cocoa" }] });
+    const { undo } = await json(`${base}${MEMORY}/facts/f1`, { method: "PATCH", headers: { "If-Match": '"a"' }, body: JSON.stringify({ text: "Likes cocoa" }) });
+    expect(await json(`${base}${MEMORY}/facts`)).toEqual({ facts: [{ id: "f1", version: "v1", text: "Likes cocoa" }] });
     await json(`${base}${MEMORY}/undo`, { method: "POST", body: JSON.stringify({ undo }) });
-    expect(await json(`${base}${MEMORY}/facts`)).toEqual({ facts: [{ id: "f1", text: "Likes tea" }] });
-    expect((await fetch(`${base}${MEMORY}/facts/f1`, { method: "DELETE" })).status).toBe(200);
-    expect((await fetch(`${base}${MEMORY}/facts/f1`, { method: "DELETE" })).status).toBe(404);
+    expect(await json(`${base}${MEMORY}/facts`)).toEqual({ facts: [{ id: "f1", version: "v2", text: "Likes tea" }] });
+    const forget = () => fetch(`${base}${MEMORY}/facts/f1`, { method: "DELETE", headers: { "If-Match": '"v2"' } });
+    expect((await forget()).status).toBe(200);
+    expect((await forget()).status).toBe(404);
+  });
+
+  it("refuses an old version, a missing one and a text that is empty or too long, and marks every answer as not to be stored", async () => {
+    const base = await start({ facts: [{ id: "f1", version: "a", text: "Likes tea" }] });
+    const change = async (method: string, version: string | null, text = "Likes cocoa") => {
+      const answer = await fetch(`${base}${MEMORY}/facts/f1`, { method, headers: version ? { "If-Match": version } : {}, body: JSON.stringify({ text }) });
+      expect(answer.headers.get("cache-control")).toContain("no-store");
+      return answer.status;
+    };
+    expect([await change("PATCH", '"old"'), await change("DELETE", '"old"'), await change("PATCH", null), await change("DELETE", null)]).toEqual([412, 412, 428, 428]);
+    expect([await change("PATCH", '"a"', "\u200B "), await change("PATCH", '"a"', "x".repeat(2001)), await change("PUT", '"a"')]).toEqual([400, 400, 405]);
+    expect(await json(`${base}${MEMORY}/facts`)).toEqual({ facts: [{ id: "f1", version: "a", text: "Likes tea" }] });
+    expect(await change("PATCH", '"a"', "x".repeat(2000))).toBe(200);
+  });
+
+  it("undoes the latest change once, for ten minutes, and not over a newer text", async () => {
+    const { createFakeMemory } = (await import(BRAIN_MODULE)) as { createFakeMemory(facts: object[], session: string, now: () => number): { facts(): { version: string }[]; answer(...asked: unknown[]): [number, { undo?: string }] } };
+    let now = 0;
+    const memory = createFakeMemory([{ id: "f1", text: "one" }], "owner", () => now);
+    const edit = (text: string) => memory.answer("PATCH", `${MEMORY}/facts/f1`, { text }, `"${memory.facts()[0].version}"`)[1].undo;
+    const undo = (token?: string) => memory.answer("POST", `${MEMORY}/undo`, { undo: token })[0];
+    const first = edit("two");
+    const second = edit("three");
+    expect([undo(first), undo(second), undo(second)]).toEqual([404, 200, 404]);
+    const late = edit("four");
+    now += 10 * 60 * 1000 + 1;
+    expect(undo(late)).toBe(404);
   });
 
   it("keeps facts from a guest, from a wrong key and from a brain set up without memory", async () => {
@@ -143,5 +171,6 @@ describe("fake brain memory", () => {
     const base = await start();
     const answer = await fetch(`${base}${MEMORY}/facts/f1`, { method: "OPTIONS", headers: { Origin: "http://127.0.0.1:5173" } });
     expect(answer.headers.get("access-control-allow-methods")).toMatch(/PATCH.*DELETE/);
+    expect(answer.headers.get("access-control-allow-headers")).toContain("if-match");
   });
 });

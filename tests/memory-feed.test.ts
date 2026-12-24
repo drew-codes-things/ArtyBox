@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RoomConfig } from "../src/config";
 import { HELD_BODY_HEADER } from "../src/hosted";
-import { FACTS_PATH, MAX_FACTS, MAX_UNDO_LENGTH, MEMORY_PATH, MEMORY_TIMEOUT_MS, UNDO_PATH, describeDate, fetchFacts, fetchOffer, parseFacts, parseOffer, sendChange } from "../src/memory/feed";
+import { FACTS_PATH, MAX_FACTS, MAX_UNDO_LENGTH, MAX_VERSION_LENGTH, MEMORY_PATH, MEMORY_TIMEOUT_MS, UNDO_PATH, describeDate, fetchFacts, fetchOffer, parseFacts, parseOffer, sendChange } from "../src/memory/feed";
 
 const CONFIG: RoomConfig = { baseUrl: "https://arty.example", apiKey: "made-up", model: "arty", vrmUrl: "/x.vrm" };
 
@@ -25,10 +25,10 @@ describe("what the brain says about its memory", () => {
 
 describe("the list of facts", () => {
   it("keeps when and from what a fact was learned only when the brain says so", () => {
-    const raw = { facts: [{ id: "a", text: "Likes tea", learned_at: "2026-12-03T18:20:00Z", source: "A chat" }, { id: "b", text: "Has a cat", learned_at: "last week", source: 4 }] };
+    const raw = { facts: [{ id: "a", version: "7", text: "Likes tea", learned_at: "2026-12-03T18:20:00Z", source: "A chat" }, { id: "b", text: "Has a cat", learned_at: "last week", source: 4 }] };
     expect(parseFacts(raw)?.facts).toEqual([
-      { id: "a", text: "Likes tea", learnedAt: "2026-12-03T18:20:00Z", source: "A chat" },
-      { id: "b", text: "Has a cat", learnedAt: null, source: null },
+      { id: "a", version: "7", text: "Likes tea", learnedAt: "2026-12-03T18:20:00Z", source: "A chat" },
+      { id: "b", version: null, text: "Has a cat", learnedAt: null, source: null },
     ]);
   });
 
@@ -52,6 +52,12 @@ describe("the list of facts", () => {
     for (const unseen of ["\u200B", "\u200D", "\u200C \u2060", "\u200F\u061C", "\u3164", "\u2800", "\uFE0F"]) {
       expect(parseFacts({ facts: [{ id: "a", text: unseen }] })).toMatchObject({ facts: [], unreadable: 1 });
     }
+  });
+
+  it("keeps a version only when it can be sent back", () => {
+    const versionOf = (version: unknown) => parseFacts({ facts: [{ id: "a", text: "x", version }] })?.facts[0].version;
+    for (const version of ["7", "a.b_c-d", "x".repeat(MAX_VERSION_LENGTH)]) expect(versionOf(version)).toBe(version);
+    for (const version of [7, "", 'a"b', "a b", "a\nb", "x".repeat(MAX_VERSION_LENGTH + 1), undefined]) expect(versionOf(version)).toBeNull();
   });
 
   it("keeps a date only when it is a real one with a year, a month and a day, and a time only with its zone", () => {
@@ -84,8 +90,8 @@ describe("requests about memory", () => {
 
   it("use one route for each change", async () => {
     const fetchImpl = answering(200, '{"undo":"u1"}');
-    expect(await sendChange(CONFIG, { kind: "edit", id: "f1", text: "new" }, fetchImpl)).toEqual({ kind: "changed", undo: "u1" });
-    await sendChange(CONFIG, { kind: "forget", id: "f1" }, fetchImpl);
+    expect(await sendChange(CONFIG, { kind: "edit", id: "f1", version: "7", text: "new" }, fetchImpl)).toEqual({ kind: "changed", undo: "u1" });
+    await sendChange(CONFIG, { kind: "forget", id: "f1", version: "7" }, fetchImpl);
     await sendChange(CONFIG, { kind: "undo", undo: "u1" }, fetchImpl);
     expect(fetchImpl.mock.calls.map(([url, init]) => [init.method, url.slice(CONFIG.baseUrl.length), init.body])).toEqual([
       ["PATCH", `${FACTS_PATH}/f1`, '{"text":"new"}'],
@@ -94,16 +100,16 @@ describe("requests about memory", () => {
     ]);
     const headers = fetchImpl.mock.calls.map(([, init]) => init.headers);
     const key = { Authorization: "Bearer made-up" };
-    expect(headers).toEqual([{ ...key, "Content-Type": "application/json" }, { ...key }, { ...key, "Content-Type": "application/json" }]);
+    expect(headers).toEqual([{ ...key, "If-Match": '"7"', "Content-Type": "application/json" }, { ...key, "If-Match": '"7"' }, { ...key, "Content-Type": "application/json" }]);
   });
 
   it("hand each body to the app that holds it, and nothing when there is no body", async () => {
     const fetchImpl = answering(200, "{}");
     const holdBody = vi.fn(() => "held-5");
     const held = { ...CONFIG, holdBody };
-    await sendChange(held, { kind: "edit", id: "f1", text: "new" }, fetchImpl);
+    await sendChange(held, { kind: "edit", id: "f1", version: "7", text: "new" }, fetchImpl);
     await sendChange(held, { kind: "undo", undo: "u1" }, fetchImpl);
-    await sendChange(held, { kind: "forget", id: "f1" }, fetchImpl);
+    await sendChange(held, { kind: "forget", id: "f1", version: "7" }, fetchImpl);
     expect(holdBody.mock.calls).toEqual([['{"text":"new"}'], ['{"undo":"u1"}']]);
     expect(fetchImpl.mock.calls.map(([, init]) => (init.headers as Record<string, string>)[HELD_BODY_HEADER])).toEqual(["held-5", "held-5", undefined]);
     await sendChange({ ...CONFIG, holdBody: () => "" }, { kind: "undo", undo: "u1" }, fetchImpl);
@@ -116,8 +122,14 @@ describe("requests about memory", () => {
     expect(await undoFor(MAX_UNDO_LENGTH + 1)).toEqual({ kind: "changed", undo: null });
   });
 
+  it("tell the ends of a change apart", async () => {
+    const endOf = async (status: number) => (await sendChange(CONFIG, { kind: "forget", id: "f1", version: "7" }, answering(status, ""))).kind;
+    const ends = await Promise.all([204, 401, 403, 404, 410, 405, 501, 409, 412, 428, 504].map(endOf));
+    expect(ends).toEqual(["changed", "refused", "refused", "gone", "gone", "unoffered", "unoffered", "conflict", "conflict", "failed", "failed"]);
+  });
+
   it("offer no undo when the brain sends none", async () => {
-    for (const body of ["", "{}", '{"undo":""}', '{"undo":5}']) expect(await sendChange(CONFIG, { kind: "forget", id: "f1" }, answering(200, body))).toEqual({ kind: "changed", undo: null });
+    for (const body of ["", "{}", '{"undo":""}', '{"undo":5}']) expect(await sendChange(CONFIG, { kind: "forget", id: "f1", version: "7" }, answering(200, body))).toEqual({ kind: "changed", undo: null });
   });
 
   it("tell refused, absent, failed and silent apart", async () => {

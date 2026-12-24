@@ -23,6 +23,11 @@ export const JOB_TRIGGER = /\bbackground job\b/i;
 export const JOB_KEEP_MS = 30000;
 export const MEMORY_PATH = "/v1/artybox/memory";
 const FACT_PATH = /^\/v1\/artybox\/memory\/facts\/([A-Za-z0-9_-]+)$/;
+const QUOTED_VERSION = /^"([A-Za-z0-9._-]{1,128})"$/;
+const REFUSED_CHARACTERS = /[\p{Cs}\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/u;
+const UNSEEN_CHARACTERS = /[\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]+/gu;
+export const MAX_FACT_LENGTH = 2000;
+export const UNDO_KEEP_MS = 10 * 60 * 1000;
 export const EXAMPLE_FACTS = [
   { id: "fact_1", text: "Prefers tea to coffee.", learned_at: "2026-12-03T18:20:00Z", source: "A chat about breakfast" },
   { id: "fact_2", text: "Has a cat called Biscuit.", learned_at: "2026-11-21" },
@@ -35,7 +40,7 @@ const WAV_HEADER_BYTES = 44;
 const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
 
 const CORS_BASE = {
-  "Access-Control-Allow-Headers": "authorization, content-type, accept",
+  "Access-Control-Allow-Headers": "authorization, content-type, accept, if-match",
   "Access-Control-Allow-Methods": "POST, GET, PATCH, DELETE, OPTIONS",
   Vary: "Origin",
 };
@@ -153,47 +158,64 @@ function sendJson(response, cors, status, body) {
   response.writeHead(status, { ...cors, "Content-Type": "application/json", "Cache-Control": "private, no-store" }).end(JSON.stringify(body));
 }
 
-export function createFakeMemory(facts, session) {
-  const kept = new Map(facts.map((fact) => [fact.id, { ...fact }]));
-  const undoable = new Map();
-  let changes = 0;
-  const remember = () => {
-    const undo = `undo_${(changes += 1)}`;
-    undoable.set(undo, [...kept].map(([id, fact]) => [id, { ...fact }]));
-    return { undo };
-  };
-  const notFound = [404, { error: { message: "not found" } }];
+function memoryError(status, message) {
+  return [status, { error: { message } }];
+}
 
-  function answerChange(method, path, body) {
-    if (method === "POST" && path === `${MEMORY_PATH}/undo`) {
-      const before = undoable.get(body?.undo);
-      if (!before) return notFound;
-      undoable.clear();
-      kept.clear();
-      for (const [id, fact] of before) kept.set(id, fact);
-      return [200, {}];
-    }
-    const id = FACT_PATH.exec(path)?.[1];
-    if (!kept.has(id)) return notFound;
+function textProblem(text) {
+  if (typeof text !== "string" || !text.replace(UNSEEN_CHARACTERS, "")) return "text is missing";
+  if ([...text].length > MAX_FACT_LENGTH) return "text is too long";
+  return REFUSED_CHARACTERS.test(text) ? "text holds a character that is not allowed" : null;
+}
+
+export function createFakeMemory(facts, session, now = Date.now) {
+  let versions = 0;
+  let undos = 0;
+  let undoable = null;
+  const nextVersion = () => `v${(versions += 1)}`;
+  const kept = facts.map((fact) => ({ ...fact, version: fact.version ?? nextVersion() }));
+  const indexOf = (id) => kept.findIndex((fact) => fact.id === id);
+  const undoFor = (before, at, versionAfter) => {
+    undoable = { undo: `undo_${(undos += 1)}`, before, at, versionAfter, until: now() + UNDO_KEEP_MS };
+    return [200, { undo: undoable.undo }];
+  };
+
+  function answerUndo(undo) {
+    if (!undoable || undoable.undo !== undo || now() > undoable.until) return memoryError(404, "that can no longer be undone");
+    const { before, at, versionAfter } = undoable;
+    const index = indexOf(before.id);
+    undoable = null;
+    if (kept[index]?.version !== versionAfter) return memoryError(409, "the fact changed meanwhile");
+    kept.splice(index < 0 ? at : index, index < 0 ? 0 : 1, { ...before, version: nextVersion() });
+    return [200, {}];
+  }
+
+  function answerChange(method, path, body, match) {
+    if (method === "POST" && path === `${MEMORY_PATH}/undo`) return answerUndo(body?.undo);
+    const index = indexOf(FACT_PATH.exec(path)?.[1]);
+    if (index < 0) return memoryError(404, "not found");
+    if (method !== "DELETE" && method !== "PATCH") return memoryError(405, "not offered");
+    const version = QUOTED_VERSION.exec(match ?? "")?.[1];
+    if (!version) return memoryError(428, "the version is missing");
+    const before = { ...kept[index] };
+    if (version !== before.version) return memoryError(412, "the fact changed meanwhile");
     if (method === "DELETE") {
-      const undo = remember();
-      kept.delete(id);
-      return [200, undo];
+      kept.splice(index, 1);
+      return undoFor(before, index, undefined);
     }
-    if (method !== "PATCH") return notFound;
-    if (typeof body?.text !== "string" || !body.text.trim()) return [400, { error: { message: "text is missing" } }];
-    const undo = remember();
-    kept.get(id).text = body.text;
-    return [200, undo];
+    const problem = textProblem(body?.text);
+    if (problem) return memoryError(400, problem);
+    kept[index] = { ...before, text: body.text, version: nextVersion() };
+    return undoFor(before, index, kept[index].version);
   }
 
   return {
-    facts: () => [...kept.values()],
-    answer(method, path, body) {
+    facts: () => kept.map((fact) => ({ ...fact })),
+    answer(method, path, body, match) {
       if (method === "GET" && path === MEMORY_PATH) return [200, { session, can: ["edit", "forget"] }];
-      if (session !== "owner") return [403, { error: { message: "not the owner's session" } }];
-      if (method === "GET" && path === `${MEMORY_PATH}/facts`) return [200, { facts: [...kept.values()] }];
-      return answerChange(method, path, body);
+      if (session !== "owner") return memoryError(403, "not the owner's session");
+      if (method === "GET" && path === `${MEMORY_PATH}/facts`) return [200, { facts: kept }];
+      return answerChange(method, path, body, match);
     },
   };
 }
@@ -207,7 +229,7 @@ async function answerMemory(request, response, cors, { apiKey, memory }) {
   } catch {
     return sendJson(response, cors, 400, { error: { message: "bad json" } });
   }
-  return sendJson(response, cors, ...memory.answer(request.method, request.url, body));
+  return sendJson(response, cors, ...memory.answer(request.method, request.url, body, request.headers["if-match"]));
 }
 
 export function createFakeBrain({

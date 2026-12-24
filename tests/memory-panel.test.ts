@@ -16,8 +16,8 @@ const FACTS = [
 ];
 
 interface FakeMemory {
-  facts(): { id: string; text: string }[];
-  answer(method: string, path: string, body: unknown): [number, object];
+  facts(): { id: string; text: string; version: string }[];
+  answer(method: string, path: string, body: unknown, match?: string): [number, object];
 }
 
 let page: SmallPage;
@@ -27,6 +27,7 @@ let config: RoomConfig | null;
 let closedBecause: string | null;
 let notices: string[];
 let calls: string[];
+let requests: { call: string; init: RequestInit }[];
 let override: ((call: string) => Promise<Response> | Response | null) | null;
 let stored: ReturnType<typeof vi.fn>;
 
@@ -42,6 +43,38 @@ const settle = () => vi.waitFor(() => new Promise((done) => setTimeout(done, 0))
 async function rebuild(options: { session?: string; facts?: object[] } = {}): Promise<void> {
   const { createFakeMemory } = (await import(BRAIN_MODULE)) as { createFakeMemory(facts: object[], session: string): FakeMemory };
   memory = createFakeMemory(options.facts ?? FACTS, options.session ?? "owner");
+}
+
+function elsewhere(method: string, id: string, text?: string): void {
+  const { version } = memory.facts().find((fact) => fact.id === id)!;
+  const [code] = memory.answer(method, `/v1/artybox/memory/facts/${id}`, { text }, `"${version}"`);
+  expect(code).toBe(200);
+}
+
+function madeButAnswered(method: string, status: number): (call: string) => Response | null {
+  return (call) => {
+    if (!call.startsWith(method)) return null;
+    const { init } = requests.at(-1)!;
+    memory.answer(method, call.split(" ")[1], init.body ? JSON.parse(String(init.body)) : null, new Headers(init.headers).get("If-Match")!);
+    return new Response("", { status });
+  };
+}
+
+const draft = () => panel().find((made) => made.tag === "textarea");
+const undoOffer = () => (undo().hidden ? "no undo" : "undo");
+
+async function forget(at: number): Promise<void> {
+  press("Forget", rows()[at]);
+  press("Yes, forget it");
+  await settle();
+}
+
+async function edit(at: number, words: string): Promise<void> {
+  press("Edit", rows()[at]);
+  type(words);
+  press("Save");
+  press("Yes, change it");
+  await settle();
 }
 
 async function connect(): Promise<void> {
@@ -73,6 +106,7 @@ beforeEach(async () => {
   closedBecause = null;
   notices = [];
   calls = [];
+  requests = [];
   override = null;
   await rebuild();
   stored = vi.fn();
@@ -82,9 +116,10 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const path = url.slice(CONFIG.baseUrl.length);
     calls.push(`${init.method} ${path}`);
+    requests.push({ call: calls.at(-1)!, init });
     const replaced = override?.(calls.at(-1)!);
     if (replaced) return replaced;
-    const [code, body] = memory.answer(init.method ?? "GET", path, init.body ? JSON.parse(String(init.body)) : null);
+    const [code, body] = memory.answer(init.method ?? "GET", path, init.body ? JSON.parse(String(init.body)) : null, new Headers(init.headers).get("If-Match") ?? undefined);
     return new Response(JSON.stringify(body), { status: code });
   });
   controls = setupMemory(
@@ -205,7 +240,11 @@ describe("forgetting", () => {
 
   it("shows no Undo when the brain offers none", async () => {
     await open();
-    override = (call) => (call.startsWith("DELETE") ? new Response(null, { status: 204 }) : null);
+    override = (call) => {
+      if (!call.startsWith("DELETE")) return null;
+      elsewhere("DELETE", "f1");
+      return new Response(null, { status: 204 });
+    };
     press("Forget", rows()[0]);
     press("Yes, forget it");
     await settle();
@@ -224,7 +263,7 @@ describe("forgetting", () => {
 
   it("says when the fact was already gone and reads the list again", async () => {
     await open();
-    memory.answer("DELETE", "/v1/artybox/memory/facts/f1", null);
+    elsewhere("DELETE", "f1");
     press("Forget", rows()[0]);
     press("Yes, forget it");
     await settle();
@@ -374,5 +413,188 @@ describe("who may open it", () => {
     toggle().click();
     await settle();
     expect(panel().hidden).toBe(true);
+  });
+});
+
+describe("what is said after a change", () => {
+  it("says a fact is forgotten only when the list no longer has it", async () => {
+    for (const body of ["{}", "<!doctype html>", '{"undo":"u9"}']) {
+      override = (call) => (call.startsWith("DELETE") ? new Response(body) : null);
+      await open();
+      await forget(0);
+      expect(status()).toBe("Arty answered, but the fact is still there, so it was not forgotten.");
+      expect([texts().length, undoOffer()]).toEqual([3, "no undo"]);
+      press("Close");
+    }
+  });
+
+  it("does not take an entry it cannot read any more for a forgotten one", async () => {
+    await open();
+    override = (call) => (call.endsWith("/facts") ? new Response('{"facts":[{"id":"f1","text":" "}]}') : call.startsWith("DELETE") ? new Response("{}") : null);
+    await forget(0);
+    expect(status()).toContain("still there");
+  });
+
+  it("tells gone from not offered and from unknown", async () => {
+    const saidAfter = async (code: number): Promise<string> => {
+      override = (call) => (call.startsWith("DELETE") ? new Response("", { status: code }) : null);
+      await forget(0);
+      const said = status();
+      press("No, keep it");
+      return said;
+    };
+    await open();
+    for (const code of [404, 405, 501]) expect(await saidAfter(code), String(code)).toBe("Arty does not offer that, so nothing was changed.");
+    expect(await saidAfter(504)).toBe("Arty answered HTTP 504, so it may or may not have been changed. For now the list shows no change.");
+    expect(await saidAfter(408)).toContain("may or may not");
+    override = madeButAnswered("DELETE", 410);
+    await forget(0);
+    expect(status()).toContain("already gone");
+  });
+
+  it("looks again after an unclear end and says what is there now", async () => {
+    await open();
+    override = madeButAnswered("PATCH", 504);
+    await edit(0, "Prefers cocoa");
+    expect([status(), texts()[0]]).toEqual(["Arty did not confirm it, but the fact says your words now.", "Prefers cocoa"]);
+    expect(panel().querySelector("textarea")).toBeNull();
+    override = madeButAnswered("DELETE", 502);
+    await forget(0);
+    expect([status(), texts().length]).toEqual(["Arty did not confirm it, but the fact is gone now.", 2]);
+  });
+
+  it("keeps the draft and the list from before when the list cannot be read again", async () => {
+    await open();
+    override = (call) => (call.endsWith("/facts") || call.startsWith("PATCH") ? new Response("", { status: 504 }) : null);
+    await edit(0, "Prefers cocoa");
+    expect(status()).toContain("could not be read again");
+    expect(rows()[0].textContent).toContain("Prefers cocoa");
+    expect(texts().at(-1)).toBe("Has a cat");
+    override = null;
+    press("Yes, change it");
+    await settle();
+    expect(status()).toBe("Changed.");
+  });
+
+  it("says when other words were saved than the ones typed, and keeps those", async () => {
+    await open();
+    override = (call) => {
+      if (!call.startsWith("PATCH")) return null;
+      elsewhere("PATCH", "f1", "Prefers COCOA");
+      return new Response('{"undo":"undo_1"}');
+    };
+    await edit(0, "Prefers cocoa");
+    expect(status()).toContain("your words were not saved");
+    expect([texts()[0], draft().value, undoOffer()]).toEqual(["Prefers COCOA", "Prefers cocoa", "undo"]);
+  });
+});
+
+describe("a fact that changed meanwhile", () => {
+  it("is not overwritten: the newer text and the draft are both shown, and saving again counts for the newer one", async () => {
+    await open();
+    elsewhere("PATCH", "f1", "Prefers water");
+    await edit(0, "Prefers cocoa");
+    expect(memory.facts()[0].text).toBe("Prefers water");
+    expect(status()).toContain("changed meanwhile, so your words were not saved");
+    expect(rows()[0].textContent).toContain("It says now:Prefers water");
+    expect(draft().value).toBe("Prefers cocoa");
+    press("Save");
+    press("Yes, change it");
+    await settle();
+    expect([memory.facts()[0].text, status()]).toEqual(["Prefers cocoa", "Changed."]);
+  });
+
+  it("is not forgotten, and its newer text is shown", async () => {
+    await open();
+    elsewhere("PATCH", "f1", "Prefers water");
+    await forget(0);
+    expect(status()).toContain("changed meanwhile, so it was not forgotten");
+    expect([texts()[0], memory.facts().length]).toEqual(["Prefers water", 3]);
+    expect(rows()[0].textContent).not.toContain("Forget this?");
+  });
+
+  it("keeps the draft when the fact went away, until it is dropped", async () => {
+    await open();
+    elsewhere("DELETE", "f1");
+    await edit(0, "Prefers cocoa");
+    expect(status()).toContain("That fact is gone, so your words were not saved");
+    expect([draft().value, rows().length]).toEqual(["Prefers cocoa", 3]);
+    expect(rows()[0].textContent).toContain("can no longer be changed");
+    search("cat");
+    expect(draft().value).toBe("Prefers cocoa");
+    press("Drop my words");
+    expect(panel().querySelector("textarea")).toBeNull();
+    search("");
+    expect(texts()).toEqual([MARKUP, "Has a cat"]);
+  });
+
+  it("notices a newer text under a draft when another change is undone, and keeps the draft", async () => {
+    await open();
+    await forget(2);
+    press("Edit", rows()[0]);
+    type("Prefers cocoa");
+    undo().click();
+    await settle();
+    expect([status(), draft().value]).toEqual(["Undone.", "Prefers cocoa"]);
+    expect(rows()[0].textContent).not.toContain("It says now");
+    press("Cancel");
+    await forget(2);
+    press("Edit", rows()[0]);
+    type("Prefers cocoa");
+    override = (call) => {
+      if (call.startsWith("POST")) elsewhere("PATCH", "f1", "Prefers water");
+      return null;
+    };
+    undo().click();
+    await settle();
+    expect(rows()[0].textContent).toContain("It says now:Prefers water");
+    expect(draft().value).toBe("Prefers cocoa");
+  });
+
+  it("is not undone over", async () => {
+    await open();
+    await edit(0, "Prefers cocoa");
+    override = (call) => (call.startsWith("POST") ? new Response("", { status: 409 }) : null);
+    undo().click();
+    await settle();
+    expect([status(), undoOffer()]).toEqual(["It was changed meanwhile, so it was not undone.", "no undo"]);
+  });
+
+  it("is told from an undo that came too late, and an unclear undo can be tried again", async () => {
+    await open();
+    await forget(0);
+    override = (call) => (call.startsWith("POST") ? new Response("", { status: 503 }) : null);
+    undo().click();
+    await settle();
+    expect([status().includes("may or may not"), undoOffer()]).toEqual([true, "undo"]);
+    override = (call) => (call.startsWith("POST") ? new Response("", { status: 404 }) : null);
+    undo().click();
+    await settle();
+    expect([status(), undoOffer()]).toEqual(["That can no longer be undone.", "no undo"]);
+  });
+
+  it("cannot be changed at all when it came without a version", async () => {
+    override = (call) => (call.endsWith("/facts") ? new Response('{"facts":[{"id":"f1","text":"Prefers tea"}]}') : null);
+    await open();
+    expect(texts()).toEqual(["Prefers tea"]);
+    expect(rows()[0].descendants().filter((made) => made.tag === "button")).toEqual([]);
+  });
+});
+
+describe("the words of a draft", () => {
+  it("are sent without unseen characters and not at all when they are too long or blank", async () => {
+    await open();
+    press("Edit", rows()[0]);
+    type("\u200B\u200F\u200D");
+    press("Save");
+    expect(status()).toContain("Type what it should say");
+    type("x".repeat(2001));
+    press("Save");
+    expect(status()).toContain("at most 2000 characters");
+    type("Prefers\u200F cocoa\u200B");
+    press("Save");
+    press("Yes, change it");
+    await settle();
+    expect([memory.facts()[0].text, status()]).toEqual(["Prefers cocoa", "Changed."]);
   });
 });
