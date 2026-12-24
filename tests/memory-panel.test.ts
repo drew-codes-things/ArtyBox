@@ -384,6 +384,31 @@ describe("editing", () => {
   });
 });
 
+describe("what is not saved yet", () => {
+  it("is a draft or a change under way, and nothing else", async () => {
+    expect(controls.holdsUnsaved()).toBe(false);
+    await open();
+    press("Forget", rows()[0]);
+    expect(controls.holdsUnsaved()).toBe(false);
+    press("No, keep it");
+    press("Edit", rows()[0]);
+    expect(controls.holdsUnsaved()).toBe(false);
+    type("Prefers cocoa");
+    expect(controls.holdsUnsaved()).toBe(true);
+    const held = heldBack("PATCH /v1/artybox/memory/facts/f1");
+    override = held.override;
+    press("Save");
+    press("Yes, change it");
+    await settle();
+    expect(controls.holdsUnsaved()).toBe(true);
+    held.answer(409);
+    await settle();
+    expect(controls.holdsUnsaved()).toBe(true);
+    press("Close");
+    expect(controls.holdsUnsaved()).toBe(false);
+  });
+});
+
 describe("closing", () => {
   it("leaves no fact, search, draft or undo behind and stores nothing", async () => {
     await open();

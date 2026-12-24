@@ -42,9 +42,10 @@ export interface MemoryControls {
   connectionChanged(): void;
   lookAgain(): void;
   closePanel(): void;
+  holdsUnsaved(): boolean;
 }
 
-export const NO_MEMORY: MemoryControls = { connectionChanged: () => undefined, lookAgain: () => undefined, closePanel: () => undefined };
+export const NO_MEMORY: MemoryControls = { connectionChanged: () => undefined, lookAgain: () => undefined, closePanel: () => undefined, holdsUnsaved: () => false };
 
 type Step = "typing" | "confirming edit" | "confirming forget" | "keeping draft";
 type ChangeableFact = Fact & { version: string };
@@ -520,5 +521,6 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
       if (isUnanswered) void look();
     },
     closePanel,
+    holdsUnsaved: () => opened !== null && (opened.changing !== null || losesDraft(opened)),
   };
 }

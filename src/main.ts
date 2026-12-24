@@ -126,6 +126,7 @@ const PLAIN_NOTICE = "Plain chat server mode: the Arty-only extras are off.";
 const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type one if the server needs it.";
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
 const CHAT_NOT_HERE = "This window does not have the chat.";
+const MEMORY_UNSAVED = "Memory has words or a change that is not saved yet. Save or cancel it there first, then open the pet.";
 const PET_CANNOT_LISTEN = "The pet could not use the microphone.";
 const MICROPHONE_TOO_SLOW = "Hands-free is off, because the microphone did not start in time.";
 const HELD_FILM_NOTICE = "Not sent: the file was audible, so this may be its sound. Press Send or Drop beside that line.";
@@ -1228,6 +1229,10 @@ function takeChat(): MovedChat {
   if (isChatAway) {
     if (!lastTakenChat) throw new Error(CHAT_NOT_HERE);
     return lastTakenChat;
+  }
+  if (memory.holdsUnsaved()) {
+    showNotice(MEMORY_UNSAVED);
+    throw new Error(MEMORY_UNSAVED);
   }
   const listens = handsFree?.isOn() ?? false;
   sendChatAway();

@@ -130,7 +130,7 @@ class FakeAudioContext {
 const SERVER = "https://brain.example";
 const MEMORY_ANSWERS: Record<string, object> = {
   "/v1/artybox/memory": { session: "owner", can: ["edit", "forget"] },
-  "/v1/artybox/memory/facts": { facts: [{ id: "f1", text: "Prefers tea" }] },
+  "/v1/artybox/memory/facts": { facts: [{ id: "f1", text: "Prefers tea", version: "1" }] },
 };
 const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "hi there" }], listens: true, isMuted: false, model: "", key: null };
 const FRAMES_MS = 200;
@@ -346,6 +346,40 @@ describe("the full window beside the pet", () => {
     await page.say("go on");
     expect(seen.requests[0].key).toBe("Bearer made-up-key");
     expect((await page.tell({ kind: "take", id: 2 }))?.chat?.key).toBe("made-up-key");
+  });
+});
+
+describe("words in Memory that are not saved", () => {
+  const UNSAVED = "Memory has words or a change that is not saved yet. Save or cancel it there first, then open the pet.";
+  const inMemory = (tag: string, text = "") => dom.element("memory-panel").descendants().find((made) => made.tagName === tag && made.textContent === text)!;
+
+  const edit = async (words: string) => {
+    const page = await boot();
+    dom.element("tools-toggle").click();
+    dom.element("memory-toggle").click();
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+    inMemory("button", "Edit").click();
+    const box = inMemory("textarea");
+    box.value = words;
+    box.dispatch("input");
+    return { page, box };
+  };
+
+  it("keep the chat in the full window, which says why and stays as it was", async () => {
+    const { page, box } = await edit("Prefers cocoa");
+    expect(await page.tell({ kind: "take", id: 1 })).toEqual({ problem: UNSAVED });
+    await page.tell({ kind: "carry-on" });
+    expect(dom.element("notice").textContent).toBe(UNSAVED);
+    expect([dom.element("memory-panel").hidden, inMemory("textarea") === box, box.value]).toEqual([false, true, "Prefers cocoa"]);
+    expect([dom.element("pet-away").hidden, await page.isDrawing()]).toEqual([true, true]);
+    inMemory("button", "Cancel").click();
+    expect((await page.tell({ kind: "take", id: 2 }))?.chat).toBeDefined();
+    expect(dom.element("memory-panel").hidden).toBe(true);
+  });
+
+  it("do not count when they are the ones already saved", async () => {
+    const { page } = await edit("Prefers tea");
+    expect((await page.tell({ kind: "take", id: 1 }))?.chat).toBeDefined();
   });
 });
 
