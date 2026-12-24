@@ -126,6 +126,7 @@ const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
 const CHAT_NOT_HERE = "This window does not have the chat.";
 const PET_CANNOT_LISTEN = "The pet could not use the microphone.";
+const MICROPHONE_TOO_SLOW = "Hands-free is off, because the microphone did not start in time.";
 const HELD_FILM_NOTICE = "Not sent: the file was audible, so this may be its sound. Press Send or Drop beside that line.";
 const HELD_SPEECH_NOTICE = "Not sent yet: that may include the reply's own voice or be cut short. Check the message box, then press Send.";
 const FORGOTTEN_NOTICE = "Connection forgotten. Use the Connection button to set a new one.";
@@ -238,6 +239,7 @@ let characterChanged = (): void => undefined;
 let isChatAway = IS_PET;
 let movedModel = "";
 let lastTakenChat: MovedChat | null = null;
+let timesTakenUp = 0;
 let petSettings: PetSettingsPanel | null = null;
 let cancelHold = (): void => undefined;
 let addons: AddonBrowser | null = null;
@@ -1230,6 +1232,8 @@ function useMovedKey(key: string | null): void {
 }
 
 async function takeUpChat(chat: MovedChat, isShown: boolean): Promise<void> {
+  timesTakenUp += 1;
+  const turn = timesTakenUp;
   lastTakenChat = null;
   resetModelConversation();
   conversation.history.push(...chat.messages);
@@ -1247,7 +1251,11 @@ async function takeUpChat(chat: MovedChat, isShown: boolean): Promise<void> {
   const isListening = isPageShown && (await handsFree?.on());
   if (isListening || isChatAway || !IS_PET) return;
   const problem = light.health.micProblem();
-  sendChatAway();
+  if (turn !== timesTakenUp) {
+    if (!problem) showNotice(MICROPHONE_TOO_SLOW);
+    return;
+  }
+  takeChat();
   throw new Error(problem ? micTrouble(problem).what : PET_CANNOT_LISTEN);
 }
 

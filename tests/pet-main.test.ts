@@ -5,6 +5,7 @@ import { installFakeDom } from "./helpers/fake-dom";
 const seen = vi.hoisted(() => ({
   mics: [] as { open: boolean }[],
   micFailure: null as string | null,
+  micWait: null as Promise<void> | null,
   drawn: 0,
   frames: 0,
   backdrops: [] as string[],
@@ -20,6 +21,7 @@ vi.mock("../src/micinput", async (original) => ({
   BrowserMic: class {
     state = { open: false };
     async open(): Promise<void> {
+      await seen.micWait;
       if (seen.micFailure) throw new DOMException("no", seen.micFailure);
       this.state.open = true;
       seen.mics.push(this.state);
@@ -126,6 +128,7 @@ const MEMORY_ANSWERS: Record<string, object> = {
 };
 const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "hi there" }], listens: true, isMuted: false, model: "", key: null };
 const FRAMES_MS = 200;
+const REPLY_MS = 2000;
 
 let dom: ReturnType<typeof installFakeDom>;
 
@@ -133,7 +136,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers();
   dom = installFakeDom();
-  Object.assign(seen, { mics: [], micFailure: null, drawn: 0, frames: 0, backdrops: [], cameras: [], sceneries: 0, avatars: [], requests: [], memoryCalls: [] });
+  Object.assign(seen, { mics: [], micFailure: null, micWait: null, drawn: 0, frames: 0, backdrops: [], cameras: [], sceneries: 0, avatars: [], requests: [], memoryCalls: [] });
   Object.assign(direction, { ticks: 0, commands: [] });
   for (const id of ["exited", "pet-away", "pet-panel", "pet-toggle"]) dom.element(id).hidden = true;
   localStorage.setItem("artybox.base-url", SERVER);
@@ -215,7 +218,7 @@ async function boot({ view = "", isChatHere = true, keepsKeys = true }: { view?:
     await vi.advanceTimersByTimeAsync(FRAMES_MS);
     return seen.frames === before;
   };
-  return { events, reports, ask, tell, say, isDrawing, isResting, look: (given: PetLook) => look(given) };
+  return { events, reports, answers, ask, tell, say, isDrawing, isResting, look: (given: PetLook) => look(given) };
 }
 
 const openMics = (): number => seen.mics.filter((mic) => mic.open).length;
@@ -286,6 +289,16 @@ describe("the full window beside the pet", () => {
     expect(seen.requests.at(-1)!.messages[0].content).toBe("one");
   });
 
+  it("does not go back to a chat it gave away once it was given a newer one", async () => {
+    const page = await boot();
+    await page.say("one");
+    await page.tell({ kind: "take", id: 1 });
+    await page.tell({ kind: "give", id: 2, chat: { ...CHAT, listens: false }, isShown: true });
+    await page.tell({ kind: "carry-on" });
+    await page.say("two");
+    expect(seen.requests.at(-1)!.messages.map(({ content }) => content)).toEqual(["hello", "hi there", "two"]);
+  });
+
   it("gives the same chat, still listening, when it is asked a second time", async () => {
     const page = await boot();
     dom.element("handsfree").click();
@@ -348,6 +361,75 @@ describe("the pet's own page", () => {
     seen.micFailure = "NotAllowedError";
     expect(await page.tell({ kind: "give", id: 1, chat: CHAT, isShown: true })).toEqual({ problem: "The microphone is blocked." });
     expect([openMics(), await page.isDrawing()]).toEqual([0, false]);
+  });
+
+  describe("with a microphone that is slow to start", () => {
+    const saidIn = (answer: { chat?: MovedChat } | undefined) => answer?.chat?.messages.map(({ content }) => content);
+    let settleMic: () => void;
+
+    beforeEach(() => {
+      seen.micWait = new Promise((done) => (settleMic = done));
+    });
+
+    const sayAndHearOut = async (page: Awaited<ReturnType<typeof boot>>, text: string): Promise<void> => {
+      await page.say(text);
+      await vi.advanceTimersByTimeAsync(REPLY_MS);
+    };
+
+    const wakeListening = async () => {
+      const page = await boot(PET);
+      expect(await page.tell({ kind: "give", id: 1, chat: CHAT, isShown: true })).toBeUndefined();
+      await sayAndHearOut(page, "are you there");
+      return page;
+    };
+
+    it("keeps what was said meanwhile when the start fails", async () => {
+      const page = await wakeListening();
+      seen.micFailure = "NotReadableError";
+      settleMic();
+      await vi.advanceTimersByTimeAsync(FRAMES_MS);
+      expect(await page.isDrawing()).toBe(false);
+      expect(saidIn(await page.tell({ kind: "take", id: 2 }))).toEqual(["hello", "hi there", "are you there", "Yes."]);
+    });
+
+    it("does not call a start failed that was given up because the chat was taken", async () => {
+      const page = await wakeListening();
+      await page.tell({ kind: "take", id: 2 });
+      page.answers.length = 0;
+      seen.micFailure = "NotReadableError";
+      settleMic();
+      await vi.advanceTimersByTimeAsync(FRAMES_MS);
+      expect(page.answers).toEqual([{}]);
+      expect([dom.element("notice").hidden, await page.isDrawing()]).toEqual([true, false]);
+    });
+
+    it("keeps the chat it was given again when the first start fails afterwards, and says that it does not listen", async () => {
+      for (const isAskedFirst of [true, false]) {
+        vi.resetModules();
+        Object.assign(seen, { micFailure: null, micWait: new Promise<void>((done) => (settleMic = done)) });
+        const page = await wakeListening();
+        const latest = isAskedFirst ? (await page.tell({ kind: "take", id: 2 }))!.chat! : CHAT;
+        expect(await page.tell({ kind: "give", id: 3, chat: { ...latest, listens: false }, isShown: true })).toEqual({});
+        seen.micFailure = "NotReadableError";
+        settleMic();
+        await vi.advanceTimersByTimeAsync(FRAMES_MS);
+        expect([await page.isDrawing(), openMics()]).toEqual([true, 0]);
+        expect(dom.element("notice").textContent).toMatch(/^Hands-free is off/);
+        await sayAndHearOut(page, "go on");
+        expect(saidIn(await page.tell({ kind: "take", id: 4 }))?.slice(-2)).toEqual(["go on", "Yes."]);
+      }
+    });
+
+    it("does not listen when the first start works only after it was given the chat again without listening", async () => {
+      const page = await wakeListening();
+      const latest = (await page.tell({ kind: "take", id: 2 }))!.chat!;
+      await page.tell({ kind: "give", id: 3, chat: { ...latest, listens: false }, isShown: true });
+      settleMic();
+      await vi.advanceTimersByTimeAsync(FRAMES_MS);
+      expect(dom.element("handsfree").dataset.state).toBe("off");
+      expect(dom.element("notice").textContent).toBe("Hands-free is off, because the microphone did not start in time.");
+      expect(await page.isDrawing()).toBe(true);
+    });
   });
 
   it("takes over a muted chat muted", async () => {
