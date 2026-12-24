@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { PANEL_DRAW_ORDER } from "./panel";
 
 export const BEAM_METRES = 1;
 const DOT_RADIUS = 0.008;
@@ -15,8 +16,8 @@ export class PointerBeam {
       new THREE.LineBasicMaterial({ color: BEAM_COLOR, transparent: true, opacity: 0.7, depthTest: false }),
     );
     this.dot = new THREE.Mesh(new THREE.SphereGeometry(DOT_RADIUS, 8, 6), new THREE.MeshBasicMaterial({ color: BEAM_COLOR, transparent: true, depthTest: false }));
-    this.line.renderOrder = 11;
-    this.dot.renderOrder = 12;
+    this.line.renderOrder = PANEL_DRAW_ORDER + 1;
+    this.dot.renderOrder = PANEL_DRAW_ORDER + 2;
     this.line.frustumCulled = false;
     this.hide();
     scene.add(this.line, this.dot);

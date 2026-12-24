@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PANEL_BUTTONS, PANEL_METRES, PANEL_PIXELS, REDRAW_EVERY_MS, HeadsetPanel, buttonAt, wrapLines, type RoomAction } from "../src/mixed/panel";
+import { PANEL_BUTTONS, PANEL_DRAW_ORDER, PANEL_METRES, PANEL_PIXELS, REDRAW_EVERY_MS, HeadsetPanel, buttonAt, wrapLines, type RoomAction } from "../src/mixed/panel";
 import { HEAD_TURN_LIMIT, MAX_SCALE, MIN_SCALE } from "../src/mixed/placement";
 import { BEAM_METRES, PointerBeam } from "../src/mixed/beam";
 import { MixedReality, NEEDS_PAGE_NOTICE, NO_EARS_NOTICE, SESSION_FEATURES, SWAPPED_NOTICE, type MixedDeps } from "../src/mixed/session";
 import { INSECURE_NOTICE, IOS_NOTICE, keepFocus, offerRoomView, wireRoomView, wireTwoFingers } from "../src/mixed/setup";
 import { MAX_LIGHT_GAIN, MIN_LIGHT_GAIN, Surroundings } from "../src/mixed/surroundings";
+import { ChangeCover } from "../src/changecover";
 import { Room } from "../src/room";
 import { AVATAR_FILL } from "../src/scenes/kit";
 import { FakeFrame, FakeManager, FakeSession, fakeCanvas, poseAt, selectEvent } from "./helpers/fake-xr";
@@ -99,7 +100,7 @@ function rig(options: Options = {}) {
 }
 
 function panelMesh(room: Room): THREE.Mesh {
-  return room.scene.children.find((child) => (child as THREE.Mesh).isMesh && (child as THREE.Mesh).renderOrder === 10) as THREE.Mesh;
+  return room.scene.children.find((child) => (child as THREE.Mesh).isMesh && (child as THREE.Mesh).renderOrder === PANEL_DRAW_ORDER) as THREE.Mesh;
 }
 
 function ringMesh(room: Room): THREE.Object3D {
@@ -566,6 +567,17 @@ describe("the headset panel and permission card", () => {
     expect(test.canvas.written.join(" ")).toContain("Build needs approval.");
   });
 
+  it("is drawn over the veil of an outfit change, and so are the rays", async () => {
+    const test = rig();
+    await test.start();
+    const cover = new THREE.Group();
+    new ChangeCover(cover).show({ turn: 0, veil: 1, glitter: true }, 1.6, 0.1);
+    const highestCover = Math.max(...cover.children.map((child) => child.renderOrder));
+    const rays = test.room.scene.children.filter((child) => child.renderOrder > PANEL_DRAW_ORDER);
+    expect([cover.children.length, rays.length]).toEqual([2, 4]);
+    expect(panelMesh(test.room).renderOrder).toBeGreaterThan(highestCover);
+  });
+
   it("shows how to place before the first tap", async () => {
     const test = rig();
     test.state.message = "Hello there";
@@ -651,7 +663,7 @@ describe("two controllers", () => {
   const pull = (test: ReturnType<typeof rig>, type: string, inputSource: object): void =>
     void test.session.dispatchEvent(Object.assign(new Event(type), { frame: test.frame, inputSource }));
   const lines = (room: Room): THREE.Object3D[] => room.scene.children.filter((child) => (child as THREE.Line).isLine);
-  const dots = (room: Room): THREE.Object3D[] => room.scene.children.filter((child) => child.renderOrder === 12);
+  const dots = (room: Room): THREE.Object3D[] => room.scene.children.filter((child) => child.renderOrder === PANEL_DRAW_ORDER + 2);
 
   async function twoHands() {
     const test = rig();

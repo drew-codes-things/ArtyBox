@@ -8,6 +8,7 @@ const TEXT_LINES = 5;
 const LINE_HEIGHT = 44;
 const MARGIN = 20;
 const BUTTON_HEIGHT = 90;
+export const PANEL_DRAW_ORDER = 110;
 export const REDRAW_EVERY_MS = 200;
 const DISTANCE = 0.9;
 const BELOW_EYES = 0.35;
@@ -82,7 +83,7 @@ export class HeadsetPanel {
       new THREE.PlaneGeometry(PANEL_METRES.width, PANEL_METRES.height),
       new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, depthTest: false }),
     );
-    this.mesh.renderOrder = 10;
+    this.mesh.renderOrder = PANEL_DRAW_ORDER;
     this.mesh.visible = false;
     scene.add(this.mesh);
   }
