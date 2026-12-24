@@ -13,7 +13,8 @@ const SCREEN = { width: 320, height: 180 };
 const WINDOW = { width: 1920, height: 1080 };
 const CELL_PIXELS = 5;
 const LARGEST_SAFE_SHARE = 0.25;
-const MOST_HELD_SHARE = 0.03;
+const MOST_HELD_FRAMES: Record<string, number> = { "bow.vrma": 2, "dance-step.vrma": 5, "laugh.vrma": 2, "stretch.vrma": 4 };
+const SMALLEST_CHANGING_SHARE = 0.9;
 const SECONDS_PAST_THE_SEAM = 1;
 const NIGHT: Colour = [6, 6, 16];
 const LOAD_TIMEOUT_MS = 60_000;
@@ -39,11 +40,13 @@ export function describeFlashesOf(kind: "loops" | "single moves"): void {
         const pictures = [...stage.play(animation, RATE, loops, loops ? SECONDS_PAST_THE_SEAM : 0)];
         const meter = new FlashMeter(SCREEN.width, SCREEN.height, CELL_PIXELS, RATE);
         for (const picture of pictures) meter.add(picture);
+        const changes = pictures.filter((picture, frame) => frame > 0 && Buffer.compare(picture, pictures[frame - 1]!) !== 0).length;
         const { area, share } = meter.report();
         const { held } = play(pictures.map((picture) => pointsForGuard(picture, SCREEN)), () => WINDOW);
+        expect(changes / pictures.length, "share of the pictures that differ from the one before").toBeGreaterThan(SMALLEST_CHANGING_SHARE);
         expect(area, "flashes a second by area").toBeLessThanOrEqual(MAX_FLASHES_PER_SECOND);
         expect(share, "share of a view field in squares that flash faster").toBeLessThanOrEqual(LARGEST_SAFE_SHARE);
-        expect(held.length / pictures.length, "share of the frames the guard holds back").toBeLessThanOrEqual(MOST_HELD_SHARE);
+        expect(held.length, "frames the guard holds back").toBeLessThanOrEqual(MOST_HELD_FRAMES[file] ?? 0);
       },
       CLIP_TIMEOUT_MS,
     );
