@@ -50,6 +50,7 @@ vi.mock("../src/avatar", async () => {
       headHeight = () => 1.4;
       bodyHeight = () => 1.6;
       verticalExtent = () => ({ bottom: 0, top: 1.7 });
+      canShowMoves = () => false;
       hasClip = () => false;
       loadClip = async () => undefined;
       triggerGesture = () => true;
@@ -102,6 +103,7 @@ let asked: string[];
 let names: (string | null)[];
 let isPlain: boolean;
 let isKeyRefused: boolean;
+let wantedKey: string | null;
 
 const BRAIN_ANSWERS: Record<string, object> = {
   "/v1/artybox/memory": { session: "owner", can: ["edit", "forget"] },
@@ -115,6 +117,7 @@ function answer(url: string, init?: RequestInit): Response | Promise<Response> {
     asked.push(pathname);
     names.push(new Headers(init?.headers).get("X-Arty-Via"));
   }
+  if (wantedKey !== null && new Headers(init?.headers).get("Authorization") !== `Bearer ${wantedKey}`) return new Response("", { status: 401 });
   if (pathname === "/v1/models" && isKeyRefused) return new Response("", { status: 401 });
   if (pathname === "/v1/models") return Response.json(isPlain ? { data: [{ id: "arty" }] } : { auto: { id: "auto" }, data: [{ id: "arty" }] });
   const body = BRAIN_ANSWERS[pathname];
@@ -132,6 +135,7 @@ beforeEach(() => {
   names = [];
   isPlain = false;
   isKeyRefused = false;
+  wantedKey = null;
   vi.stubGlobal("AudioContext", FakeAudioContext);
   vi.stubGlobal("fetch", async (url: unknown, init?: RequestInit) => answer(String(url), init));
   vi.stubGlobal("Worker", FakeWorker);
@@ -243,6 +247,19 @@ describe("memory in the page", () => {
     isKeyRefused = true;
     await vi.advanceTimersByTimeAsync(31000);
     expectClosed();
+  });
+
+  it("comes back once the key that Arty wants was typed", async () => {
+    await boot();
+    wantedKey = "made-up-key";
+    Object.assign(dom.window, { prompt: () => "made-up-key" });
+    dom.element("message").value = "hello";
+    dom.element("composer").dispatch("submit");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(dom.element("notice").textContent).toContain("Key saved");
+    expect(toggle().hidden).toBe(false);
+    await openMemory();
+    expect(panel().textContent).toContain("Prefers tea");
   });
 
   it("closes when the Arty app signs out in another tab, and not for other stored things", async () => {

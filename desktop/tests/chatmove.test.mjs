@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ChatMover } from "../src/chatmove.mjs";
+import { setImmediate as settle } from "node:timers/promises";
+import { ChatMover, RECALL_WAIT_MS } from "../src/chatmove.mjs";
 
-const CHAT = { messages: [{ role: "user", content: "hello" }], listens: true, isMuted: false, model: "arty", key: null };
+const CHAT = { messages: [{ role: "user", content: "hello" }], listens: true, isMuted: false, model: "arty", key: null, draft: "" };
 const WAIT_MS = 20;
 const never = () => new Promise(() => undefined);
 
@@ -73,6 +74,20 @@ test("a new window that does not say what was said cannot keep the chat from goi
     assert.equal((await new ChatMover({ waitMs: WAIT_MS }).move(full, pet)).place, "restored");
     assert.deepEqual(chats().at(-1), CHAT);
   }
+});
+
+test("a new window that says nothing keeps the chat for two seconds and no longer", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const { full, pet, names } = rig({ petStart: refuses("no microphone"), petRecall: never });
+  const moving = new ChatMover().move(full, pet);
+  await settle();
+  context.mock.timers.tick(RECALL_WAIT_MS - 1);
+  await settle();
+  assert.deepEqual([RECALL_WAIT_MS, names().at(-1)], [2000, "pet is asked"]);
+  context.mock.timers.tick(1);
+  await settle();
+  assert.deepEqual(names().slice(-2), ["pet stops", "full starts"]);
+  assert.equal((await moving).place, "restored");
 });
 
 test("a window that never answers counts as a failed move", async () => {
