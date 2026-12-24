@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { CHANNELS_PER_POINT, FlashGuard, SAMPLE_GRID, type ViewSize } from "../src/flashguard";
 import { seededRandom } from "../src/scenes/kit";
+import { giveRoomOnABusyMachine } from "./helpers/busy-machine";
+
+giveRoomOnABusyMachine();
 
 interface Patch {
   left: number;

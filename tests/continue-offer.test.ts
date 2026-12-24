@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CONTINUE_LIMITS, parseOffer, type ParsedOffer } from "../src/continue/offer";
 
+const MICROSECONDS_PER_MS = 1000;
 const user = (content: string) => ({ role: "user", content });
 const assistant = (content: string) => ({ role: "assistant", content });
 const carried = (message: object) => ({ ...message, passedOn: true });
@@ -158,9 +159,10 @@ describe("the limits", () => {
   it("cleans the worst allowed input quickly", () => {
     const nasty = "[[emotion:".repeat(CONTINUE_LIMITS.messageCharacters / 10);
     const brackets = "[".repeat(CONTINUE_LIMITS.messageCharacters);
-    const started = performance.now();
+    const started = process.cpuUsage();
     const messages = CONTINUE_LIMITS.offeredCharacters / CONTINUE_LIMITS.messageCharacters;
     parseOffer(offer(Array.from({ length: messages }, (_, index) => user(index % 2 === 0 ? nasty : brackets))));
-    expect(performance.now() - started).toBeLessThan(5000);
+    const used = process.cpuUsage(started);
+    expect((used.user + used.system) / MICROSECONDS_PER_MS, "milliseconds of work").toBeLessThan(5000);
   });
 });

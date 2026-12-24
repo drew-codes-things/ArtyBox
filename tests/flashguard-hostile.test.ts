@@ -3,6 +3,9 @@ import { CHANNELS_PER_POINT, FlashGuard, SAMPLE_GRID, type ViewSize } from "../s
 import { seededRandom } from "../src/scenes/kit";
 import { HOSTILE_PATTERNS, HOSTILE_RATE, HOSTILE_SCREEN, MIXED_PATTERNS, type Pattern } from "./flash/hostile";
 import { FlashMeter, MAX_FLASHES_PER_SECOND } from "./flash/meter";
+import { giveRoomOnABusyMachine } from "./helpers/busy-machine";
+
+giveRoomOnABusyMachine();
 
 const FRAMES = 1.5 * HOSTILE_RATE;
 const LARGEST_SAFE_SHARE = 0.25;
