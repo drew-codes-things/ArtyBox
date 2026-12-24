@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { COVER_EFFECTS, type CoverEffect } from "../src/addons/change";
+import { CHANGE_DEFAULTS, COVER_EFFECTS, type CoverEffect } from "../src/addons/change";
 import type { Pose } from "../src/mirror/message";
 import { movesLikeABody } from "../src/mirror/steps";
 import { OutfitSwap } from "../src/outfitswap";
@@ -7,6 +7,8 @@ import { OutfitSwap } from "../src/outfitswap";
 const FRAME = 1 / 60;
 const FLASHES_ALLOWED_PER_SECOND = 3;
 const FRAMES_PER_SCENE = 3;
+const FASTEST_TURN_PER_SECOND = 2.5 * Math.PI;
+const CALM_TURN_PER_SECOND = 3.5;
 
 function run(gate: OutfitSwap, seconds: number, each: () => void = () => undefined): void {
   for (let frame = 0; frame < Math.round(seconds / FRAME); frame += 1) {
@@ -118,6 +120,20 @@ describe("the cover", () => {
 
   it.each([[1.5, 0.5], [2, 0.25], [2, 0.75]])("turn of %s s with the swap at %s is too quick for it, as the docs say", (seconds, swapAt) => {
     expect(followsTheStream(seconds, swapAt)).toBe(false);
+  });
+
+  function fastestTurn(seconds: number, swapAt: number): number {
+    const allTurns = turnsOf(seconds, swapAt);
+    const turns = allTurns.slice(0, allTurns.indexOf(0, 1));
+    return Math.max(...turns.slice(1).map((turn, index) => turn - turns[index]!)) / FRAME;
+  }
+
+  it("turn of the default length stays at the calm pace that was measured", () => {
+    expect(fastestTurn(CHANGE_DEFAULTS.seconds, CHANGE_DEFAULTS.swapAt)).toBeLessThanOrEqual(CALM_TURN_PER_SECOND);
+  });
+
+  it.each([0.25, 0.75])("turn of a second with the swap at %s goes no faster than its limit", (swapAt) => {
+    expect(fastestTurn(1, swapAt)).toBeCloseTo(FASTEST_TURN_PER_SECOND);
   });
 
   it("turn does not stop halfway, starts and ends gently and never goes back", () => {

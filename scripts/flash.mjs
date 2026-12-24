@@ -3,17 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "vite";
 import { connect, sleep } from "./cdp.mjs";
+import { staysWithinLimits } from "./flash-rules.mjs";
 import { STREAM_SCENARIOS, runStreamScenario } from "./flash-stream.mjs";
 import { runInTime } from "./timelimit.mjs";
 
 const SITE_PORT = Number(process.env.FLASH_SITE_PORT ?? 5217);
 const SCENARIO_SECONDS = Number(process.env.FLASH_SCENARIO_SECONDS ?? 180);
 const TOTAL_SECONDS = Number(process.env.FLASH_TOTAL_SECONDS ?? 7200);
-const LIMIT = 3;
-const LARGEST_SAFE_SHARE = 0.25;
-const JUDGED_BY_AREA = /starter animation|cover turn 4 a second|^desktop stream /;
-const JUDGED_BY_PIXELS = /^\w+ hostile /;
-const MOST_HELD_SHARES = [[/^\w+ (scene|speaking mouth|built-in) /, 0], [/starter animation/, 0.1]];
 const CELL_PIXELS = Number(process.env.FLASH_CELL_PIXELS ?? 10);
 const VIEWPORTS = { desktop: { width: 320, height: 180 }, phone: { width: 180, height: 390 } };
 const CAPTION_FRAMES_PER_SECOND = 10;
@@ -32,10 +28,7 @@ const only = process.argv[2] ? new RegExp(process.argv[2]) : null;
 const failures = [];
 
 function judge(name, report) {
-  const movementOnly = JUDGED_BY_AREA.test(name) && report.area <= LIMIT && report.share <= LARGEST_SAFE_SHARE;
-  const pixelsStaySafe = JUDGED_BY_PIXELS.test(name) && report.area <= LIMIT;
-  const isHeldTooOften = MOST_HELD_SHARES.some(([calm, most]) => calm.test(name) && report.held > most * report.frames);
-  const passed = ((report.luminance <= LIMIT && report.red <= LIMIT) || movementOnly || pixelsStaySafe) && !isHeldTooOften;
+  const passed = staysWithinLimits(name, report);
   console.log(`${passed ? "PASS" : "FAIL"} ${name}: flashes/s light ${report.luminance}, red ${report.red}, cells over ${report.cellsOver} of ${report.cells} (${Math.round(report.share * 100)}% of a view field), by area ${report.area}${report.frames ? `, held ${report.held} of ${report.frames} frames, still for ${report.longestStill} at most` : ""}${report.pictures ? `, different pictures ${report.pictures}` : ""}${report.cellsOver > 0 ? `, first at ${report.where.join(" ")}` : ""}`);
   if (!passed) failures.push(name);
 }
