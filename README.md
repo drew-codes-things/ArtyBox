@@ -358,7 +358,7 @@ Hold-to-talk and hands-free need a speech recognition service. Whether they work
 
 - `src/activity.ts` what the badge shows, `src/statusbadge.ts` and `src/badgeplace.ts` draw and place it. `src/tap.ts`, `src/bodyarea.ts`, `src/reactions.ts` and `src/touch.ts` touch reactions. `src/bodyshapes.ts` the head and limbs on screen. `src/photo.ts` and `src/photomode.ts` photo mode.
 
-Add-ons (your own characters, animations, items and outfits) are described in [docs/addons.md](docs/addons.md).
+Add-ons (your own characters, animations, items and outfits) are described in [docs/addons.md](docs/addons.md). `npm run check:vrm -- my.vrm` says in plain words what is wrong with a character file; that, and how the test figure, its textures and the example items are made by code, is in [docs/vrm-by-code.md](docs/vrm-by-code.md).
 
 ---
 
