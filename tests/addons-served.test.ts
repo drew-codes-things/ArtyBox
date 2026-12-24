@@ -417,6 +417,34 @@ describe("another connection", () => {
     expect([avatar.hasUserClip("spin"), play.mock.calls]).toEqual([false, []]);
   });
 
+  it("plays its own animation at the first Play while the old server's with the same id is still being read", async () => {
+    const rig = await opened();
+    const old = heldBack(wave);
+    const { avatar } = rig;
+    const load = avatar.loadUserClip.bind(avatar);
+    const read: string[] = [];
+    vi.spyOn(avatar, "loadUserClip").mockImplementation(async (id, blob, isStillWanted) => {
+      const host = read.length === 0 ? "home" : "away";
+      read.push(host);
+      if (host === "home") await old.answer(new AbortController().signal);
+      return load(id, blob, isStillWanted);
+    });
+    const play = vi.spyOn(avatar, "playUserClip");
+    const first = rig.browser.playAnimation("spin");
+    await settled();
+    rig.state.server = AWAY;
+    rig.browser.connectionChanged();
+    await settled();
+    expect(captured.view!.loadingAnimationIds.has("spin")).toBe(false);
+    await rig.browser.playAnimation("spin");
+    expect(play.mock.results.map(({ value }) => value)).toEqual([true]);
+    const playing = avatar["userClips"].get("spin");
+    old.release();
+    await first;
+    expect([read, play.mock.calls.length, avatar["userClips"].get("spin") === playing]).toEqual([["home", "away"], 1, true]);
+    expect(urls().filter((url) => url.endsWith("/spin"))).toEqual([`https://home.test${LIST}/spin`, `https://away.test${LIST}/spin`]);
+  });
+
   it("is not asked for the old server's list when the old one was only found after the change", async () => {
     const rig = makeRig();
     let found = (_server: RoomConfig): void => undefined;

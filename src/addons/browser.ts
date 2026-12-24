@@ -214,6 +214,7 @@ export class AddonBrowser {
 
   private loseServedItem(avatar: Avatar, id: string): void {
     const isPartOfNext = this.nextOutfit !== null && this.isPartOf(this.nextOutfit, id);
+    for (const id of clips) this.loadingClips.delete(this.clipKey(avatar, id));
     this.loseItem(avatar, id, isPartOfNext ? SERVER_CHANGED : "");
   }
 
