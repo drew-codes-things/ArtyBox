@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { modelFileProblem } from "../src/addons/modelguard";
-import { DEFAULT_CHARACTER, TOOLS, TOOL_NAMES, WorkFolder, figureWith, hasBlender, runBlender, vrm1, withMoreData } from "./helpers/blender-tools";
+import { DEFAULT_CHARACTER, TOOLS, TOOL_NAMES, WorkFolder, canMountSmallDisk, figureWith, hasBlender, runBlender, runBlenderAfter, runBlenderWithSmallDisk, vrm1, withMoreData } from "./helpers/blender-tools";
 import { giveRoomOnABusyMachine } from "./helpers/busy-machine";
 import { pngHeader } from "./helpers/images";
 import { buildTestFigureVrm, checkModel, decodePng, encodePng, imageBytes, readGlb, type Json } from "./helpers/made-models";
@@ -88,6 +88,30 @@ picture.save(filepath=sys.argv[-1])
     expect(wrote).toMatchObject({ status: 0, text: expect.stringContaining("Wrote hair.glb") });
     const locked = folder.put("locked.vrm", figureWith((json: Json) => (vrm1(json).meta.modification = "prohibited")));
     expect(runBlender(join(TOOLS, "lighter.py"), locked, folder.at("no.vrm"))).toMatchObject({ status: 1, text: expect.stringContaining("forbids changed copies") });
+  });
+});
+
+describe.skipIf(!hasBlender)("a temporary folder in Blender", () => {
+  const refused = { status: 1, text: expect.stringContaining("A smaller texture could not be saved whole in the temporary folder, which is full or cannot be used.\nNothing was written.\n") };
+
+  it.skipIf(!canMountSmallDisk)("that is full ends the work, and no new file is left", () => {
+    mkdirSync(folder.at("small"));
+    const run = runBlenderWithSmallDisk(folder.at("small"), 20, join(TOOLS, "lighter.py"), DEFAULT_CHARACTER, folder.at("cut.vrm"), "--largest-texture", "512");
+    expect(run).toMatchObject(refused);
+    expect(run.text).not.toContain("Wrote");
+    expect(existsSync(folder.at("cut.vrm"))).toBe(false);
+  });
+
+  it("that cannot be used ends the work in plain words", () => {
+    const run = runBlenderAfter(`import tempfile; tempfile.tempdir = ${JSON.stringify(folder.at("none"))}`, join(TOOLS, "lighter.py"), DEFAULT_CHARACTER, folder.at("unsaved.vrm"), "--largest-texture", "512");
+    expect(run).toMatchObject(refused);
+    expect(run.errors).not.toContain("Traceback");
+    expect(existsSync(folder.at("unsaved.vrm"))).toBe(false);
+  });
+
+  it("is not blamed for a mistake in the tool, which is no success either", () => {
+    const run = runBlenderAfter("import json; json.loads = None", join(TOOLS, "check.py"), DEFAULT_CHARACTER);
+    expect(run).toMatchObject({ status: 1, errors: expect.stringContaining("Traceback"), text: expect.stringContaining("The tool stopped because of a mistake in it.") });
   });
 });
 

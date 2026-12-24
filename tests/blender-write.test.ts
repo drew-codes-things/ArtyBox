@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WorkFolder, python, runPython, type ToolRun } from "./helpers/blender-tools";
 import { giveRoomOnABusyMachine } from "./helpers/busy-machine";
+import { encodePng } from "./helpers/made-models";
 
 giveRoomOnABusyMachine();
 
@@ -66,5 +67,24 @@ os.link = refuse`;
   it("leaves no empty file when the last step fails on such a disk", () => {
     expect(write(`${NO_LINKS}\nos.replace = refuse`)).toMatchObject({ errors: "", text: "The new file could not be written: Operation not permitted.\n" });
     expect(readdirSync(folder.path)).toEqual([]);
+  });
+});
+
+describe.skipIf(!python)("a picture Blender saved", () => {
+  const picture = Buffer.from(encodePng({ width: 8, height: 4, channels: 3, colorSpace: "srgb", pixels: Uint8Array.from({ length: 96 }, (_, index) => index * 2) }));
+  const flipped = Buffer.from(picture);
+  flipped[flipped.length - 20]! ^= 1;
+  const photo = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 4, 0, 8, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xff, 0xda, 0, 2, 1, 2, 3, 0xff, 0xd9]);
+  const isWhole = (data: Buffer, size = "(8, 4)"): string => runPython(`import picturefile\nprint(picturefile.is_whole_picture(bytes.fromhex(sys.argv[1]), ${size}))`, data.toString("hex")).text.trim();
+
+  it.each<[string, Buffer]>([["PNG", picture], ["JPEG", photo]])("counts as whole only with its end: %s", (_, data) => {
+    expect(isWhole(data)).toBe("True");
+    for (const length of [0, 10, 24, data.length - 12, data.length - 1]) expect(isWhole(data.subarray(0, length)), `${length}`).toBe("False");
+    expect(isWhole(data, "(4, 4)")).toBe("False");
+  });
+
+  it("does not count as whole with one changed bit or with something after a PNG", () => {
+    expect(isWhole(flipped)).toBe("False");
+    expect(isWhole(Buffer.concat([picture, Buffer.alloc(12)]))).toBe("False");
   });
 });

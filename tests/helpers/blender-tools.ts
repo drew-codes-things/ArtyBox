@@ -41,6 +41,20 @@ export function runBlender(script: string, ...args: string[]): ToolRun {
   return finished("blender", ["--background", "--factory-startup", "--python", script, "--", ...args]);
 }
 
+export function runBlenderAfter(code: string, script: string, ...args: string[]): ToolRun {
+  return finished("blender", ["--background", "--factory-startup", "--python-expr", code, "--python", script, "--", ...args]);
+}
+
+function withSmallDisk(place: string, kilobytes: number, command: string[]): ToolRun {
+  return finished("unshare", ["--map-root-user", "--mount", "sh", "-c", `mount -t tmpfs -o size=${kilobytes}k none "$1" && export TMPDIR="$1" && shift && exec "$@"`, "sh", place, ...command]);
+}
+
+export const canMountSmallDisk = process.platform === "linux" && withSmallDisk("/mnt", 20, ["true"]).status === 0;
+
+export function runBlenderWithSmallDisk(place: string, kilobytes: number, script: string, ...args: string[]): ToolRun {
+  return withSmallDisk(place, kilobytes, ["blender", "--background", "--factory-startup", "--python", script, "--", ...args]);
+}
+
 export class WorkFolder {
   readonly path = mkdtempSync(join(tmpdir(), "artybox-blender-"));
 

@@ -1,17 +1,24 @@
 import struct
 import tempfile
+import zlib
 from pathlib import Path
+
+from glbfile import ModelFileError
 
 PNG_START = b"\x89PNG\r\n\x1a\n"
 JPEG_START = b"\xff\xd8"
 PNG_SIZE_OFFSET = 16
 PNG_LEAST_BYTES = 24
+PNG_CHUNK_EXTRA_BYTES = 12
+PNG_LAST_CHUNK = b"IEND"
+JPEG_LAST_BYTES = b"\xff\xd9"
 JPEG_FRAMES = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 JPEG_WITHOUT_LENGTH = frozenset({0x01, *range(0xD0, 0xD9)})
 JPEG_SCAN, JPEG_END, JPEG_FILL = 0xDA, 0xD9, 0xFF
 MOST_JPEG_SEGMENTS = 64
 JPEG_QUALITY = 90
 MOST_PIXELS_OPENED = 16384 * 8192
+UNSAVED_PICTURE = "A smaller texture could not be saved whole in the temporary folder, which is full or cannot be used."
 
 
 class PictureError(Exception):
@@ -85,8 +92,33 @@ def scaled_picture(data, size):
 
 
 def saved_picture(picture, kind):
-    with tempfile.TemporaryDirectory(prefix="artybox-") as folder:
-        target = Path(folder) / "picture"
-        picture.file_format = kind
-        picture.save(filepath=str(target), quality=JPEG_QUALITY)
-        return target.read_bytes()
+    try:
+        with tempfile.TemporaryDirectory(prefix="artybox-") as folder:
+            target = Path(folder) / "picture"
+            picture.file_format = kind
+            picture.save(filepath=str(target), quality=JPEG_QUALITY)
+            data = target.read_bytes()
+    except (OSError, RuntimeError) as error:
+        raise ModelFileError(UNSAVED_PICTURE) from error
+    if not is_whole_picture(data, tuple(picture.size)):
+        raise ModelFileError(UNSAVED_PICTURE)
+    return data
+
+
+def is_whole_picture(data, size):
+    if picture_size(data) != size:
+        return False
+    return is_whole_png(data) if picture_kind(data) == "PNG" else data.endswith(JPEG_LAST_BYTES)
+
+
+def is_whole_png(data):
+    offset = len(PNG_START)
+    while offset + PNG_CHUNK_EXTRA_BYTES <= len(data):
+        length, kind = struct.unpack_from(">I4s", data, offset)
+        end = offset + PNG_CHUNK_EXTRA_BYTES + length
+        if end > len(data) or zlib.crc32(data[offset + 4 : end - 4]) != struct.unpack_from(">I", data, end - 4)[0]:
+            return False
+        if kind == PNG_LAST_CHUNK:
+            return end == len(data)
+        offset = end
+    return False
