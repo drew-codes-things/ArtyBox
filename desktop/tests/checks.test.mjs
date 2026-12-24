@@ -139,6 +139,12 @@ test("what a page stored is a few short names with text", () => {
   for (const odd of [null, undefined, "x", ["x"], { a: 1 }, { a: "x".repeat(MAX_STORED_TEXT + 1) }, crowd]) assert.throws(() => checkedStored(odd));
 });
 
+test("the name of a stored setting has a limit", () => {
+  const longest = { ["n".repeat(MAX_ADDRESS)]: "1" };
+  assert.deepEqual(checkedStored(longest), longest);
+  assert.throws(() => checkedStored({ ["n".repeat(MAX_ADDRESS + 1)]: "1" }), /name is longer than/);
+});
+
 test("a moved chat has a limit for each message and for the model's name", () => {
   const chat = (content, model) => ({ messages: [{ role: "user", content }], listens: false, isMuted: false, model, key: null });
   const longest = chat("x".repeat(MAX_CHAT_TEXT), "m".repeat(MAX_MODEL));

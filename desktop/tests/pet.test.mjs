@@ -342,6 +342,17 @@ test("the pet's page starts with what the full page has stored now", async () =>
   assert.equal(foreign.returnValue, null);
 });
 
+test("a full page that is still loading is not asked what it stored, and the pet waits for it", async () => {
+  const { full, fullPage } = await start({ isReady: false });
+  const isAsked = () => full.webContents.sent.some(([channel]) => channel === "pet:look-up-stored");
+  petItem().click({ checked: true });
+  await settled();
+  assert.deepEqual([isAsked(), petWindows().length], [false, 0]);
+  await fullPage.call("pet:ready");
+  await settled();
+  assert.deepEqual([isAsked(), petWindows().length], [true, 1]);
+});
+
 test("a full page that does not say what it stored keeps its chat, and no pet opens", async (context) => {
   const { fullPage } = await start();
   fullPage.stored = null;
@@ -407,5 +418,6 @@ test("what a page says about the pet is checked before it is used", async () => 
   const { fullPage, pages } = await start({ pet: { isOpen: true } });
   for (const [name, value] of [["bounds", { x: 1 }], ["walks", "yes"], ["size", "huge"]]) assert.throws(() => fullPage.call("pet:change", name, value));
   assert.equal((await fullPage.call("pet:read")).switches.walks, false);
+  for (const stored of [null, "x", { "artybox.portrait": 1 }]) assert.throws(() => fullPage.call("pet:stored", stored));
   for (const report of [null, { isTalking: "yes", isMotionReduced: false, solid: [] }, { isTalking: false, isMotionReduced: false, solid: [{ x: "0" }] }]) assert.throws(() => pages[0].call("pet:report", report));
 });
