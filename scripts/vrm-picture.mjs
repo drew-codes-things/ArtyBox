@@ -25,6 +25,10 @@ export class TooMuchToDrawError extends Error {}
 
 export const VIEWS = { front: 0, side: Math.PI / 2 };
 
+function listOf(value) {
+  return Array.isArray(value) ? value : [];
+}
+
 function localMatrix(node) {
   if (node.matrix) return new THREE.Matrix4().fromArray(node.matrix);
   return new THREE.Matrix4().compose(
@@ -37,11 +41,11 @@ function localMatrix(node) {
 export function worldMatrices(json, base = new THREE.Matrix4()) {
   const nodes = json.nodes ?? [];
   const worlds = new Array(nodes.length);
-  const pending = (json.scenes?.[json.scene ?? 0]?.nodes ?? []).map((index) => [index, base]);
+  const pending = listOf(json.scenes?.[json.scene ?? 0]?.nodes).map((index) => [index, base]);
   while (pending.length > 0) {
     const [index, parent] = pending.pop();
     worlds[index] = parent.clone().multiply(localMatrix(nodes[index]));
-    for (const child of nodes[index].children ?? []) pending.push([child, worlds[index]]);
+    for (const child of listOf(nodes[index].children)) pending.push([child, worlds[index]]);
   }
   return worlds;
 }

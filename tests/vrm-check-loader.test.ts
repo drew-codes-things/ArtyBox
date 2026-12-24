@@ -57,6 +57,10 @@ describe("the check and the app's own loader agree", () => {
     ["a VRM part that is not listed as used", (json) => (json.extensionsUsed = []), /list of used extras \(extensionsUsed\) leaves out/],
     ["a file without a list of used extras", (json) => delete json.extensionsUsed, /list of used extras \(extensionsUsed\) leaves out/],
     ["a licence address without its last slash", (json) => (vrmOf(json).meta.licenseUrl = "https://vrm.dev/licenses/1.0"), /does not point to the VRM licence.*letter for letter/],
+    ["an empty material a part uses", (json) => (json.materials[0] = null), /Material number 1 is empty, but a part uses it/],
+    ["an empty surface", (json) => (json.meshes[0].primitives = [null]), /has an empty place in its list of surfaces/],
+    ["a mesh without surfaces", (json) => delete json.meshes[0].primitives, /has no list of surfaces/],
+    ["a bone that points to nothing", (json) => (vrmOf(json).humanoid.humanBones.leftToes = { node: { toString: 1 } }), /bone leftToes points to nothing/],
   ];
   for (const [name, change, words] of refused) {
     it(`on ${name}`, async () => {
@@ -66,6 +70,11 @@ describe("the check and the app's own loader agree", () => {
       expect(problems.split("\n")).toHaveLength(1);
     });
   }
+
+  it("on an empty material nobody uses", async () => {
+    const { opens, problems } = await judged((json) => json.materials.push(null));
+    expect({ opens, problems }).toEqual({ opens: true, problems: "" });
+  });
 
   it("names both faults of the VRM part at once", async () => {
     const { problems } = await judged((json) => {

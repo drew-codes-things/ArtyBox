@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -57,6 +57,28 @@ describe("npm run check:vrm", () => {
     const wrong = runCheck(["--colour"]);
     expect(wrong.exitCode).toBe(2);
     expect(wrong.lines.join("\n")).toMatch(/usage: npm run check:vrm/);
+  });
+
+  it("goes on to the next file after one with data of the wrong kind, or one it cannot read", () => {
+    const odd = join(folder, "odd.vrm");
+    writeFileSync(odd, changedModel(buildTestFigureVrm(), (json) => {
+      json.extensions.VRMC_vrm.meta.avatarPermission = { toString: 1 };
+      json.meshes[0].primitives = [null];
+      json.materials.push(null);
+    }));
+    const { lines, exitCode } = runCheck([odd, "no\0name.vrm", good]);
+    expect(lines[0]).toBe(`${odd}: 2 problems, 1 note`);
+    expect(lines.slice(4, 6)).toEqual(["no name.vrm: 1 problem, 0 notes", expect.stringMatching(/^ {2}Problem \(structure\): The file cannot be read: /)]);
+    expect(lines.slice(6)).toEqual([`${good}: nothing wrong was found.`]);
+    expect(exitCode).toBe(1);
+  });
+
+  it("refuses a file over 256 MB by its size, without reading it", () => {
+    const huge = join(folder, "huge.vrm");
+    writeFileSync(huge, "");
+    truncateSync(huge, 256 * 1024 * 1024 + 1);
+    const { lines } = runCheck([huge]);
+    expect(lines).toEqual([`${huge}: 1 problem, 0 notes`, expect.stringMatching(/^ {2}Problem \(cost\): The file is 257 MB and the limit is 64 MB/)]);
   });
 
   it("tries an item on where its folder's manifest puts it, or else on the head", () => {

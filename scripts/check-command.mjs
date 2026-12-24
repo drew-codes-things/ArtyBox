@@ -31,6 +31,14 @@ function attachFor(file) {
   }
 }
 
+function readableFile(file, part) {
+  try {
+    return givenFile(file, part);
+  } catch (error) {
+    return { name: file, findings: [{ level: "problem", area: "structure", text: `The file cannot be read: ${plainText(error.message)}.` }] };
+  }
+}
+
 function givenFile(file, part) {
   const facts = statSync(file, { throwIfNoEntry: false });
   if (!facts?.isFile()) return { name: file, findings: [{ level: "problem", area: "structure", text: "There is no such file." }] };
@@ -68,7 +76,7 @@ export function runCheck(args) {
   const made = options.made || options.files.length === 0 ? madeFiles() : [];
   const lines = [];
   let hasProblem = false;
-  for (const file of [...made, ...options.files.map((path) => givenFile(path, options.part))]) {
+  for (const file of [...made, ...options.files.map((path) => readableFile(path, options.part))]) {
     const { findings, pictures = {} } = file.findings ? file : checkModel(file.name, file.bytes, { ...file, figureBytes });
     lines.push(...reportLines(file.name, findings));
     hasProblem ||= findings.some((finding) => finding.level === "problem");

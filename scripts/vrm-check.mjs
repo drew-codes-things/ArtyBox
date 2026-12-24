@@ -12,6 +12,8 @@ const ITEM_OWNER = 1;
 const SHORTEST_CHARACTER = 0.3;
 const TALLEST_CHARACTER = 4;
 const LONGEST_QUOTE = 120;
+const MOST_FINDINGS_OF_A_KIND = 40;
+const TRANSFORM_SIZES = { translation: 3, rotation: 4, scale: 3, matrix: 16 };
 const VRM1_LICENCE = "https://vrm.dev/licenses/1.0/";
 const READ_VRM_VERSIONS = ["1.0", "1.0-beta"];
 const ADDRESS = /(?:https?|ftp|file|wss?):\/\/[^\s"']*/i;
@@ -89,8 +91,13 @@ function listAt(root, key) {
   return Array.isArray(root?.[key]) ? root[key] : [];
 }
 
+function wordsFor(value) {
+  if (Array.isArray(value)) return "a list";
+  return typeof value === "object" && value !== null ? "a group of values" : String(value);
+}
+
 export function plainText(value) {
-  const cleaned = String(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").trim();
+  const cleaned = wordsFor(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").trim();
   return cleaned.length > LONGEST_QUOTE ? `${cleaned.slice(0, LONGEST_QUOTE)}...` : cleaned;
 }
 
@@ -119,11 +126,19 @@ export function sizeFindings(name, byteLength) {
   return [problem("cost", `The file is ${Math.ceil(byteLength / BYTES_PER_MB)} MB and the limit is ${maxBytes / BYTES_PER_MB} MB. Shrink the textures first, they usually take the most room.${desktop}`)];
 }
 
+function guardRefusal(bytes, limits) {
+  try {
+    return modelFileProblem(bytes, limits);
+  } catch (error) {
+    return `The app cannot check the file: ${error.message}.`;
+  }
+}
+
 function guardFindings(bytes, kind) {
-  const refusal = modelFileProblem(bytes);
+  const refusal = guardRefusal(bytes);
   if (!refusal) return [];
   const [, area, text] = GUARD_WORDS.find(([pattern]) => pattern.test(refusal)) ?? [null, "structure", "The file breaks one of the app's safety rules, so the app will not open it. Export it again."];
-  const desktop = kind === "avatar" && modelFileProblem(bytes, LARGE_MODEL_LIMITS) === null ? " The desktop app does open it." : "";
+  const desktop = kind === "avatar" && guardRefusal(bytes, LARGE_MODEL_LIMITS) === null ? " The desktop app does open it." : "";
   return [problem(area, `${text}${desktop}`, refusal)];
 }
 
@@ -163,7 +178,17 @@ function versionFindings(json) {
 function boneNodes(json) {
   const { isOld, part } = partRead(json, "humanoid");
   const entries = isOld ? listAt(part, "humanBones").map((entry) => [entry?.bone, entry?.node]) : Object.entries(recordAt(part, "humanBones")).map(([bone, entry]) => [bone, entry?.node]);
-  return new Map(entries.filter(([, node]) => isRecord(json.nodes?.[node])));
+  return new Map(entries.filter(([bone, node]) => typeof bone === "string" && isNodeOf(json, node)));
+}
+
+function isNodeOf(json, index) {
+  return Number.isInteger(index) && isRecord(json.nodes?.[index]);
+}
+
+function lostBones(json) {
+  const { isOld, part } = partRead(json, "humanoid");
+  if (isOld) return [];
+  return Object.entries(recordAt(part, "humanBones")).filter(([bone, entry]) => !Object.hasOwn(BONE_WORDS, bone) && !isNodeOf(json, entry?.node)).map(([bone]) => bone);
 }
 
 function parentsOf(json) {
@@ -200,6 +225,7 @@ function boneFindings(json, isSound, facing) {
   const bones = boneNodes(json);
   const missing = Object.keys(BONE_WORDS).filter((bone) => !bones.has(bone));
   const findings = missing.map((bone) => problem("bones", `The character has no ${BONE_WORDS[bone]} bone. Assign it in the humanoid settings and export again.`));
+  for (const bone of lostBones(json)) findings.push(problem("bones", `The bone ${plainText(bone)} points to nothing in the model. Assign it again, or leave it out.`));
   const boneByNode = new Map();
   for (const [bone, node] of bones) {
     if (boneByNode.has(node)) findings.push(problem("bones", `The same bone is used as ${plainText(BONE_WORDS[bone] ?? bone)} and as ${plainText(BONE_WORDS[boneByNode.get(node)] ?? boneByNode.get(node))}. Each needs its own.`));
@@ -229,10 +255,43 @@ function materialName(material, index) {
   return isText(material.name) ? `"${plainText(material.name)}"` : `number ${index + 1}`;
 }
 
+function primitivesOf(mesh) {
+  return listAt(mesh, "primitives").filter(isRecord);
+}
+
+function isPlaced(node) {
+  return Object.entries(TRANSFORM_SIZES).every(([field, size]) => node[field] === undefined || (Array.isArray(node[field]) && node[field].length === size && node[field].every(Number.isFinite)));
+}
+
+function partFindings(json) {
+  const nodes = listAt(json, "nodes");
+  const findings = nodes.filter((node) => !isPlaced(node)).map((node) => problem("structure", `The place, turn or size of the part ${nameInWords(node)} is not given as numbers. Export the model again.`));
+  const meshes = new Set(nodes.filter((node) => node.mesh !== undefined).map((node) => json.meshes[node.mesh]));
+  for (const mesh of meshes) {
+    if (!Array.isArray(mesh.primitives)) findings.push(problem("structure", `The mesh ${nameInWords(mesh)} has no list of surfaces. Export the model again.`));
+    else if (!mesh.primitives.every(isRecord)) findings.push(problem("structure", `The mesh ${nameInWords(mesh)} has an empty place in its list of surfaces. Export the model again.`));
+  }
+  return findings;
+}
+
+function nameInWords({ name }) {
+  return isText(name) ? `"${plainText(name)}"` : "without a name";
+}
+
+function emptyMaterialFinding(json, index) {
+  const isUsed = listAt(json, "meshes").flatMap(primitivesOf).some((primitive) => primitive.material === index);
+  if (isUsed) return problem("materials", `Material number ${index + 1} is empty, but a part uses it, so the app cannot open the file. Give the part a material and export again.`);
+  return note("materials", `Material number ${index + 1} is empty. No part uses it.`);
+}
+
 function materialFindings(json) {
   const findings = [];
   const materials = listAt(json, "materials").map((material) => ({ material, used: texturesUsed(material) }));
   materials.forEach(({ material, used }, index) => {
+    if (material === null) {
+      findings.push(emptyMaterialFinding(json, index));
+      return;
+    }
     if (!isText(material.name)) findings.push(note("materials", `Material number ${index + 1} has no name, so an outfit cannot show or hide it.`));
     const picturesFor = (keys) => used.filter((entry) => keys.includes(entry.key)).map((entry) => json.textures[entry.index].source).filter((source) => source !== undefined);
     const data = picturesFor(DATA_TEXTURES);
@@ -241,7 +300,7 @@ function materialFindings(json) {
     }
   });
   const withoutPlacement = new Set();
-  const primitives = listAt(json, "meshes").flatMap((mesh) => listAt(mesh, "primitives"));
+  const primitives = listAt(json, "meshes").flatMap(primitivesOf);
   for (const primitive of primitives) {
     const used = materials[primitive.material]?.used ?? [];
     if (used.some(({ coordinates }) => primitive.attributes[`TEXCOORD_${coordinates}`] === undefined)) withoutPlacement.add(primitive.material);
@@ -420,28 +479,55 @@ function characterFindings(json, isSound) {
   return [...versionFindings(json), ...boneFindings(json, isSound, isOld ? -1 : 1), ...licence];
 }
 
-export function checkModel(name, bytes, { figureBytes, attach = ITEM_ATTACH, part } = {}) {
+function checkedSafely(check) {
+  try {
+    return check();
+  } catch (error) {
+    return [problem("structure", `One check could not be finished, because part of the file is not what it should be (${plainText(error.message)}). Export it again.`)];
+  }
+}
+
+function shortened(findings) {
+  const kinds = new Map();
+  const kept = findings.filter(({ level, area }) => {
+    const kind = kinds.get(`${level} ${area}`) ?? { level, area, count: 0 };
+    kind.count += 1;
+    kinds.set(`${level} ${area}`, kind);
+    return kind.count <= MOST_FINDINGS_OF_A_KIND;
+  });
+  const cut = [...kinds.values()].filter(({ count }) => count > MOST_FINDINGS_OF_A_KIND);
+  return [...kept, ...cut.map(({ level, area, count }) => ({ level, area, text: `There are ${count - MOST_FINDINGS_OF_A_KIND} more like these.` }))];
+}
+
+function inspected(name, bytes, { figureBytes, attach, part }) {
   const kind = kindOf(name);
   const sizes = sizeFindings(name, bytes.length);
   if (!kind) return { findings: sizes, pictures: {} };
   const guard = guardFindings(bytes, kind);
   const model = modelOf(bytes);
-  const findings = [...sizes, ...guard];
-  if (!model) return { findings, pictures: {} };
+  if (!model) return { findings: [...sizes, ...guard], pictures: {} };
   const { json } = model;
   const isSound = guard.length === 0;
-  const addresses = addressFindings(json);
-  if (addresses.length > 0 && guard[0]?.area === "addresses") findings.pop();
-  findings.push(...addresses);
-  if (kind === "animation") return { findings: [...findings, ...animationFindings(json)], pictures: {} };
-  if (kind === "avatar") findings.push(...characterFindings(json, isSound));
-  if (!isSound) return { findings, pictures: {} };
-  const skins = skinFindings(model);
-  findings.push(...materialFindings(json), ...skins);
-  if (skins.length > 0) return { findings, pictures: {} };
+  const addresses = checkedSafely(() => addressFindings(json));
+  const isGuardRepeated = addresses.length > 0 && guard[0]?.area === "addresses";
+  const parts = isSound ? checkedSafely(() => partFindings(json)) : [];
+  const canBeDrawn = isSound && parts.length === 0;
+  const general = [...sizes, ...(isGuardRepeated ? [] : guard), ...addresses, ...parts];
+  if (kind === "animation") return { findings: [...general, ...checkedSafely(() => animationFindings(json))], pictures: {} };
+  const character = kind === "avatar" ? checkedSafely(() => characterFindings(json, canBeDrawn)) : [];
+  const materials = isSound ? checkedSafely(() => materialFindings(json)) : [];
+  const findings = [...general, ...character, ...materials];
+  if (!canBeDrawn) return { findings, pictures: {} };
+  const skins = checkedSafely(() => skinFindings(model));
+  if (skins.length > 0) return { findings: [...findings, ...skins], pictures: {} };
   const turn = partRead(json, "meta").isOld ? Math.PI : 0;
   const drawn = drawnSafely(() => (kind === "item" ? wornPictures(model, figureBytes, attach) : characterPictures(model, turn, part)));
   return { findings: [...findings, ...drawn.findings], pictures: drawn.pictures };
+}
+
+export function checkModel(name, bytes, { figureBytes, attach = ITEM_ATTACH, part } = {}) {
+  const { findings, pictures } = inspected(name, bytes, { figureBytes, attach, part });
+  return { findings: shortened(findings), pictures };
 }
 
 export function reportLines(name, findings) {

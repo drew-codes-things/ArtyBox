@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { Vector3 } from "three";
+import { describe, expect, it, vi } from "vitest";
 import { STANDARD_MODEL_LIMITS, modelFileProblem } from "../src/addons/modelguard";
 import { vrmCostProblem } from "../src/addons/vrmcost";
 import { packTestGlb, triangleJson } from "./helpers/glb";
@@ -121,6 +122,101 @@ describe("structure", () => {
     for (const wreck of wrecks) expect(broken(wreck).filter((finding) => finding.level === "problem").length).toBeGreaterThan(NOT_A_FAULT);
   });
 });
+
+describe("data of the wrong kind", () => {
+  const hollow = { toString: 1 };
+
+  function problemsOf(findings: Finding[]): string[] {
+    return findings.filter((finding) => finding.level === "problem").map((finding) => finding.text);
+  }
+
+  it("quotes a permission that is no text", () => {
+    const texts = [hollow, [1], 5, null].map((value) => problemsOf(broken((json) => (vrmOf(json).meta.avatarPermission = value))));
+    expect(texts.map((found) => found.length)).toEqual([1, 1, 1, 1]);
+    expect(texts.map(([text]) => /avatarPermission as "(.*?)"/.exec(text!)![1])).toEqual(["a group of values", "a list", "5", "null"]);
+  });
+
+  it("names a licence address that is no text", () => {
+    expect(problemsOf(broken((json) => (vrmOf(json).meta.licenseUrl = hollow)))).toEqual([expect.stringMatching(/does not point to the VRM licence/)]);
+  });
+
+  it("notes an empty material nobody uses, and refuses one that is used", () => {
+    const unused = broken((json) => json.materials.push(null));
+    expect(unused).toEqual([{ level: "note", area: "materials", text: expect.stringMatching(/Material number \d+ is empty\. No part uses it/) }]);
+    expect(problemsOf(broken((json) => (json.materials[0] = null)))).toEqual([expect.stringMatching(/Material number 1 is empty, but a part uses it/)]);
+  });
+
+  it("names a mesh with an empty surface or without any list, and still checks the rest", () => {
+    const spoilt = (primitives: unknown) =>
+      problemsOf(broken((json) => {
+        json.meshes.find((mesh: Json) => mesh.name === "Jacket").primitives = primitives;
+        delete vrmOf(json).meta.name;
+      }));
+    expect(spoilt([null])).toEqual([expect.stringMatching(/mesh "Jacket" has an empty place/), expect.stringMatching(/character's name/)]);
+    expect(spoilt(undefined)).toEqual([expect.stringMatching(/mesh "Jacket" has no list of surfaces/), expect.stringMatching(/character's name/)]);
+  });
+
+  it("names a place that is not made of numbers", () => {
+    for (const translation of [5, null, [0, 1], [0, "1", 0]]) {
+      expect(problemsOf(broken((json) => (nodeNamed(json, "Jacket").translation = translation)))).toEqual([expect.stringMatching(/size of the part "Jacket" is not given as numbers/)]);
+    }
+  });
+
+  it("reads children that are no list as none, as the app does", () => {
+    expect(broken((json) => (nodeNamed(json, "Jacket").children = {}))).toEqual([]);
+  });
+
+  it("names a bone that points to nothing", () => {
+    for (const node of [hollow, 9999, undefined]) {
+      expect(problemsOf(broken((json) => (vrmOf(json).humanoid.humanBones.leftToes = { node })))).toEqual([expect.stringMatching(/bone leftToes points to nothing/)]);
+    }
+    expect(problemsOf(broken((json) => (vrmOf(json).humanoid.humanBones.leftHand.node = hollow)))).toEqual([expect.stringMatching(/no left hand bone/)]);
+  });
+
+  it("answers in words when the app's own guard breaks down", () => {
+    const depth = 100_000;
+    const deep = new TextEncoder().encode(`${"[".repeat(depth)}${"]".repeat(depth)}`);
+    const { json, binary } = readGlb(figureBytes);
+    json.nodes[0].extras = "DEEP";
+    const [before, after] = JSON.stringify(json).split('"DEEP"').map((text) => new TextEncoder().encode(text)) as [Uint8Array, Uint8Array];
+    const findings = check(glbOfText(Buffer.concat([before, deep, after]), binary));
+    expect(textsOf(findings, "structure")).toMatch(/breaks one of the app's safety rules/);
+    expect(findings[0]!.detail).toMatch(/call stack/);
+  });
+
+  it("goes on with the other checks when one breaks down in a way nobody foresaw", () => {
+    vi.spyOn(Vector3.prototype, "setFromMatrixPosition").mockImplementationOnce(() => {
+      throw new Error("not foreseen");
+    });
+    const findings = broken((json) => delete json.materials[0].name);
+    vi.restoreAllMocks();
+    expect(problemsOf(findings)).toEqual([expect.stringMatching(/One check could not be finished.*\(not foreseen\)/)]);
+    expect(textsOf(findings, "materials", "note")).toMatch(/number 1 has no name/);
+  });
+
+  it("shortens a list of the same fault", () => {
+    const many = 200_000;
+    const findings = broken((json) => (json.nodes[0].extras = Array.from({ length: many }, () => "//a")));
+    const addresses = findings.filter((finding) => finding.area === "addresses");
+    expect(addresses).toHaveLength(41);
+    expect(addresses.at(-1)!.text).toBe(`There are ${many - 40} more like these.`);
+    const bones = broken((json) => {
+      asOldVrm(json);
+      json.extensions.VRM.humanoid.humanBones = Array.from({ length: many }, (_, index) => ({ bone: `tail${index}`, node: 0 }));
+    });
+    expect(textsOf(bones, "bones")).toMatch(/There are \d+ more like these/);
+  });
+});
+
+function glbOfText(text: Uint8Array, binary: Uint8Array): Uint8Array {
+  const spaces = Buffer.alloc((4 - (text.length % 4)) % 4, " ");
+  const head = Buffer.alloc(20);
+  const middle = Buffer.alloc(8);
+  const length = text.length + spaces.length;
+  [0x46546c67, 2, 28 + length + binary.length, length, 0x4e4f534a].forEach((value, index) => head.writeUInt32LE(value, index * 4));
+  [binary.length, 0x004e4942].forEach((value, index) => middle.writeUInt32LE(value, index * 4));
+  return new Uint8Array(Buffer.concat([head, text, spaces, middle, binary]));
+}
 
 describe("bones", () => {
   it("names each missing bone in words", () => {
