@@ -17,7 +17,11 @@ const TRIANGLE_FAN = 6;
 const CLAMP_TO_EDGE = 33071;
 const PNG_FIRST_BYTE = 0x89;
 const BYTE = 255;
+const WORK_PER_TRIANGLE = 16;
+const MAX_PICTURE_WORK = 64 * 1024 * 1024;
 const LINEAR_OF_BYTE = Float64Array.from({ length: 256 }, (_, value) => linearFromSrgb(value / BYTE));
+
+export class TooMuchToDrawError extends Error {}
 
 export const VIEWS = { front: 0, side: Math.PI / 2 };
 
@@ -207,6 +211,12 @@ class Canvas {
     this.colors = new Float64Array(size * size * 4);
     this.depths = new Float64Array(size * size).fill(-Infinity);
     this.owners = new Int32Array(size * size).fill(NOBODY);
+    this.work = 0;
+  }
+
+  spend(work) {
+    this.work += work;
+    if (this.work > MAX_PICTURE_WORK) throw new TooMuchToDrawError(`one picture takes more than ${MAX_PICTURE_WORK} steps to draw`);
   }
 
   corner(screen, index) {
@@ -247,6 +257,7 @@ function facingLight(a, b, c) {
 }
 
 function drawTriangle(canvas, { drawable, screen }, corners, scale) {
+  canvas.spend(WORK_PER_TRIANGLE);
   const [a, b, c] = corners.map((index) => canvas.corner(screen, index));
   if (![...a, ...b, ...c].every(Number.isFinite)) return;
   const area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
@@ -258,6 +269,7 @@ function drawTriangle(canvas, { drawable, screen }, corners, scale) {
   const endX = Math.min(last, Math.floor(Math.max(a[0], b[0], c[0]) - 0.5));
   const startY = Math.max(0, Math.ceil(Math.min(a[1], b[1], c[1]) - 0.5));
   const endY = Math.min(last, Math.floor(Math.max(a[1], b[1], c[1]) - 0.5));
+  canvas.spend(Math.max(0, endX - startX + 1) * Math.max(0, endY - startY + 1));
   const uv = drawable.coordinates;
   for (let y = startY; y <= endY; y += 1) {
     for (let x = startX; x <= endX; x += 1) {

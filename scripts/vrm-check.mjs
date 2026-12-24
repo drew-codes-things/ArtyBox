@@ -3,7 +3,7 @@ import { FILE_TYPES } from "../src/addons/format.ts";
 import { LARGE_MODEL_LIMITS, modelFileProblem } from "../src/addons/modelguard.ts";
 import { DESKTOP_VRM_BYTES } from "../src/vrmfile.ts";
 import { readAccessor, readGlb } from "./glb-read.mjs";
-import { VIEWS, drawPicture, drawablesOf, shareSeen, worldMatrices } from "./vrm-picture.mjs";
+import { TooMuchToDrawError, VIEWS, drawPicture, drawablesOf, shareSeen, worldMatrices } from "./vrm-picture.mjs";
 
 const BYTES_PER_MB = 1024 * 1024;
 const SMALLEST_SHARE_OF_MODEL = 0.01;
@@ -373,6 +373,7 @@ function drawnSafely(draw) {
   try {
     return draw();
   } catch (error) {
+    if (error instanceof TooMuchToDrawError) return { findings: [problem("cost", "The pictures were not finished, so whether everything shows was not checked. The model has too many surfaces, or too many that lie over each other. Remove the ones nobody sees.")], pictures: {} };
     return { findings: [problem("picture", "The model could not be drawn, because part of its data is damaged. Export it again.", error.message)], pictures: {} };
   }
 }

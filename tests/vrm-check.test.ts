@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { STANDARD_MODEL_LIMITS, modelFileProblem } from "../src/addons/modelguard";
 import { vrmCostProblem } from "../src/addons/vrmcost";
+import { packTestGlb, triangleJson } from "./helpers/glb";
 import {
   ACCESSORIES,
   buildAccessoryGlb,
@@ -250,6 +251,37 @@ describe("cost", () => {
       for (let index = 0; index < parts; index += 1) json.nodes[1].children.push(json.nodes.push({ mesh: 0 }) - 1);
     });
     expect(textsOf(findings, "cost")).toMatch(/too heavy to draw.*The desktop app does open it/);
+  });
+});
+
+describe("the work of drawing", () => {
+  const LAYERS = 100;
+  const COPIES = 20;
+
+  function layered(layers: number): Uint8Array {
+    const corners = new Float32Array(Array.from({ length: layers }, (_, layer) => [0, 0, layer / layers, 1, 0, layer / layers, 0, 1, layer / layers]).flat());
+    const json = triangleJson({
+      accessors: [{ bufferView: 0, componentType: 5126, count: layers * 3, type: "VEC3", min: [0, 0, 0], max: [1, 1, 1] }],
+      bufferViews: [{ buffer: 0, byteLength: corners.byteLength }],
+      buffers: [{ byteLength: corners.byteLength }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0 }, material: 0 }] }],
+      materials: [{ name: "Plain", doubleSided: true }],
+      nodes: Array.from({ length: COPIES }, () => ({ mesh: 0 })),
+      scenes: [{ nodes: Array.from({ length: COPIES }, (_, index) => index) }],
+    });
+    return new Uint8Array(packTestGlb(json, new Uint8Array(corners.buffer)));
+  }
+
+  it("stops at a limit and says that the pictures were not finished", () => {
+    const { findings, pictures } = checkModel("layers.glb", layered(LAYERS), { figureBytes });
+    expect(modelFileProblem(layered(LAYERS))).toBeNull();
+    expect(findings).toHaveLength(1);
+    expect(textsOf(findings, "cost")).toMatch(/pictures were not finished.*was not checked/);
+    expect(pictures).toEqual({});
+  });
+
+  it("finishes a model with a few layers", () => {
+    expect(textsOf(checkModel("layers.glb", layered(4), { figureBytes }).findings, "cost")).toBe("");
   });
 });
 
