@@ -45,6 +45,14 @@ function broken(path: string): AddonFile[] {
   });
 }
 
+function heldRead(path: string, read: number, from: AddonFile[] = files) {
+  let settle: { resolve(): void; reject(error: Error): void };
+  const held = new Promise<void>((resolve, reject) => (settle = { resolve, reject }));
+  let reads = 0;
+  const withHeld = from.map((file) => (file.path === path ? { ...file, blob: async () => ((reads += 1) === read ? held.then(() => file.blob()) : file.blob()) } : file));
+  return { files: withHeld, release: () => settle.resolve(), fail: () => settle.reject(new Error("the file is gone")) };
+}
+
 async function dressed(from: AddonFile[] = files, manifestOutfit: string | null = null) {
   const rig = makeRig();
   const browser = rig.browser as ChangingBrowser;
@@ -192,6 +200,22 @@ describe("a change that is cut short ends in a whole outfit", () => {
     await Promise.all([browser.chooseOutfit("hatted"), browser.toggleItem("scarf", true)]);
     run(avatar, 2.5);
     expect(worn(avatar)).toEqual([true, ["scarf", "top-hat"]]);
+  });
+
+  it.each([
+    ["while the outfit loads", async (_chosen: Promise<void>) => undefined],
+    ["during its animation", async (chosen: Promise<void>) => chosen],
+  ])("by an item ticked before it whose file fails %s", async (_when, reach) => {
+    const hat = heldRead("Items/top-hat.glb", 2);
+    const { avatar, browser, elements } = await dressed(hat.files);
+    const ticked = browser.toggleItem("top-hat", true);
+    const chosen = browser.chooseOutfit("full");
+    await reach(chosen);
+    hat.fail();
+    await Promise.all([ticked, chosen]);
+    run(avatar, 2.5);
+    expect([worn(avatar), browser.outfitId]).toEqual([FULL, "full"]);
+    expect(elements.status.textContent).not.toContain("Could not attach");
   });
 
   it("by another folder", async () => {

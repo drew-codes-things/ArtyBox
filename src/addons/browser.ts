@@ -107,7 +107,8 @@ export class AddonBrowser {
   private readonly outfitChoices = new LatestOnly();
   private readonly plays = new LatestOnly();
   private readonly previews = new LatestOnly();
-  private readonly wantedItems = new Set<string>();
+  private readonly itemRequests = new LatestOnly();
+  private readonly wantedItems = new Map<string, number>();
   private readonly loadingClips = new Map<string, Promise<void>>();
   private libraryNumber = 0;
   private playProblem = "";
@@ -220,7 +221,7 @@ export class AddonBrowser {
 
   private shownItemIds(): ReadonlySet<string> {
     const isOnTheWay = this.nextOutfit !== null || (this.hooks.avatar()?.isChanging ?? false);
-    return isOnTheWay ? new Set(this.wantedItems) : this.attachedItemIds();
+    return isOnTheWay ? new Set(this.wantedItems.keys()) : this.attachedItemIds();
   }
 
   private async toggle(forceClose = false): Promise<void> {
@@ -438,14 +439,20 @@ export class AddonBrowser {
     return load;
   }
 
+  private wantItem(id: string): number {
+    const request = this.itemRequests.begin();
+    this.wantedItems.set(id, request);
+    return request;
+  }
+
   private async toggleItem(id: string, on: boolean, isAnimated = true): Promise<void> {
     const avatar = this.hooks.avatar();
     const entry = this.library.items.find((item) => item.id === id);
     if (!avatar || !entry) return;
-    if (on) this.wantedItems.add(id);
-    else this.wantedItems.delete(id);
+    const request = on ? this.wantItem(id) : null;
+    if (request === null) this.wantedItems.delete(id);
     const change = isAnimated ? this.chosenChange(itemTarget(entry)) : null;
-    if (on) await this.putOnItem(avatar, entry, change);
+    if (request !== null) await this.putOnItem(avatar, entry, change, request);
     else await this.takeOffItem(avatar, entry, change);
     this.render();
   }
@@ -460,12 +467,13 @@ export class AddonBrowser {
     });
   }
 
-  private async putOnItem(avatar: Avatar, entry: AddonItem, change: OutfitChange | null): Promise<void> {
+  private async putOnItem(avatar: Avatar, entry: AddonItem, change: OutfitChange | null, request: number): Promise<void> {
     const generation = avatar.modelGeneration;
     let loaded: LoadedItem;
     try {
       loaded = await this.loadItem(avatar, entry);
     } catch (error) {
+      if (this.wantedItems.get(entry.id) !== request) return;
       this.wantedItems.delete(entry.id);
       this.say(`Could not attach ${entry.name}: ${(error as Error).message}`);
       return;
@@ -508,7 +516,7 @@ export class AddonBrowser {
     const itemIds = outfit?.itemIds ?? [];
     this.nextOutfit = { id: outfit?.id ?? null };
     this.wantedItems.clear();
-    for (const itemId of itemIds) this.wantedItems.add(itemId);
+    for (const itemId of itemIds) this.wantItem(itemId);
     const generation = avatar.modelGeneration;
     const { loaded, problems } = await this.loadOutfitItems(avatar, itemIds);
     const change = await this.readyChange(avatar, outfit && isAnimated && problems.length === 0 ? this.chosenChange(outfitTarget(outfit)) : null);
@@ -535,7 +543,7 @@ export class AddonBrowser {
   private keepOldOutfit(avatar: Avatar, outfit: AddonOutfit, problems: readonly string[]): void {
     this.nextOutfit = null;
     for (const itemId of outfit.itemIds) this.wantedItems.delete(itemId);
-    for (const attached of avatar.attachedItemIds()) this.wantedItems.add(attached);
+    for (const attached of avatar.attachedItemIds()) this.wantItem(attached);
     this.say(`${outfit.name} was not put on, so nothing is missing from what is worn. ${problems.join(" ")}`);
     this.render();
   }
