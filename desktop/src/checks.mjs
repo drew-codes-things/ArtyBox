@@ -9,6 +9,7 @@ export const MAX_CHAT_MESSAGES = 200;
 export const MAX_CHAT_TEXT = 1_000_000;
 export const MAX_MODEL = 256;
 export const MAX_SOLID_BOXES = 8;
+export const MAX_PROBLEM = 500;
 const SPEAKERS = ["user", "assistant"];
 
 function boundedText(value, limit, name) {
@@ -45,6 +46,10 @@ function checkedList(value, limit, name) {
   if (!Array.isArray(value)) throw new TypeError(`${name} must be a list`);
   if (value.length > limit) throw new RangeError(`${name} has more than ${limit} entries`);
   return value;
+}
+
+export function checkedProblem(problem) {
+  return boundedText(problem, MAX_PROBLEM, "The reason");
 }
 
 function checkedMessage(message) {

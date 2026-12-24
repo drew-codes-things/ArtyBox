@@ -1,4 +1,4 @@
-import { checkedChat } from "./checks.mjs";
+import { checkedChat, checkedProblem } from "./checks.mjs";
 
 const ASKED_FOR_SOMETHING_ELSE = "The chat was asked for something else.";
 
@@ -32,7 +32,7 @@ export class PageChat {
     const { accept, resolve, reject } = this.#asked;
     this.#asked = null;
     try {
-      if (typeof result?.problem === "string") throw new Error(result.problem);
+      if (typeof result?.problem === "string") throw new Error(checkedProblem(result.problem));
       resolve(accept(result));
     } catch (error) {
       reject(error);

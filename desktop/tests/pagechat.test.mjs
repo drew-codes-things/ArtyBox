@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
+import { MAX_PROBLEM } from "../src/checks.mjs";
 import { Microphone } from "../src/microphone.mjs";
 import { PageChat } from "../src/pagechat.mjs";
 import { madeUpChat } from "./helpers/petpage.mjs";
@@ -147,4 +148,17 @@ test("a chat given earlier is forgotten once the page holds a chat again", async
   await settle();
   page.answer(3, { chat: madeUpChat({ model: "newer" }) });
   assert.equal((await next).model, "newer");
+});
+
+test("a page cannot fill the settings with an endless reason", async () => {
+  const { page } = rig();
+  page.pageIsReady();
+  const reasonAfter = async (id, problem) => {
+    const asked = outcome(page.receive(madeUpChat(), true));
+    await settle();
+    page.answer(id, { problem });
+    return (await asked).problem;
+  };
+  assert.equal(await reasonAfter(1, "x".repeat(MAX_PROBLEM)), "x".repeat(MAX_PROBLEM));
+  assert.match(await reasonAfter(2, "x".repeat(MAX_PROBLEM + 1)), /longer than/);
 });
