@@ -48,6 +48,8 @@ vi.mock("../src/avatar", () => ({
     playCuedMove = vi.fn(() => true);
     canShowMoves = vi.fn(() => true);
     stopMove = vi.fn();
+    finishChange = vi.fn();
+    isShown = () => false;
     reserveLoad = () => 1;
     isCurrentLoad = () => true;
     loadFromUrl = async () => ((this.hasModel = true), true);
@@ -71,6 +73,9 @@ vi.mock("../src/addons/browser", () => ({
   AddonBrowser: class {
     close = vi.fn();
     leaveRoom = vi.fn();
+    changeTargets = () => [];
+    changeAnimations = () => [];
+    previewChange = vi.fn(async () => null);
     wearableOutfit = (id: string) => (id === "red" ? { name: "Red", wear: vi.fn() } : null);
   },
 }));
@@ -79,6 +84,7 @@ vi.mock("../src/folderwardrobe", () => ({
   FolderWardrobe: class {
     fill = vi.fn();
     find = () => null;
+    changeTargets = () => [{ key: "outfit:pal/evening", label: "Outfit: Evening", original: null }];
     ids = () => ["evening", "day"];
   },
 }));
@@ -332,6 +338,41 @@ describe("the page and the cues of a reply", () => {
     page.avatar!.stopMove.mockClear();
     view.key("Escape");
     expect(page.avatar!.stopMove).toHaveBeenCalled();
+  });
+
+  it("ends an outfit change when the tab is hidden or portrait mode is chosen, and shows none after Exit", async () => {
+    const view = await openPage();
+    const page3d = page.avatar! as unknown as { finishChange: ReturnType<typeof vi.fn>; isShown(): boolean };
+    const shown = document as unknown as { hidden: boolean; addEventListener: ReturnType<typeof vi.fn> };
+    expect(page3d.isShown()).toBe(true);
+    const changedVisibility = (hidden: boolean) => {
+      shown.hidden = hidden;
+      for (const [type, handler] of shown.addEventListener.mock.calls as [string, () => void][]) if (type === "visibilitychange") handler();
+    };
+    page3d.finishChange.mockClear();
+    changedVisibility(true);
+    expect([page3d.finishChange.mock.calls.length, page3d.isShown()]).toEqual([1, false]);
+    changedVisibility(false);
+    expect([page3d.finishChange.mock.calls.length, page3d.isShown()]).toEqual([1, true]);
+    view.choose("portrait-mode", true);
+    expect([page3d.finishChange.mock.calls.length, page3d.isShown()]).toEqual([2, false]);
+    view.choose("portrait-mode", false);
+    view.press("exit");
+    expect(page3d.isShown()).toBe(false);
+  });
+
+  it("lets the change of a served outfit be edited in the Moves panel", async () => {
+    const view = await openPage();
+    view.byId("gestures-panel").hidden = true;
+    view.press("gestures-toggle");
+    const status = view.created((element) => String(element.className).includes("change-status"));
+    view.created((element) => element.textContent === "Preview change").dispatch("click");
+    await vi.waitFor(() => expect(status.textContent).toBe("Showing the change. The clothes stay as they are."));
+    view.created((element) => element.textContent === "Save change").dispatch("click");
+    expect(view.localStorage.getItem("artybox.changes")).toBe('{"outfit:pal/evening":null}');
+    view.choose("portrait-mode", true);
+    view.created((element) => element.textContent === "Preview change").dispatch("click");
+    await vi.waitFor(() => expect(status.textContent).toBe("Moves are not shown in portrait mode."));
   });
 
   it("closes the moves panel on Exit", async () => {

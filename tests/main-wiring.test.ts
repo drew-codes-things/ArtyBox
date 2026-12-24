@@ -87,6 +87,7 @@ vi.mock("../src/avatar", async () => {
       setSpeech(): void {}
       stopSpeechMotion(): void {}
       stopMove(): void {}
+      finishChange(): void {}
       update(): void {}
       holdForPhoto(): void {}
       releasePhoto(): void {}
@@ -104,7 +105,7 @@ vi.mock("../src/audio", () => ({
   },
 }));
 vi.mock("../src/figure", () => ({ measureFigure: () => ({ footY: 0, hipsY: 0.85, headY: 1.35, topY: 1.63, headHalfWidth: 0.13, bodyHeight: 1.6 }) }));
-vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} leaveRoom(): void {} } }));
+vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} leaveRoom(): void {} changeTargets(): unknown[] { return []; } changeAnimations(): unknown[] { return []; } } }));
 vi.mock("../src/helper/setup", () => ({
   setupJobHelper: () => {
     seen.panels.push("job helper");

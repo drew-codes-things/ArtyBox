@@ -220,6 +220,8 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
 .addons-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
 .addon-skipped { color: var(--danger); }
 .stream-field { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; margin: 0.5rem 0; }
+.stream-field input[type="number"] { width: 5rem; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: 0.3rem 0.5rem; }
+.stream-field select { min-width: 0; max-width: 60%; }
 .stream-field input[type="text"] { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; padding: 0.3rem 0.5rem; }
 
 .ptt {

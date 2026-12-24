@@ -1,5 +1,7 @@
 import { MAX_ASKED_WORDS, askForMove, type MoveRequest } from "./ask";
+import { setupChangeEditor, type ChangesHost } from "./changeeditor";
 import { EXAMPLE_MOVES } from "./examples";
+import { button, labelled, statusLine } from "./fields";
 import { MOVE_LIMITS, type Move } from "./format";
 import { MAX_SAVED_MOVES, deleteMove, readSavedMoves, saveMove, type NamedMove, type SaveOutcome } from "./store";
 
@@ -29,19 +31,13 @@ export interface MovesHost {
   ready(): boolean;
   play(move: Move): string | null;
   storage: Pick<Storage, "getItem" | "setItem">;
+  changes: ChangesHost;
 }
 
 export interface MovesControls {
   closePanel(): void;
   cancel(): void;
-}
-
-function button(text: string, onClick: () => void): HTMLButtonElement {
-  const made = document.createElement("button");
-  made.type = "button";
-  made.textContent = text;
-  made.addEventListener("click", onClick);
-  return made;
+  refreshChanges(): void;
 }
 
 function field(className: string, maxLength: number): HTMLInputElement {
@@ -50,22 +46,14 @@ function field(className: string, maxLength: number): HTMLInputElement {
   return input;
 }
 
-function labelled(text: string, control: HTMLElement): HTMLLabelElement {
-  const label = document.createElement("label");
-  label.className = "stream-field";
-  label.append(text, control);
-  return label;
-}
-
 export function setupMoves(elements: MovesElements, host: MovesHost): MovesControls {
   let pending: AbortController | null = null;
   let made: Move | null = null;
 
   const words = field("moves-words", MAX_ASKED_WORDS);
   const name = field("moves-name", MOVE_LIMITS.maxNameCharacters);
-  const status = document.createElement("p");
-  status.className = "addons-status";
-  status.setAttribute("role", "status");
+  const status = statusLine();
+  const editor = setupChangeEditor(host.changes, host.storage);
   const list = document.createElement("ul");
 
   const say = (message: string): void => {
@@ -85,7 +73,12 @@ export function setupMoves(elements: MovesElements, host: MovesHost): MovesContr
   function showList(): HTMLButtonElement[] {
     const rows = [...readSavedMoves(host.storage).map((move) => row(move, true)), ...EXAMPLE_MOVES.map((move) => row(move, false))];
     list.replaceChildren(...rows.map(({ item }) => item));
+    refreshChanges();
     return rows.map(({ playButton }) => playButton);
+  }
+
+  function refreshChanges(): void {
+    if (!elements.panel.hidden) editor.refresh();
   }
 
   function remove(removed: string): void {
@@ -165,14 +158,15 @@ export function setupMoves(elements: MovesElements, host: MovesHost): MovesContr
     labelled("Name", name),
     button("Save", keep),
     list,
+    editor.section,
   );
   elements.toggle.addEventListener("click", () => {
     if (!elements.panel.hidden) return closePanel();
-    showList();
     elements.panel.hidden = false;
+    showList();
     elements.toggle.setAttribute("aria-expanded", "true");
   });
   showList();
 
-  return { closePanel, cancel };
+  return { closePanel, cancel, refreshChanges };
 }
