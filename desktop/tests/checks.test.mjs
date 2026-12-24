@@ -113,9 +113,9 @@ test("a question always gets a reply, so the page never hangs", async () => {
 
 test("a moved chat keeps only what it needs and refuses anything odd", () => {
   const message = { role: "user", content: "hi" };
-  const chat = { messages: [message, { role: "assistant", content: "yes", passedOn: true }], listens: true, isMuted: false, model: "arty", key: null, draft: "and then" };
+  const chat = { messages: [message, { role: "assistant", content: "yes", passedOn: true }], listens: true, isMuted: false, model: "arty", key: null, draft: "and then", isDraftCut: true };
   assert.deepEqual(checkedChat({ ...chat, messages: [{ ...message, extra: 1 }, chat.messages[1]], more: 1 }), chat);
-  const odd = [null, {}, { messages: "x" }, { listens: 1 }, { isMuted: "no" }, { model: 5 }, { key: 7 }, { draft: undefined }, { draft: null }, { draft: 7 }, { messages: [{ role: "system", content: "x" }] }, { messages: [{ role: "user" }] }, { messages: Array(MAX_CHAT_MESSAGES + 1).fill(message) }];
+  const odd = [null, {}, { messages: "x" }, { listens: 1 }, { isMuted: "no" }, { model: 5 }, { key: 7 }, { draft: undefined }, { draft: null }, { draft: 7 }, { isDraftCut: undefined }, { isDraftCut: "no" }, { messages: [{ role: "system", content: "x" }] }, { messages: [{ role: "user" }] }, { messages: Array(MAX_CHAT_MESSAGES + 1).fill(message) }];
   for (const change of odd) assert.throws(() => checkedChat(change && Object.keys(change).length > 0 ? { ...chat, ...change } : change));
 });
 
@@ -146,7 +146,7 @@ test("the name of a stored setting has a limit", () => {
 });
 
 test("a moved chat has a limit for each message, for the model's name and for the unsent text", () => {
-  const chat = (content, model, draft = "") => ({ messages: [{ role: "user", content }], listens: false, isMuted: false, model, key: null, draft });
+  const chat = (content, model, draft = "") => ({ messages: [{ role: "user", content }], listens: false, isMuted: false, model, key: null, draft, isDraftCut: false });
   const longest = chat("x".repeat(MAX_CHAT_TEXT), "m".repeat(MAX_MODEL), "d".repeat(MAX_DRAFT));
   assert.deepEqual(checkedChat(longest), longest);
   assert.throws(() => checkedChat(chat("x".repeat(MAX_CHAT_TEXT + 1), "arty")), /longer than/);

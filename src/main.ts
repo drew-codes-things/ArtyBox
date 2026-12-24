@@ -127,6 +127,7 @@ const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
 const CHAT_NOT_HERE = "This window does not have the chat.";
 const MEMORY_UNSAVED = "Memory has words or a change that is not saved yet. Save or cancel it there first, then open the pet.";
+const DRAFT_CUT = `The unsent message was too long to move, so only its first ${MAX_MOVED_DRAFT.toLocaleString("en")} characters are in the box.`;
 const PET_CANNOT_LISTEN = "The pet could not use the microphone.";
 const MICROPHONE_TOO_SLOW = "Hands-free is off, because the microphone did not start in time.";
 const HELD_FILM_NOTICE = "Not sent: the file was audible, so this may be its sound. Press Send or Drop beside that line.";
@@ -1225,10 +1226,16 @@ function sendChatAway(): void {
   petSettings?.showAway(true);
 }
 
-function takeDraft(): string {
-  const draft = dom.message.value.slice(0, MAX_MOVED_DRAFT);
+function takeDraft(): Pick<MovedChat, "draft" | "isDraftCut"> {
+  const typed = dom.message.value;
   dom.message.value = "";
-  return draft;
+  return { draft: typed.slice(0, MAX_MOVED_DRAFT), isDraftCut: typed.length > MAX_MOVED_DRAFT };
+}
+
+function putBackDraft({ draft, isDraftCut }: MovedChat): void {
+  if (dom.message.value) return;
+  dom.message.value = draft;
+  if (isDraftCut) showNotice(DRAFT_CUT);
 }
 
 function takeChat(): MovedChat {
@@ -1242,7 +1249,7 @@ function takeChat(): MovedChat {
   }
   const listens = handsFree?.isOn() ?? false;
   sendChatAway();
-  lastTakenChat = { messages: [...conversation.history], listens, isMuted: audio.isMuted(), model: config?.model ?? "", key: shellSession?.unkeptKey() ?? null, draft: takeDraft() };
+  lastTakenChat = { messages: [...conversation.history], listens, isMuted: audio.isMuted(), model: config?.model ?? "", key: shellSession?.unkeptKey() ?? null, ...takeDraft() };
   return lastTakenChat;
 }
 
@@ -1269,7 +1276,7 @@ async function takeUpChat(chat: MovedChat, isShown: boolean): Promise<void> {
   useMovedKey(chat.key);
   movedModel = chat.model;
   useMovedModel();
-  dom.message.value ||= chat.draft;
+  putBackDraft(chat);
   setMuted(chat.isMuted);
   isChatAway = false;
   petSettings?.showAway(false);

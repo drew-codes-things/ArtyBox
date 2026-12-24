@@ -10,7 +10,7 @@ import { MAX_HEADING } from "../src/walk";
 import { FakeElement, FakeTarget, installFakeDom } from "./helpers/fake-dom";
 import { adoptFake, fakeVrm } from "./helpers/fake-vrm";
 
-const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }], listens: true, isMuted: false, model: "arty", key: null, draft: "" };
+const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }], listens: true, isMuted: false, model: "arty", key: null, draft: "", isDraftCut: false };
 const BRIDGE_NAMES = ["isChatHere", "ready", "answer", "report", "read", "change", "onChat", "onLook", "onSettings"];
 
 function fullBridge(): PetBridge {

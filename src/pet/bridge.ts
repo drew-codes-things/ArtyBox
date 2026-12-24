@@ -12,6 +12,7 @@ export interface MovedChat {
   model: string;
   key: string | null;
   draft: string;
+  isDraftCut: boolean;
 }
 
 export type ChatCommand = { kind: "take"; id: number } | { kind: "give"; id: number; chat: MovedChat; isShown: boolean } | { kind: "carry-on" };

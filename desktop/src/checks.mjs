@@ -69,6 +69,7 @@ export function checkedChat(chat) {
     model: boundedText(chat.model, MAX_MODEL, "The model"),
     key: chat.key === null ? null : checkedKey(chat.key),
     draft: boundedText(chat.draft, MAX_DRAFT, "The unsent text"),
+    isDraftCut: checkedFlag(chat.isDraftCut, "Cut text"),
   };
 }
 

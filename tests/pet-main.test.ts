@@ -141,7 +141,7 @@ const MEMORY_ANSWERS: Record<string, object> = {
   "/v1/artybox/memory": { session: "owner", can: ["edit", "forget"] },
   "/v1/artybox/memory/facts": { facts: [{ id: "f1", text: "Prefers tea", version: "1" }] },
 };
-const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "hi there" }], listens: true, isMuted: false, model: "", key: null, draft: "" };
+const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "hi there" }], listens: true, isMuted: false, model: "", key: null, draft: "", isDraftCut: false };
 const FRAMES_MS = 200;
 const REPLY_MS = 2000;
 
@@ -357,6 +357,32 @@ describe("the full window beside the pet", () => {
     const page = await boot();
     dom.element("message").value = "d".repeat(MAX_DRAFT + 1);
     expect((await page.tell({ kind: "take", id: 1 }))?.chat?.draft).toHaveLength(MAX_DRAFT);
+  });
+
+  it("says in the window that gets the chat that a long unsent text was cut", async () => {
+    const { MAX_DRAFT } = (await import(CHECKS_MODULE)) as { MAX_DRAFT: number };
+    const CUT = "The unsent message was too long to move, so only its first 20,000 characters are in the box.";
+    const page = await boot();
+    dom.element("message").value = "d".repeat(MAX_DRAFT);
+    const whole = (await page.tell({ kind: "take", id: 1 }))!.chat!;
+    await page.tell({ kind: "carry-on" });
+    expect([whole.isDraftCut, dom.element("notice").textContent]).toEqual([false, ""]);
+    dom.element("message").value = "d".repeat(MAX_DRAFT + 1);
+    const cut = (await page.tell({ kind: "take", id: 2 }))!.chat!;
+    expect(cut.isDraftCut).toBe(true);
+    vi.resetModules();
+    dom.element("message").value = "";
+    const pet = await boot({ view: "?view=pet", isChatHere: false });
+    await pet.tell({ kind: "give", id: 1, chat: { ...cut, listens: false }, isShown: true });
+    expect([dom.element("notice").textContent, dom.element("notice").hidden]).toEqual([CUT, false]);
+    expect((await pet.tell({ kind: "take", id: 2 }))!.chat!.isDraftCut).toBe(false);
+  });
+
+  it("does not speak of a cut text when newer words stay in the box", async () => {
+    const page = await boot({ isChatHere: false });
+    dom.element("message").value = "newer words";
+    await page.tell({ kind: "give", id: 1, chat: { ...CHAT, listens: false, draft: "older", isDraftCut: true }, isShown: true });
+    expect([dom.element("message").value, dom.element("notice").textContent]).toEqual(["newer words", ""]);
   });
 
   it("asks nothing while the chat is elsewhere", async () => {
