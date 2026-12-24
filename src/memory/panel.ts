@@ -1,6 +1,6 @@
 import { codePointLength } from "../addons/format";
 import type { RoomConfig } from "../config";
-import { MAX_TEXT_LENGTH, describeDate, fetchFacts, fetchOffer, onOneLine, readableText, sendChange, type ChangeAnswer, type Fact, type FactList, type MemoryChange, type MemoryOffer } from "./feed";
+import { MAX_DRAFT_LENGTH, MAX_TEXT_LENGTH, describeDate, fetchFacts, fetchOffer, onOneLine, readableText, sendChange, type ChangeAnswer, type Fact, type FactList, type MemoryChange, type MemoryOffer } from "./feed";
 import { UNSEEN_RESULT, outcomeOf, type Outcome, type SettledAnswer } from "./outcome";
 
 const READING = "Reading what Arty remembers.";
@@ -219,6 +219,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
   }
 
   function review(session: Opened, handling: Handling): void {
+    if (handling.draft.length > MAX_DRAFT_LENGTH) return say(TOO_LONG);
     const text = readableText(handling.draft);
     if (!text) return say(NO_TEXT);
     if (codePointLength(onOneLine(text)) > MAX_TEXT_LENGTH) return say(TOO_LONG);

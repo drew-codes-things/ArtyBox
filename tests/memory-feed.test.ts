@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RoomConfig } from "../src/config";
 import { HELD_BODY_HEADER } from "../src/hosted";
-import { APP_HEADER, FACTS_PATH, MAX_FACTS, MAX_UNDO_LENGTH, MAX_VERSION_LENGTH, MEMORY_PATH, MEMORY_TIMEOUT_MS, UNDO_PATH, describeDate, fetchFacts, fetchOffer, parseFacts, parseOffer, sendChange } from "../src/memory/feed";
+import { APP_HEADER, FACTS_PATH, MAX_FACTS, MAX_UNDO_LENGTH, MAX_VERSION_LENGTH, MEMORY_PATH, MEMORY_TIMEOUT_MS, UNDO_PATH, describeDate, fetchFacts, fetchOffer, onOneLine, parseFacts, parseOffer, sendChange } from "../src/memory/feed";
 
 const CONFIG: RoomConfig = { baseUrl: "https://arty.example", apiKey: "made-up", model: "arty", vrmUrl: "/x.vrm" };
 
 function answering(status: number, body: string) {
   return vi.fn(async (_url: string, _init: RequestInit) => ({ ok: status < 400, status, text: async () => body }));
 }
+
+const LONG_RUN_LIMIT_MS = 500;
 
 const textOf = (text: unknown) => parseFacts({ facts: [{ id: "a", text }] })?.facts[0]?.text;
 
@@ -49,6 +51,14 @@ describe("the list of facts", () => {
     expect(textOf("ab\u202Ecd\u2066e\u0000")).toBe("abcde");
     expect(textOf("one\r\ntwo\tthree")).toBe("one\ntwo\tthree");
     expect(textOf("\u{1F469}\u200D\u{1F680} <b>hi</b>")).toBe("\u{1F469}\u200D\u{1F680} <b>hi</b>");
+  });
+
+  it("joins lines and tabs with one space, leaves other spaces, and does not slow down on a long run of them", () => {
+    expect(onOneLine("one \n\n two\tthree  four \n")).toBe("one two three  four ");
+    const spaced = `a${" ".repeat(60_000)}b`;
+    const startedAt = performance.now();
+    expect(onOneLine(spaced) === spaced).toBe(true);
+    expect(performance.now() - startedAt).toBeLessThan(LONG_RUN_LIMIT_MS);
   });
 
   it("drops marks of direction and counts a fact of only unseen characters as unreadable", () => {

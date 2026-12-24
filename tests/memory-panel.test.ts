@@ -735,6 +735,16 @@ describe("the words of a draft", () => {
   });
 });
 
+describe("a draft far beyond the limit", () => {
+  it("is refused for its length before its words are looked at", async () => {
+    await open();
+    press("Edit", rows()[0]);
+    type(`tea${"\n".repeat(20_000)}cake`);
+    press("Save");
+    expect([status(), rows()[0].textContent.includes("Change it")]).toEqual(["That is too long. Use at most 2000 characters.", false]);
+  });
+});
+
 describe("where the focus goes", () => {
   const DELETE_F1 = "DELETE /v1/artybox/memory/facts/f1";
 

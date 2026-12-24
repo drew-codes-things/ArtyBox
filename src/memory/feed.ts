@@ -9,6 +9,7 @@ export const MAX_FACTS = 1000;
 export const MAX_FACT_ID_LENGTH = 128;
 export const MAX_VERSION_LENGTH = 128;
 export const MAX_TEXT_LENGTH = 2000;
+export const MAX_DRAFT_LENGTH = 10 * MAX_TEXT_LENGTH;
 export const MAX_UNDO_LENGTH = 200;
 export const VERSION_HEADER = "If-Match";
 export const APP_HEADER = "X-Arty-Via";
@@ -25,7 +26,8 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_AND_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const LINE_ENDS = /\r\n?|[\u2028\u2029]/g;
 const MISLEADING = /[\p{Cs}\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/gu;
-const LINE_BREAKS = /\s*[\n\t]\s*/g;
+const SPACE_RUNS = /\s+/g;
+const LINE_BREAK = /[\n\t]/;
 const UNSEEN = /[\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]+/gu;
 
 export interface MemoryOffer {
@@ -99,7 +101,7 @@ export function readableText(value: unknown): string {
 }
 
 export function onOneLine(text: string): string {
-  return text.replace(LINE_BREAKS, " ");
+  return text.replace(SPACE_RUNS, (run) => (LINE_BREAK.test(run) ? " " : run));
 }
 
 export function hasSameWords(one: string, other: string): boolean {
