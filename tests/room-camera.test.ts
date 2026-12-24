@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { edgeFraming } from "../src/framing";
 import { Room } from "../src/room";
 import { keepHeadInFrame, shotFraming, type Figure } from "../src/shotframing";
 
@@ -53,6 +54,16 @@ describe("the directed camera", () => {
     expect(expected.x).not.toBeCloseTo(0, 2);
     expect(room.camera.position.x).toBeCloseTo(expected.x, 6);
     expect(room.camera.position.z).toBeCloseTo(expected.z, 6);
+  });
+
+  it("stands the character on the bottom edge", () => {
+    const room = build();
+    room.frame(1.35, 1.6, { bottom: 0, top: 1.63 });
+    room.standOnTheEdge();
+    room.render(0.1);
+    const view = edgeFraming(0, 1.63, LENS.fov, LENS.aspect);
+    expect(room.camera.position.y).toBeCloseTo(view.lookY, 6);
+    expect(room.camera.position.z).toBeCloseTo(view.distance, 6);
   });
 
   it("glides to a directed shot more slowly than it follows the person", () => {
