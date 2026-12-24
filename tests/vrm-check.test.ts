@@ -258,6 +258,12 @@ describe("bones", () => {
     expect(textsOf(spoil("JOINTS_0", 9), "bones")).toMatch(/points of "Jacket" follow no bone/);
   });
 
+  it("names clothes whose list of resting bone places is too short or of the wrong kind", () => {
+    const spoil = (change: (accessor: Json) => void) => textsOf(broken((json) => change(json.accessors[json.skins[0].inverseBindMatrices])), "bones");
+    expect(spoil((accessor) => (accessor.count -= 1))).toMatch(/points of "Jacket" follow no bone/);
+    expect(spoil((accessor) => (accessor.type = "VEC4"))).toMatch(/points of "Jacket" follow no bone/);
+  });
+
   it("accepts an old VRM, which faces the other way", () => {
     expect(check(changedModel(figureBytes, (json) => {
       asOldVrm(json);
@@ -303,6 +309,16 @@ describe("materials", () => {
 });
 
 describe("licence", () => {
+  it("lets anyone use, change and pass on the test figure", () => {
+    expect(vrmOf(readGlb(figureBytes).json).meta).toMatchObject({
+      avatarPermission: "everyone",
+      commercialUsage: "corporation",
+      creditNotation: "unnecessary",
+      allowRedistribution: true,
+      modification: "allowModificationRedistribution",
+    });
+  });
+
   it("names what is missing or not allowed", () => {
     const findings = broken((json) => {
       vrmOf(json).meta = { name: " ", authors: [], licenseUrl: "https://example.com/mine", avatarPermission: "friends" };
