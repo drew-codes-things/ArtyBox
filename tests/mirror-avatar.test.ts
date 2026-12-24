@@ -3,9 +3,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { parseScene } from "../src/mirror/message";
 import { applyPose, samplePose } from "../src/mirror/pose";
 import { DEFAULT_SETTINGS } from "../src/mirror/settings";
-import { exampleFile, installProgressEvent, makeRig, placeholderVrm, torsoOf } from "./helpers/addon-rig";
+import { exampleFile, installPictureLoading, installProgressEvent, makeRig, placeholderVrm, torsoOf } from "./helpers/addon-rig";
 
 beforeAll(installProgressEvent);
+beforeAll(installPictureLoading);
 
 async function loaded() {
   const { avatar } = makeRig();

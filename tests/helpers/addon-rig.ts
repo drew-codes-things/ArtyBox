@@ -103,6 +103,11 @@ export function installProgressEvent(): void {
   };
 }
 
+export function installPictureLoading(): void {
+  vi.stubGlobal("self", globalThis);
+  vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close: () => undefined }));
+}
+
 export function makeRig(options: Partial<AddonOptions> = {}, userAgent = "node rig"): Rig {
   const avatar = new Avatar({ reducedMotion: false });
   (avatar as unknown as { loadCheckedBlob(blob: Blob): Promise<unknown> }).loadCheckedBlob = async (blob: Blob) => parseWithLoader(new Uint8Array(await blob.arrayBuffer()));

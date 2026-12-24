@@ -1,12 +1,16 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { VRMAnimationLoaderPlugin, type VRMAnimation } from "@pixiv/three-vrm-animation";
 import { parseManifest } from "../src/addons/manifest";
 import { loadAddonLibrary } from "../src/addons/loader";
 import type { AddonFile } from "../src/addons/files";
+import { installPictureLoading, installProgressEvent } from "./helpers/addon-rig";
 import { validateAgainstSchema } from "./helpers/json-schema";
+
+beforeAll(installProgressEvent);
+beforeAll(installPictureLoading);
 
 const EXAMPLE_DIR = join(import.meta.dirname, "..", "examples", "addons");
 const SCHEMA_PATH = join(import.meta.dirname, "..", "docs", "addon-manifest.schema.json");
