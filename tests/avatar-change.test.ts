@@ -9,6 +9,8 @@ import { exampleFile, installProgressEvent, makeRig, placeholderVrm } from "./he
 
 const FRAME = 1 / 60;
 const CLIP_ID = "wave";
+const LONG_CLIP_ID = "long-wave";
+const LONG_CLIP_SECONDS = 9;
 const BOW = EXAMPLE_MOVES[4];
 const COVER_NAMES = ["change-veil", "change-glitter"];
 
@@ -22,6 +24,13 @@ async function dressed(): Promise<Avatar> {
   await avatar.loadUserClip(CLIP_ID, await exampleFile("Animations/wave.vrma").blob());
   run(avatar, 1);
   return avatar;
+}
+
+function longWave(avatar: Avatar): THREE.AnimationClip {
+  const wave = avatar["userClips"].get(CLIP_ID)!.clone();
+  const clip = Object.assign(wave, { uuid: LONG_CLIP_ID, duration: LONG_CLIP_SECONDS });
+  avatar.addUserClip(LONG_CLIP_ID, clip);
+  return clip;
 }
 
 function run(avatar: Avatar, seconds: number, each: () => void = () => undefined): void {
@@ -136,6 +145,47 @@ describe("a change on the character", () => {
     expect(avatar["waitingClip"]?.clip).toBe(chosen);
     run(avatar, CLIP_SPACING_S + 0.1);
     expect(avatar["activeAction"]!.getClip()).toBe(chosen);
+  });
+
+  it.each([
+    ["at its own pace", 1, 0.2],
+    ["faster, while the pick waits for its turn", 0.5, 0.2],
+    ["faster, after the pick started it anew", 0.5, CLIP_SPACING_S + 0.1],
+  ])("lets an animation that the viewer chose go on when speech ends a change that plays it %s", async (_how, lengths, pickedAfter) => {
+    const avatar = await dressed();
+    const long = longWave(avatar);
+    avatar.playChange(changeOf({ animationId: LONG_CLIP_ID, seconds: long.duration * lengths }), vi.fn());
+    run(avatar, pickedAfter);
+    avatar.playUserClip(LONG_CLIP_ID);
+    avatar.setState("speaking");
+    expect(avatar.isChanging).toBe(false);
+    run(avatar, CLIP_SPACING_S + 0.1, () => expect(avatar["activeAction"]?.getClip()).toBe(long));
+    expect(avatar["activeAction"]!.timeScale).toBe(1);
+  });
+
+  it("starts an animation at its own pace when the viewer chooses it while a change plays it faster", async () => {
+    const avatar = await dressed();
+    const long = longWave(avatar);
+    avatar.playChange(changeOf({ animationId: LONG_CLIP_ID, seconds: long.duration / 2 }), vi.fn());
+    run(avatar, CLIP_SPACING_S + 0.1);
+    avatar.playUserClip(LONG_CLIP_ID);
+    expect([avatar["activeAction"]!.timeScale, avatar["activeAction"]!.time]).toEqual([1, 0]);
+  });
+
+  it.each([1, 4])("ends the animation of a change of %s s on the last frame that still shows it", async (seconds) => {
+    const avatar = await dressed();
+    const { duration } = avatar["userClips"].get(CLIP_ID)!;
+    avatar.playChange(changeOf({ animationId: CLIP_ID, seconds }), vi.fn());
+    let shownUntil = 0;
+    run(avatar, seconds + 0.5, () => {
+      const action = avatar["activeAction"];
+      if (!action) return;
+      expect(action.isRunning()).toBe(true);
+      shownUntil = action.time;
+    });
+    const step = (FRAME * duration) / seconds;
+    expect(duration - shownUntil).toBeGreaterThan(0);
+    expect(duration - shownUntil).toBeLessThanOrEqual(step + 1e-6);
   });
 
   it("turns the body once around, back to the viewer at the swap", async () => {

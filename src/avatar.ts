@@ -533,6 +533,7 @@ export class Avatar {
     this.waitingClip = null;
     if (this.activeAction?.getClip() === clip && this.activeAction.isRunning() && this.activeAction.timeScale === NORMAL_PACE) {
       this.activeAction.setLoop(...repetition(loop));
+      this.changeClip = null;
       return true;
     }
     if (this.sinceClipStart >= CLIP_SPACING_S) return this.runClip(clip, loop);
@@ -557,6 +558,7 @@ export class Avatar {
     next.timeScale = pace;
     next.play();
     this.activeAction = next;
+    this.changeClip = null;
     this.sinceClipStart = 0;
     if (!this.isCalmClip(clip)) {
       this.sinceMovingStart = 0;
@@ -853,7 +855,8 @@ export class Avatar {
 
   private stopChangeMotion(): void {
     if (this.isMoveOfChange) this.moves.stop();
-    if (this.changeClip !== null && this.activeAction?.getClip() === this.changeClip) this.returnToEarlierClip();
+    const isPickedByViewer = this.waitingClip?.clip === this.changeClip;
+    if (this.changeClip !== null && !isPickedByViewer && this.activeAction?.getClip() === this.changeClip) this.returnToEarlierClip();
     this.changeClip = null;
     this.isMoveOfChange = false;
   }
