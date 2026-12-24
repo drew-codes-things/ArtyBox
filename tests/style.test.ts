@@ -116,6 +116,7 @@ describe("memory", () => {
 
   it("keeps the line breaks of a fact and breaks long words", () => {
     expect(ruleBody(".memory-text")).toMatch(/white-space: pre-wrap;\s*overflow-wrap: anywhere/);
+    expect(ruleBody(".memory-origin")).toMatch(/overflow-wrap: anywhere/);
   });
 });
 

@@ -169,7 +169,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     const actions = document.createElement("div");
     actions.className = "addons-actions";
     actions.append(...buttons);
-    return { parts: [text, ...(origin ? [paragraph("addons-note", origin)] : []), ...(buttons.length > 0 ? [actions] : [])], focus: buttons[0] ?? null };
+    return { parts: [text, ...(origin ? [paragraph("addons-note memory-origin", origin)] : []), ...(buttons.length > 0 ? [actions] : [])], focus: buttons[0] ?? null };
   }
 
   function rowFor(session: Opened, fact: Fact): { parts: HTMLElement[]; focus: HTMLElement | null } {
