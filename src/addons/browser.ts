@@ -107,6 +107,7 @@ export class AddonBrowser {
   private readonly outfitChoices = new LatestOnly();
   private readonly plays = new LatestOnly();
   private readonly previews = new LatestOnly();
+  private readonly servedChoices = new LatestOnly();
   private readonly itemRequests = new LatestOnly();
   private readonly wantedItems = new Map<string, number>();
   private readonly loadingClips = new Map<string, Promise<void>>();
@@ -182,9 +183,10 @@ export class AddonBrowser {
   async playServedChange(target: ChangeTarget, swap: () => void): Promise<void> {
     const avatar = this.hooks.avatar();
     if (!avatar) return;
-    const ticket = this.outfitChoices.begin();
+    const ticket = this.servedChoices.begin();
+    const generation = avatar.modelGeneration;
     const change = await this.readyChange(avatar, this.chosenChange(target));
-    if (this.outfitChoices.isLatest(ticket)) avatar.playChange(change, swap);
+    if (this.servedChoices.isLatest(ticket) && avatar.modelGeneration === generation) avatar.playChange(change, swap);
   }
 
   async previewChange(change: OutfitChange): Promise<string | null> {

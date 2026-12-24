@@ -433,4 +433,32 @@ describe("an outfit of a character served by Arty", () => {
     run(avatar, 1.1);
     expect([first.mock.calls.length, second.mock.calls.length]).toEqual([0, 1]);
   });
+
+  async function waitingForItsClip() {
+    const rig = await dressed();
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const bow = STARTER_CLIPS.find((clip) => clip.id === BOW.animationId)!;
+    vi.spyOn(bow.file, "blob").mockImplementation(() => held.then(() => exampleFile("Animations/wave.vrma").blob()));
+    const swap = vi.fn();
+    const played = rig.browser.playServedChange({ key: "a", label: "a", original: BOW }, swap);
+    return { ...rig, swap, played, release };
+  }
+
+  it("is still put on when a folder is opened while its animation loads", async () => {
+    const { avatar, browser, swap, played, release } = await waitingForItsClip();
+    await browser.readFiles(files);
+    release();
+    await played;
+    run(avatar, 2.5);
+    expect(swap).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not move a character that came while its animation loaded", async () => {
+    const { avatar, browser, swap, played, release } = await waitingForItsClip();
+    await browser.useAvatar("pal");
+    release();
+    await played;
+    expect([avatar.isChanging, swap.mock.calls.length]).toEqual([false, 0]);
+  });
 });
