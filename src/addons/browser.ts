@@ -166,7 +166,9 @@ export class AddonBrowser {
   wearableOutfit(id: string): WearableOutfit | null {
     this.forgetStaleCharacter();
     const outfit = outfitsFor(this.library, this.avatarId).find((entry) => entry.id === id);
-    if (!outfit || id === this.outfitId || (this.hooks.avatar()?.isChanging && id === this.nextOutfit?.id)) return null;
+    const staysWorn = id === this.outfitId && id === this.shownOutfitId();
+    const isBeingPutOn = this.hooks.avatar()?.isChanging && id === this.nextOutfit?.id;
+    if (!outfit || staysWorn || isBeingPutOn) return null;
     return { name: outfit.name, wear: () => void this.chooseOutfit(id) };
   }
 

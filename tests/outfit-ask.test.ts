@@ -197,6 +197,19 @@ describe("the change animation of a served outfit", () => {
     expect(wardrobe.find("evening", avatar)).toBeNull();
   });
 
+  it("can be called off by asking for the outfit that is still worn", () => {
+    const swaps: (() => void)[] = [];
+    const avatar = { modelGeneration: 4, applyVisibilityRules: vi.fn() };
+    const wardrobe = new FolderWardrobe((_target, whenHidden) => void swaps.push(whenHidden));
+    wardrobe.fill(outfits, 4, outfits[0].rules);
+    expect(wardrobe.find("day", avatar)).toBeNull();
+    wardrobe.find("evening", avatar)!.wear();
+    wardrobe.find("day", avatar)!.wear();
+    swaps.forEach((swap) => swap());
+    expect(avatar.applyVisibilityRules).toHaveBeenLastCalledWith(outfits[0].rules);
+    expect(wardrobe.find("day", avatar)).toBeNull();
+  });
+
   it("does not dress a character that came in the meantime", () => {
     let swap = (): void => undefined;
     const avatar = { modelGeneration: 4, applyVisibilityRules: vi.fn() };

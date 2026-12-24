@@ -155,6 +155,21 @@ describe("changing into an outfit with a change animation", () => {
     expect(browser.wearableOutfit("full")).toBeNull();
     expect(browser.wearableOutfit("hatted")).not.toBeNull();
   });
+
+  it("can be called off by asking for the outfit that is still worn", async () => {
+    const { avatar, browser } = await dressed(files, "hatted");
+    expect(browser.wearableOutfit("hatted")).toBeNull();
+    const chosen = browser.chooseOutfit("full");
+    expect(browser.wearableOutfit("hatted")).not.toBeNull();
+    await chosen;
+    run(avatar, 0.3);
+    expect([browser.outfitId, avatar.isChanging]).toEqual(["hatted", true]);
+    browser.wearableOutfit("hatted")!.wear();
+    await vi.waitFor(() => expect(avatar.isChanging).toBe(true));
+    run(avatar, 2.5);
+    expect([worn(avatar), browser.outfitId]).toEqual([[true, ["top-hat"]], "hatted"]);
+    expect(browser.wearableOutfit("hatted")).toBeNull();
+  });
 });
 
 describe("a change that is cut short ends in a whole outfit", () => {

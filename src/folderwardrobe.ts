@@ -15,6 +15,10 @@ export type ChangePlayer = (target: ChangeTarget, swap: () => void) => void;
 
 const SWAP_AT_ONCE: ChangePlayer = (_target, swap) => swap();
 
+function hasSameRules(one: VisibilityRules, other: VisibilityRules | null): boolean {
+  return JSON.stringify(one) === JSON.stringify(other);
+}
+
 export interface WardrobeAvatar {
   readonly modelGeneration: number;
   applyVisibilityRules(rules: VisibilityRules): void;
@@ -24,6 +28,7 @@ export class FolderWardrobe {
   private outfits: readonly FolderOutfitChoice[] = [];
   private generation = -1;
   private wornRules: VisibilityRules | null = null;
+  private chosenRules: VisibilityRules | null = null;
 
   constructor(private readonly play: ChangePlayer = SWAP_AT_ONCE) {}
 
@@ -31,6 +36,7 @@ export class FolderWardrobe {
     this.outfits = outfits;
     this.generation = generation;
     this.wornRules = worn;
+    this.chosenRules = worn;
   }
 
   ids(generation: number): string[] {
@@ -48,15 +54,17 @@ export class FolderWardrobe {
   find(id: string, avatar: WardrobeAvatar): WearableOutfit | null {
     if (avatar.modelGeneration !== this.generation) return null;
     const outfit = this.outfits.find((entry) => entry.id === id);
-    if (!outfit || JSON.stringify(outfit.rules) === JSON.stringify(this.wornRules)) return null;
+    if (!outfit || (hasSameRules(outfit.rules, this.wornRules) && hasSameRules(outfit.rules, this.chosenRules))) return null;
     return {
       name: outfit.name,
-      wear: () =>
+      wear: () => {
+        this.chosenRules = outfit.rules;
         this.play(outfit.target, () => {
           if (avatar.modelGeneration !== this.generation) return;
           avatar.applyVisibilityRules(outfit.rules);
           this.wornRules = outfit.rules;
-        }),
+        });
+      },
     };
   }
 }
