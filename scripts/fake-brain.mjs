@@ -25,13 +25,15 @@ export const MEMORY_PATH = "/v1/artybox/memory";
 const FACT_PATH = /^\/v1\/artybox\/memory\/facts\/([A-Za-z0-9_-]+)$/;
 const QUOTED_VERSION = /^"([A-Za-z0-9._-]{1,128})"$/;
 const REFUSED_CHARACTERS = /[\p{Cs}\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/u;
+const LINE_BREAKS = /\s*[\n\t]\s*/g;
+const OWNER_APPS = ["iphone", "android", "desktop", "web"];
 const UNSEEN_CHARACTERS = /[\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]+/gu;
 export const MAX_FACT_LENGTH = 2000;
 export const UNDO_KEEP_MS = 10 * 60 * 1000;
 export const EXAMPLE_FACTS = [
-  { id: "fact_1", text: "Prefers tea to coffee.", learned_at: "2026-12-03T18:20:00Z", source: "A chat about breakfast" },
-  { id: "fact_2", text: "Has a cat called Biscuit.", learned_at: "2026-11-21" },
-  { id: "fact_3", text: "Is learning to play the ukulele." },
+  { id: "fact_1", entity: "Sam", text: "Prefers tea to coffee.", learned_at: "2026-12-03T18:20:00Z", source: "picked out of a chat" },
+  { id: "fact_2", entity: "Sam", text: "Has a cat called Biscuit.", learned_at: "2026-11-21T09:05:00Z", source: "saved by Arty with its memory tools" },
+  { id: "fact_3", entity: "Biscuit", text: "Is afraid of the vacuum cleaner." },
 ];
 const TONE_RATE = 8000;
 const TONE_HZ = 220;
@@ -205,22 +207,25 @@ export function createFakeMemory(facts, session, now = Date.now) {
     }
     const problem = textProblem(body?.text);
     if (problem) return memoryError(400, problem);
-    kept[index] = { ...before, text: body.text, version: nextVersion() };
+    const text = body.text.trim().replace(LINE_BREAKS, " ");
+    if (text === before.text) return [200, {}];
+    if (kept.some((fact) => fact.entity === before.entity && fact.text === text)) return memoryError(409, "that is already saved under this name");
+    kept[index] = { ...before, text, version: nextVersion() };
     return undoFor(before, index, kept[index].version);
   }
 
   return {
     facts: () => kept.map((fact) => ({ ...fact })),
-    answer(method, path, body, match) {
-      if (method === "GET" && path === MEMORY_PATH) return [200, { session, can: ["edit", "forget"] }];
-      if (session !== "owner") return memoryError(403, "not the owner's session");
+    answer(method, path, body, match, isOwners = session === "owner") {
+      if (method === "GET" && path === MEMORY_PATH) return [200, isOwners ? { session: "owner", can: ["edit", "forget"] } : { session: "other", can: [] }];
+      if (!isOwners) return memoryError(403, "not the owner's session");
       if (method === "GET" && path === `${MEMORY_PATH}/facts`) return [200, { facts: kept }];
       return answerChange(method, path, body, match);
     },
   };
 }
 
-async function answerMemory(request, response, cors, { apiKey, memory }) {
+async function answerMemory(request, response, cors, { apiKey, memory, session }) {
   if (apiKey && request.headers.authorization !== `Bearer ${apiKey}`) return sendJson(response, cors, 401, { error: { message: "bad key" } });
   let body = null;
   try {
@@ -229,7 +234,8 @@ async function answerMemory(request, response, cors, { apiKey, memory }) {
   } catch {
     return sendJson(response, cors, 400, { error: { message: "bad json" } });
   }
-  return sendJson(response, cors, ...memory.answer(request.method, request.url, body, request.headers["if-match"]));
+  const isNamed = !apiKey || OWNER_APPS.includes(request.headers["x-arty-via"]);
+  return sendJson(response, cors, ...memory.answer(request.method, request.url, body, request.headers["if-match"], session === "owner" && isNamed));
 }
 
 export function createFakeBrain({
@@ -270,7 +276,7 @@ export function createFakeBrain({
       return;
     }
     if (hasMemory && (request.url === MEMORY_PATH || request.url?.startsWith(`${MEMORY_PATH}/`))) {
-      await answerMemory(request, response, cors, { apiKey, memory });
+      await answerMemory(request, response, cors, { apiKey, memory, session });
       return;
     }
     const speaks = speakMsPerChar > 0 && request.method === "POST" && request.url === SPEECH_PATH;

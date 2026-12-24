@@ -167,6 +167,28 @@ describe("fake brain memory", () => {
     expect((await fetch(without + MEMORY)).status).toBe(404);
   });
 
+  it("takes the shared key for the owner's only from an app that names itself", async () => {
+    const base = await start({ apiKey: "made-up" });
+    const ask = (path: string, via?: string) => fetch(base + path, { headers: { Authorization: "Bearer made-up", ...(via && { "X-Arty-Via": via }) } });
+    for (const via of ["iphone", "android", "desktop", "web"]) expect(await (await ask(MEMORY, via)).json()).toEqual({ session: "owner", can: ["edit", "forget"] });
+    for (const via of [undefined, "telegram"]) {
+      expect(await (await ask(MEMORY, via)).json()).toEqual({ session: "other", can: [] });
+      expect((await ask(`${MEMORY}/facts`, via)).status).toBe(403);
+    }
+  });
+
+  it("keeps a fact on one line, says no undo for the same words and refuses words it has under that name", async () => {
+    const facts = [{ id: "f1", entity: "Sam", version: "a", text: "Likes tea" }, { id: "f2", entity: "Sam", version: "b", text: "Has a cat" }, { id: "f3", entity: "Jo", version: "c", text: "Likes tea" }];
+    const base = await start({ facts });
+    const change = (id: string, version: string, text: string) => fetch(`${base}${MEMORY}/facts/${id}`, { method: "PATCH", headers: { "If-Match": `"${version}"` }, body: JSON.stringify({ text }) });
+    expect((await change("f2", "b", "Likes\ntea")).status).toBe(409);
+    expect(await (await change("f1", "a", "Likes\ntea")).json()).toEqual({});
+    expect(await json(`${base}${MEMORY}/facts`)).toEqual({ facts });
+    expect((await change("f3", "c", "Has\r\n\ta cat")).status).toBe(400);
+    expect(await (await change("f3", "c", "Has\n\ta cat")).json()).toEqual({ undo: "undo_1" });
+    expect((await json(`${base}${MEMORY}/facts`)).facts).toContainEqual({ id: "f3", entity: "Jo", version: "v1", text: "Has a cat" });
+  });
+
   it("lets the local page send its changes across origins", async () => {
     const base = await start();
     const answer = await fetch(`${base}${MEMORY}/facts/f1`, { method: "OPTIONS", headers: { Origin: "http://127.0.0.1:5173" } });
