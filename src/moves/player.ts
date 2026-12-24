@@ -51,6 +51,12 @@ function approach(from: number, to: number, most: number): number {
   return from + THREE.MathUtils.clamp(to - from, -most, most);
 }
 
+export function fittedTo(move: Move, seconds: number): Move {
+  const described = move.steps.reduce((sum, step) => sum + step.seconds, 0);
+  const pace = Math.max(MOVE_LIMITS.minStepSeconds, seconds - RETURN_SECONDS) / described;
+  return { ...move, steps: move.steps.map((step) => ({ ...step, seconds: Math.max(MOVE_LIMITS.minStepSeconds, step.seconds * pace) })) };
+}
+
 export class MovePlayer {
   private body: Body | null = null;
   private vrm: VRM | null = null;

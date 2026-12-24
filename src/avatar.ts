@@ -18,7 +18,10 @@ import { SpeechMotion } from "./speechmotion";
 import { SpeechOverlay } from "./speechoverlay";
 import { PoseFade, PoseLayer } from "./poselayers";
 import type { Move } from "./moves/format";
-import { MovePlayer } from "./moves/player";
+import { MovePlayer, fittedTo } from "./moves/player";
+import { ChangeCover } from "./changecover";
+import { SwapGate } from "./swapgate";
+import type { OutfitChange } from "./addons/change";
 import { ReactionTrack } from "./reactions";
 import { PHOTO_NEUTRAL_FACE, capturePose, photoFace, restorePose, type PhotoLook, type PhotoPose, type PoseSnapshot } from "./photo";
 import type { TouchArea, TouchSide } from "./bodyarea";
@@ -96,6 +99,8 @@ export interface ClipPlayback {
 }
 
 const PLAY_ONCE: ClipPlayback = { loop: false, holdsStill: false, calm: false };
+const UPRIGHT = new THREE.Vector3(0, 1, 0);
+const NORMAL_PACE = 1;
 
 export interface AvatarOptions {
   reducedMotion: boolean;
@@ -112,6 +117,7 @@ export class Avatar {
   bodyMotionStrength = 1;
   bodyHeld = false;
   onReadyChange: () => void = () => undefined;
+  isShown: () => boolean = () => true;
 
   private readonly itemBlobs = new WeakMap<THREE.Object3D, Blob>();
   private readonly itemLooks = new Map<string, { blob: Blob; attach: ItemAttach }>();
@@ -128,6 +134,10 @@ export class Avatar {
   private readonly clipFade = new PoseFade();
   private readonly gestureLayer = new PoseLayer();
   private readonly moves = new MovePlayer();
+  private readonly swaps = new SwapGate();
+  private readonly cover = new ChangeCover(this.root);
+  private readonly turnLayer = new PoseLayer();
+  private changeClip: THREE.AnimationClip | null = null;
   private settledLoad = 0;
   private attachedItems = new Map<string, THREE.Object3D>();
   private activeAction: THREE.AnimationAction | null = null;
@@ -286,6 +296,7 @@ export class Avatar {
 
   dispose(): void {
     if (!this.vrm) return;
+    this.endChangeAtOnce();
     this.moves.cancel();
     this.mixer?.stopAllAction();
     this.root.remove(this.vrm.scene);
@@ -306,6 +317,7 @@ export class Avatar {
 
   setState(state: AvatarState): void {
     this.state = state;
+    if (state === "speaking") this.finishChange();
   }
 
   setMouth(weights: MouthWeights): void {
@@ -365,6 +377,7 @@ export class Avatar {
   }
 
   holdForPhoto(look: PhotoLook): void {
+    this.endChangeAtOnce();
     this.reactions.stop();
     const struck = this.photo?.look.pose ?? "current";
     this.photo = { look, saved: this.photo?.saved ?? null };
@@ -495,13 +508,14 @@ export class Avatar {
     return clip !== undefined && this.runClip(clip, loop);
   }
 
-  private runClip(clip: THREE.AnimationClip, loop: boolean): boolean {
+  private runClip(clip: THREE.AnimationClip, loop: boolean, pace = NORMAL_PACE): boolean {
     if (!this.mixer) return false;
     this.beginClipChange();
     const next = this.mixer.clipAction(clip);
     next.reset();
     next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
     next.clampWhenFinished = false;
+    next.timeScale = pace;
     next.play();
     this.activeAction = next;
     if (!this.isCalmClip(clip)) {
@@ -512,6 +526,7 @@ export class Avatar {
   }
 
   private beginClipChange(): void {
+    this.turnLayer.restore();
     if (this.reducedMotion || this.springsNeedReset) this.clipFade.cancel();
     else this.clipFade.begin();
     this.restoreLayers();
@@ -524,6 +539,7 @@ export class Avatar {
   }
 
   private restoreLayers(): void {
+    this.turnLayer.restore();
     this.clipFade.restore();
     this.moves.restore();
     this.speechBody.restore();
@@ -541,9 +557,8 @@ export class Avatar {
   private finishEndingClip(deltaSeconds: number): void {
     const action = this.activeAction;
     if (!action || action.loop !== THREE.LoopOnce || action.paused) return;
-    if (action.time + deltaSeconds < action.getClip().duration) return;
-    if (this.returnTo) this.runClip(this.returnTo, true);
-    else this.stopClips();
+    if (action.time + deltaSeconds * action.timeScale < action.getClip().duration) return;
+    this.returnToEarlierClip();
   }
 
   settleInIdle(): void {
@@ -713,7 +728,78 @@ export class Avatar {
   }
 
   stopMove(): void {
+    this.finishChange();
     this.moves.stop();
+  }
+
+  get isChanging(): boolean {
+    return this.swaps.active;
+  }
+
+  playChange(change: OutfitChange | null, swap: () => void): boolean {
+    this.finishChange();
+    const isAnimated = change !== null && this.canAnimateChange() && (this.startChangeMotion(change) || change.cover !== "none");
+    if (isAnimated) this.swaps.begin(change, swap);
+    else swap();
+    return isAnimated;
+  }
+
+  finishChange(): void {
+    if (!this.swaps.active) return;
+    this.turnLayer.restore();
+    this.stopChangeMotion();
+    this.swaps.finish();
+  }
+
+  private endChangeAtOnce(): void {
+    this.finishChange();
+    this.turnLayer.restore();
+    this.swaps.clearCover();
+    this.cover.remove();
+  }
+
+  private canAnimateChange(): boolean {
+    return this.vrm !== null && !this.photo && !this.reducedMotion && !this.bodyHeld && this.state !== "speaking" && this.isShown();
+  }
+
+  private startChangeMotion({ animationId, move, seconds }: OutfitChange): boolean {
+    this.changeClip = null;
+    if (move) return this.playMove(fittedTo(move, seconds));
+    const clip = animationId === null ? undefined : this.userClips.get(animationId);
+    if (!clip || clip.duration <= 0) return false;
+    const interrupted = this.clipIsDriving() && this.activeAction!.loop !== THREE.LoopOnce ? this.activeAction!.getClip() : this.returnTo;
+    this.runClip(clip, false, clip.duration / seconds);
+    this.returnTo = interrupted === clip ? null : interrupted;
+    this.changeClip = clip;
+    return true;
+  }
+
+  private stopChangeMotion(): void {
+    if (this.changeClip === null) this.moves.stop();
+    else if (this.activeAction?.getClip() === this.changeClip) this.returnToEarlierClip();
+    this.changeClip = null;
+  }
+
+  private returnToEarlierClip(): void {
+    if (this.returnTo) this.runClip(this.returnTo, true);
+    else this.stopClips();
+  }
+
+  private updateChange(deltaSeconds: number): void {
+    if (this.reducedMotion) this.endChangeAtOnce();
+    else if (this.bodyHeld) this.finishChange();
+    this.swaps.advance(deltaSeconds);
+    const { frame } = this.swaps;
+    if (frame.veil > 0) this.cover.show(frame, this.bodyScale() * REFERENCE_BODY_HEIGHT, deltaSeconds);
+    else this.cover.remove();
+  }
+
+  private turnForChange(): void {
+    const { turn } = this.swaps.frame;
+    const hips = this.vrm?.humanoid.getNormalizedBoneNode("hips");
+    if (turn === 0 || !hips) return;
+    this.turnLayer.keep(hips);
+    hips.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(UPRIGHT, turn));
   }
 
   isGesturing(): boolean {
@@ -735,6 +821,7 @@ export class Avatar {
     this.reactions.advance(deltaSeconds);
     this.finishEndingClip(deltaSeconds);
     this.restoreLayers();
+    this.updateChange(deltaSeconds);
     this.holdStillIfAsked();
     this.mixer?.update(deltaSeconds);
     this.updateBlink(deltaSeconds);
@@ -745,6 +832,7 @@ export class Avatar {
     this.updateSpeechMotion(deltaSeconds);
     this.updateMove(deltaSeconds);
     this.clipFade.apply(deltaSeconds);
+    this.turnForChange();
     this.applyMouth();
     this.applyFace(deltaSeconds);
     this.resetSpringsAfterFirstPose(this.vrm);
