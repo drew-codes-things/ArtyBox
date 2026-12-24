@@ -1,4 +1,5 @@
 import { parseBounds } from "./place.mjs";
+import { parsePetSwitches } from "./petrules.mjs";
 import { serverOrigin } from "./rules.mjs";
 import { readIfPresent, writeWhole } from "./storage.mjs";
 
@@ -15,13 +16,30 @@ function parseServers(value) {
   return Array.isArray(value) ? value.filter((server) => typeof server === "string" && serverOrigin(server) === server) : [];
 }
 
+function readObject(file) {
+  return parseObject(readIfPresent(file)?.toString("utf8") ?? "{}");
+}
+
+function writeObject(file, value) {
+  writeWhole(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
 export function readSettings(file) {
-  const raw = parseObject(readIfPresent(file)?.toString("utf8") ?? "{}");
+  const raw = readObject(file);
   return { startHidden: raw.startHidden === true, bounds: parseBounds(raw.bounds), servers: parseServers(raw.servers) };
 }
 
 function saveSettings(file, changes) {
-  writeWhole(file, `${JSON.stringify({ ...readSettings(file), ...changes }, null, 2)}\n`);
+  writeObject(file, { ...readSettings(file), ...changes });
+}
+
+export function readPetSettings(file) {
+  const raw = readObject(file);
+  return { ...parsePetSwitches(raw), bounds: parseBounds(raw.bounds) };
+}
+
+export function savePetSettings(file, changes) {
+  writeObject(file, { ...readPetSettings(file), ...changes });
 }
 
 export function saveBounds(file, bounds) {

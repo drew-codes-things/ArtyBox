@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connectBridge } from "../src/bridge.mjs";
-import { checkedAnswer, checkedKey, checkedOrigin, checkedQuestion, MAX_ADDRESS, MAX_KEY, MAX_QUESTION } from "../src/checks.mjs";
+import { checkedAnswer, checkedChat, checkedKey, checkedOrigin, checkedPetChange, checkedPetReport, checkedQuestion, MAX_ADDRESS, MAX_CHAT_MESSAGES, MAX_KEY, MAX_QUESTION, MAX_SOLID_BOXES } from "../src/checks.mjs";
 
 const NOT_TEXT = [undefined, null, 7, {}, ["https://a.example"], true];
 
@@ -109,4 +109,26 @@ test("a question always gets a reply, so the page never hangs", async () => {
   const failed = { senderFrame: broken.mainFrame };
   await assert.rejects(broken.handlers["shell:ask"](failed, "Address?", ""));
   assert.equal(failed.returnValue, null);
+});
+
+test("a moved chat keeps only what it needs and refuses anything odd", () => {
+  const message = { role: "user", content: "hi" };
+  const chat = { messages: [message, { role: "assistant", content: "yes", passedOn: true }], listens: true, isMuted: false, model: "arty", key: null };
+  assert.deepEqual(checkedChat({ ...chat, messages: [{ ...message, extra: 1 }, chat.messages[1]], more: 1 }), chat);
+  const odd = [null, {}, { messages: "x" }, { listens: 1 }, { isMuted: "no" }, { model: 5 }, { key: 7 }, { messages: [{ role: "system", content: "x" }] }, { messages: [{ role: "user" }] }, { messages: Array(MAX_CHAT_MESSAGES + 1).fill(message) }];
+  for (const change of odd) assert.throws(() => checkedChat(change && Object.keys(change).length > 0 ? { ...chat, ...change } : change));
+});
+
+test("a pet report holds two answers and a few boxes", () => {
+  const box = { x: 1, y: 2, width: 3, height: 4 };
+  const report = { isTalking: true, isMotionReduced: false, solid: [box] };
+  assert.deepEqual(checkedPetReport({ ...report, solid: [{ ...box, more: 1 }] }), report);
+  for (const change of [{ isTalking: 1 }, { isMotionReduced: null }, { solid: {} }, { solid: [null] }, { solid: [{ ...box, x: NaN }] }, { solid: Array(MAX_SOLID_BOXES + 1).fill(box) }]) assert.throws(() => checkedPetReport({ ...report, ...change }));
+  assert.throws(() => checkedPetReport(null));
+});
+
+test("only known pet settings can be changed", () => {
+  assert.deepEqual(checkedPetChange("walks", true), { walks: true });
+  assert.deepEqual(checkedPetChange("size", "large"), { size: "large" });
+  for (const [name, value] of [["walks", 1], ["bounds", true], ["size", "huge"], ["size", "toString"], ["size", true], ["__proto__", true]]) assert.throws(() => checkedPetChange(name, value));
 });
