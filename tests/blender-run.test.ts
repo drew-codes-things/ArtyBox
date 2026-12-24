@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { modelFileProblem } from "../src/addons/modelguard";
 import { DEFAULT_CHARACTER, TOOLS, TOOL_NAMES, WorkFolder, canMountSmallDisk, figureWith, hasBlender, runBlender, runBlenderAfter, runBlenderWithSmallDisk, vrm1, withMoreData } from "./helpers/blender-tools";
@@ -16,6 +17,45 @@ const CLEAR_RED = [200, 40, 20, 0];
 const SOLID_BLUE = [10, 60, 220, 255];
 const HALF_OF_EACH = [105, 50, 120, 127];
 const CLEAR_COLUMNS = 30;
+const HALF_CLEAR_RED = [200, 40, 20, 128];
+const THIN_BLUE = [10, 60, 220, 6];
+const RGBA_CHANNELS = 4;
+const TWICE_IN_16_BITS = 257;
+
+function pngChunk(type: string, data: Uint8Array): Buffer {
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const ends = [Buffer.alloc(4), Buffer.alloc(4)] as const;
+  ends[0].writeUInt32BE(data.length);
+  ends[1].writeUInt32BE(crc32(body));
+  return Buffer.concat([ends[0], body, ends[1]]);
+}
+
+function sixteenBitColumns(colours: number[][]): Uint8Array {
+  const channels = colours[0]!.length;
+  const header = Buffer.from(pngHeader(SIDE, SIDE)).subarray(16, 29);
+  header[8] = 16;
+  header[9] = channels === RGBA_CHANNELS ? 6 : 2;
+  const row = Buffer.alloc(1 + SIDE * channels * 2);
+  for (let x = 0; x < SIDE; x += 1) colours[Math.floor((x * colours.length) / SIDE)]!.forEach((value, channel) => row.writeUInt16BE(value * TWICE_IN_16_BITS, 1 + (x * channels + channel) * 2));
+  const rows = deflateSync(Buffer.concat(Array<Buffer>(SIDE).fill(row)));
+  return new Uint8Array(Buffer.concat([Buffer.from(pngHeader(1, 1)).subarray(0, 8), pngChunk("IHDR", header), pngChunk("IDAT", rows), pngChunk("IEND", Buffer.alloc(0))]));
+}
+
+function sixteenBitRow(bytes: Uint8Array, width: number, channels: number): number[][] {
+  const reader = `import bpy, json, sys
+data = open(sys.argv[-1], "rb").read()
+picture = bpy.data.images.new("read", 1, 1)
+picture.pack(data=data, data_len=len(data))
+picture.source = "FILE"
+picture.colorspace_settings.is_data = True
+print("ROW", json.dumps([picture.is_float, picture.size[0], picture.channels, list(picture.pixels[:picture.size[0] * picture.channels])]))
+`;
+  folder.put("written.png", bytes);
+  const run = runBlender(folder.put("reader.py", reader), folder.at("written.png"));
+  const [isFloat, readWidth, readChannels, numbers] = JSON.parse(run.text.split("ROW ")[1]!.split("\n")[0]!) as [boolean, number, number, number[]];
+  expect([isFloat, readWidth, bytes[24], bytes[25]]).toEqual([true, width, 16, channels === RGBA_CHANNELS ? 6 : 2]);
+  return Array.from({ length: width }, (_, x) => numbers.slice(x * readChannels, x * readChannels + channels).map((value) => Math.round(value * 255)));
+}
 
 function halves(): Uint8Array {
   const pixels = Uint8Array.from({ length: SIDE * SIDE * 4 }, (_, index) => (Math.floor(index / 4) % SIDE < CLEAR_COLUMNS ? CLEAR_RED : SOLID_BLUE)[index % 4]!);
@@ -64,6 +104,21 @@ describe.skipIf(!hasBlender)("inside Blender without a window", () => {
     expect(Array.from(pixels.slice(15 * 4, 16 * 4))).toEqual(SOLID_BLUE);
     expect(Array.from(imageBytes(model, 1))).toEqual(Array.from(broken));
     expect(run.text).toContain("Texture Broken was left as it is: it is damaged.");
+  });
+
+  it("a texture with 16 bits a colour keeps its colours too, where it is see-through and where it is not", () => {
+    const colours = [CLEAR_RED, HALF_CLEAR_RED, SOLID_BLUE, THIN_BLUE];
+    const source = withMoreData(buildTestFigureVrm(), (json, add) => {
+      json.images[0] = { name: "Deep", bufferView: add(sixteenBitColumns(colours)), mimeType: "image/png" };
+      json.images[1] = { name: "Deep without alpha", bufferView: add(sixteenBitColumns(colours.map((colour) => colour.slice(0, 3)))), mimeType: "image/png" };
+    });
+    const run = runBlender(join(TOOLS, "lighter.py"), folder.put("deep.vrm", source), folder.at("deep-copy.vrm"), "--largest-texture", "16", "--keep-unused");
+    expect(run.status, run.text + run.errors).toBe(0);
+    const model = folder.model("deep-copy.vrm");
+    for (const [index, channels] of [4, 3].entries()) {
+      const rows = sixteenBitRow(imageBytes(model, index), 16, channels);
+      for (const [column, colour] of colours.entries()) for (const [channel, value] of rows[column * 4 + 1]!.entries()) expect(Math.abs(value - colour[channel]!), `${column} ${channel}`).toBeLessThanOrEqual(1);
+    }
   });
 
   it("a JPEG stays a JPEG", () => {

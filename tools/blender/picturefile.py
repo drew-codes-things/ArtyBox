@@ -17,6 +17,7 @@ JPEG_WITHOUT_LENGTH = frozenset({0x01, *range(0xD0, 0xD9)})
 JPEG_SCAN, JPEG_END, JPEG_FILL = 0xDA, 0xD9, 0xFF
 MOST_JPEG_SEGMENTS = 64
 JPEG_QUALITY = 90
+RGBA_CHANNELS = 4
 MOST_PIXELS_OPENED = 16384 * 8192
 UNSAVED_PICTURE = "A smaller texture could not be saved whole in the temporary folder, which is full or cannot be used."
 
@@ -81,14 +82,28 @@ def scaled_picture(data, size):
     try:
         picture.pack(data=bytes(data), data_len=len(data))
         picture.source = "FILE"
+        picture.colorspace_settings.is_data = True
         if tuple(picture.size) != tuple(before):
             raise PictureError("it is damaged")
         picture.scale(*size)
+        if picture.is_float and picture.channels == RGBA_CHANNELS:
+            multiply_by_alpha(picture)
         return saved_picture(picture, picture_kind(data))
     except RuntimeError as error:
         raise PictureError("Blender cannot open it") from error
     finally:
         bpy.data.images.remove(picture)
+
+
+def multiply_by_alpha(picture):
+    import numpy
+
+    pixels = numpy.empty(len(picture.pixels), dtype=numpy.float32)
+    picture.pixels.foreach_get(pixels)
+    rows = pixels.reshape(-1, RGBA_CHANNELS)
+    alpha = rows[:, 3:]
+    rows[:, :3] *= numpy.where(alpha > 0, alpha, 1)
+    picture.pixels.foreach_set(pixels)
 
 
 def saved_picture(picture, kind):
