@@ -13,6 +13,8 @@ import { petPage } from "./rules.mjs";
 import { readPetSettings, savePetSettings } from "./settings.mjs";
 import { createShellWindow } from "./window.mjs";
 
+export const PET_SESSION = "pet";
+export const STORED_WAIT_MS = 8000;
 const PET_LOAD_WAIT_MS = 20000;
 const FULL_SCREEN_ANSWER_WAIT_MS = 10000;
 const NOT_SAVED = "The pet's settings could not be saved, so they are forgotten when you quit.";
@@ -26,6 +28,7 @@ export function setupPet({ file, preload, connection, full, mayShow, isQuitting,
   let kept = readPetSettings(file);
   let pet = null;
   let problem = "";
+  let hearStored = () => undefined;
   const senses = { mouse: () => screen.getCursorScreenPoint(), idleSeconds: () => powerMonitor.getSystemIdleTime() };
 
   const read = () => ({
@@ -50,9 +53,17 @@ export function setupPet({ file, preload, connection, full, mayShow, isQuitting,
     }
   };
 
+  async function askWhatIsStored() {
+    await fullPage.ready();
+    const answer = new Promise((resolve) => (hearStored = resolve));
+    full.window.webContents.send("pet:look-up-stored");
+    return answer;
+  }
+
   async function openPet() {
+    const stored = await withinTime(askWhatIsStored, STORED_WAIT_MS, "The full window did not answer in time.");
     const place = placePet(kept.bounds, workAreas());
-    const { window, loaded } = createShellWindow({ page: petPage(), preload, look: { ...PET_LOOK, ...place } });
+    const { window, loaded } = createShellWindow({ page: petPage(), preload, look: { ...PET_LOOK, ...place }, partition: PET_SESSION });
     const microphone = new Microphone({
       isShown: () => desk.mayListen("pet") && opened.isShown(),
       onChange: onMicrophone,
@@ -70,7 +81,7 @@ export function setupPet({ file, preload, connection, full, mayShow, isQuitting,
     opened.microphone = microphone;
     window.webContents.setAudioMuted(isMuted());
     connectBridge(window.webContents, petConnection(connection));
-    connectPetPage(window.webContents, { page, hear: (report) => opened.hear(report) });
+    connectPetPage(window.webContents, { page, stored, hear: (report) => opened.hear(report) });
     window.on("close", (event) => {
       opened.keepPlace();
       if (isQuitting()) return;
@@ -123,7 +134,7 @@ export function setupPet({ file, preload, connection, full, mayShow, isQuitting,
     return read();
   }
 
-  connectFullPage(full.window.webContents, { page: fullPage, isChatHere: () => desk.isHere("full"), onReady: () => void desk.refresh(), read, change });
+  connectFullPage(full.window.webContents, { page: fullPage, isChatHere: () => desk.isHere("full"), onReady: () => void desk.refresh(), read, change, hearStored: (stored) => hearStored(stored) });
   for (const name of DISPLAY_CHANGES) screen.on(name, () => pet?.comeBackOnScreen());
   app.once("will-quit", () => pet?.fullScreen.stop());
 

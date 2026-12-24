@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connectBridge } from "../src/bridge.mjs";
-import { checkedAnswer, checkedChat, checkedKey, checkedOrigin, checkedPetChange, checkedPetReport, checkedQuestion, MAX_ADDRESS, MAX_CHAT_MESSAGES, MAX_KEY, MAX_QUESTION, MAX_SOLID_BOXES } from "../src/checks.mjs";
+import { checkedAnswer, checkedChat, checkedKey, checkedOrigin, checkedPetChange, checkedPetReport, checkedQuestion, checkedStored, MAX_ADDRESS, MAX_CHAT_MESSAGES, MAX_KEY, MAX_QUESTION, MAX_SOLID_BOXES, MAX_STORED_ENTRIES, MAX_STORED_TEXT } from "../src/checks.mjs";
 
 const NOT_TEXT = [undefined, null, 7, {}, ["https://a.example"], true];
 
@@ -131,4 +131,10 @@ test("only known pet settings can be changed", () => {
   assert.deepEqual(checkedPetChange("walks", true), { walks: true });
   assert.deepEqual(checkedPetChange("size", "large"), { size: "large" });
   for (const [name, value] of [["walks", 1], ["bounds", true], ["size", "huge"], ["size", "toString"], ["size", true], ["__proto__", true]]) assert.throws(() => checkedPetChange(name, value));
+});
+
+test("what a page stored is a few short names with text", () => {
+  assert.deepEqual(checkedStored({ "artybox.portrait": "1", "artybox.model": "" }), { "artybox.portrait": "1", "artybox.model": "" });
+  const crowd = Object.fromEntries(Array.from({ length: MAX_STORED_ENTRIES + 1 }, (_none, index) => [`name ${index}`, ""]));
+  for (const odd of [null, undefined, "x", ["x"], { a: 1 }, { a: "x".repeat(MAX_STORED_TEXT + 1) }, crowd]) assert.throws(() => checkedStored(odd));
 });

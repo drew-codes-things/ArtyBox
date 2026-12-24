@@ -10,6 +10,16 @@ const listenTo = (channel) => (listener) => {
   ipcRenderer.on(channel, (_event, value) => listener(value));
 };
 
+function takeOverStored() {
+  const stored = ipcRenderer.sendSync("pet:read-stored");
+  if (stored === null) return;
+  localStorage.clear();
+  for (const [name, value] of Object.entries(stored)) localStorage.setItem(name, value);
+}
+
+if (new URLSearchParams(location.search).get("view") === "pet") takeOverStored();
+ipcRenderer.on("pet:look-up-stored", () => void ipcRenderer.invoke("pet:stored", { ...localStorage }));
+
 contextBridge.exposeInMainWorld("ArtyBoxPet", {
   isChatHere: () => ipcRenderer.invoke("pet:is-chat-here"),
   ready: () => ipcRenderer.invoke("pet:ready"),

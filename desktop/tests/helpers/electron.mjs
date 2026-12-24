@@ -149,13 +149,31 @@ Object.assign(app, {
   },
 });
 
-const defaultSession = {
-  setProxy: async () => undefined,
-  protocol: { handle: () => undefined },
-  setPermissionRequestHandler: (run) => (defaultSession.request = run),
-  setPermissionCheckHandler: (run) => (defaultSession.check = run),
-  webRequest: { onBeforeRequest: () => undefined, onCompleted: () => undefined, onErrorOccurred: () => undefined },
-};
+function fakeSession() {
+  const made = {
+    schemes: [],
+    proxies: [],
+    resolveProxy: async () => "DIRECT",
+    setProxy: async (proxy) => void made.proxies.push(proxy),
+    protocol: { handle: (scheme) => made.schemes.push(scheme) },
+    setPermissionRequestHandler: (run) => (made.request = run),
+    setPermissionCheckHandler: (run) => (made.check = run),
+    webRequest: { onBeforeRequest: (run) => (made.beforeRequest = run), onCompleted: () => undefined, onErrorOccurred: () => undefined },
+  };
+  return made;
+}
+
+const defaultSession = fakeSession();
+const partitions = new Map();
+function fromPartition(name) {
+  if (!partitions.has(name)) partitions.set(name, fakeSession());
+  return partitions.get(name);
+}
+
+export function sessionOf(window) {
+  const { partition } = window.options.webPreferences;
+  return partition === undefined ? defaultSession : fromPartition(partition);
+}
 
 export const electron = {
   app,
@@ -175,7 +193,7 @@ export const electron = {
     getCursorScreenPoint: () => ({ x: 0, y: 0 }),
   }),
   powerMonitor: { getSystemIdleTime: () => 0 },
-  session: { defaultSession, fromPartition: () => ({ resolveProxy: async () => "DIRECT" }) },
+  session: { defaultSession, fromPartition },
   shell: { openExternal: async (address) => void seen.opened.push(address) },
 };
 
@@ -190,6 +208,7 @@ export function freshElectron() {
   app.removeAllListeners();
   electron.screen.removeAllListeners();
   Object.assign(seen, { windows: [], trays: [], opened: [], quits: 0, switches: [] });
+  partitions.clear();
   defaultSession.setProxy = async () => undefined;
   Tray.broken = false;
   app.folder = mkdtempSync(join(tmpdir(), "artybox-shell-"));

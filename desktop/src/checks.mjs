@@ -10,6 +10,8 @@ export const MAX_CHAT_TEXT = 1_000_000;
 export const MAX_MODEL = 256;
 export const MAX_SOLID_BOXES = 8;
 export const MAX_PROBLEM = 500;
+export const MAX_STORED_ENTRIES = 100;
+export const MAX_STORED_TEXT = 5_000_000;
 const SPEAKERS = ["user", "assistant"];
 
 function boundedText(value, limit, name) {
@@ -88,7 +90,17 @@ export function checkedPetChange(name, value) {
   return { [name]: checkedFlag(value, "A pet switch") };
 }
 
-export function requireOwnPage(event, contents, host) {
+export function checkedStored(stored) {
+  if (stored === null || typeof stored !== "object" || Array.isArray(stored)) throw new TypeError("The stored settings must be named");
+  const entries = checkedList(Object.entries(stored), MAX_STORED_ENTRIES, "The stored settings");
+  return Object.fromEntries(entries.map(([name, value]) => [boundedText(name, MAX_ADDRESS, "A setting's name"), boundedText(value, MAX_STORED_TEXT, "A setting")]));
+}
+
+export function isOwnPage(event, contents, host) {
   const frame = event.senderFrame;
-  if (!frame || frame !== contents.mainFrame || !isShellPage(frame.url, host)) throw new Error("Only the ArtyBox page may ask for this");
+  return Boolean(frame) && frame === contents.mainFrame && isShellPage(frame.url, host);
+}
+
+export function requireOwnPage(event, contents, host) {
+  if (!isOwnPage(event, contents, host)) throw new Error("Only the ArtyBox page may ask for this");
 }

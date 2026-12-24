@@ -3,8 +3,8 @@ const APP_FRAME = { url: "artybox://app/", parent: null };
 export const HELLO = Object.freeze([{ role: "user", content: "hello" }]);
 export const madeUpChat = (changes = {}) => ({ messages: HELLO, listens: true, isMuted: false, model: "arty", key: null, ...changes });
 
-export function livePage(contents, { chat = madeUpChat(), answers = {} } = {}) {
-  const page = { chat, commands: [], looks: [], settings: [], loads: 1, answers };
+export function livePage(contents, { chat = madeUpChat(), answers = {}, stored = {} } = {}) {
+  const page = { chat, stored, commands: [], looks: [], settings: [], loads: 1, answers };
   const call = (name, ...given) => contents.handlers[name]({ senderFrame: contents.mainFrame }, ...given);
   const kept = { send: contents.send.bind(contents), crash: contents.forcefullyCrashRenderer.bind(contents), reload: contents.reload.bind(contents) };
 
@@ -21,6 +21,7 @@ export function livePage(contents, { chat = madeUpChat(), answers = {} } = {}) {
     kept.send(channel, value);
     if (channel === "pet:look") page.looks.push(value);
     if (channel === "pet:settings") page.settings.push(value);
+    if (channel === "pet:look-up-stored" && page.stored !== null) queueMicrotask(() => void call("pet:stored", page.stored));
     if (channel === "pet:chat") queueMicrotask(() => handle(value));
   };
   contents.forcefullyCrashRenderer = () => {

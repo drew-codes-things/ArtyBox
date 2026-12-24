@@ -3,10 +3,11 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
-import { electron, freshElectron, seen } from "./helpers/electron.mjs";
+import { electron, freshElectron, seen, sessionOf } from "./helpers/electron.mjs";
 import { HELLO, livePage, madeUpChat } from "./helpers/petpage.mjs";
 
 const { CHAT_MOVE_WAIT_MS } = await import("../src/chatmove.mjs");
+const { STORED_WAIT_MS } = await import("../src/pet.mjs");
 const { startShell } = await import("../src/shell.mjs");
 
 const SERVER = "https://brain.example";
@@ -33,11 +34,11 @@ const petWindows = () => seen.windows.filter((window) => window.webContents.main
 
 function mayListen(window) {
   let isAllowed;
-  electron.session.defaultSession.request(window.webContents, "media", (value) => (isAllowed = value), SOUND_REQUEST);
+  sessionOf(window).request(window.webContents, "media", (value) => (isAllowed = value), SOUND_REQUEST);
   return isAllowed;
 }
 
-const isOffered = (window) => electron.session.defaultSession.check(window.webContents, "media", "artybox://app/", { mediaType: "audio", isMainFrame: true });
+const isOffered = (window) => sessionOf(window).check(window.webContents, "media", "artybox://app/", { mediaType: "audio", isMainFrame: true });
 
 const { loadURL } = electron.BrowserWindow.prototype;
 afterEach(() => (electron.BrowserWindow.prototype.loadURL = loadURL));
@@ -266,4 +267,54 @@ test("settings of the pet that cannot be read or written stop neither the start 
   petWindows()[0].close();
   await settled();
   assert.equal(petWindows().length, 0);
+});
+
+test("the pet has a session, and so a process, of its own behind the same locks", async () => {
+  const { full, fullPage } = await start({ pet: { isOpen: true } });
+  const [pet] = petWindows();
+  const own = sessionOf(pet);
+  assert.equal(full.options.webPreferences.partition, undefined);
+  assert.notEqual(own, electron.session.defaultSession);
+  assert.doesNotMatch(pet.options.webPreferences.partition, /^persist:/);
+  assert.deepEqual(own.schemes, ["artybox", "http", "https"]);
+  assert.equal(own.proxies[0].proxyRules, "http://127.0.0.1:1");
+  let isCancelled;
+  own.beforeRequest({ id: 1, url: "https://elsewhere.example/", method: "GET" }, ({ cancel }) => (isCancelled = cancel));
+  assert.equal(isCancelled, true);
+  let isAllowed;
+  own.request(pet.webContents, "geolocation", (value) => (isAllowed = value), SOUND_REQUEST);
+  assert.equal(isAllowed, false);
+  assert.equal(await fullPage.call("pet:is-chat-here"), false);
+});
+
+const storedIn = (window) => {
+  const { webContents } = window;
+  const event = { senderFrame: webContents.mainFrame };
+  webContents.ipc.emit("pet:read-stored", event);
+  return event.returnValue;
+};
+
+test("the pet's page starts with what the full page has stored now", async () => {
+  const { full, fullPage } = await start();
+  fullPage.stored = { "artybox.base-url": SERVER };
+  await fullPage.call("pet:change", "isOpen", true);
+  await settled();
+  const [pet] = petWindows();
+  assert.deepEqual(storedIn(pet), { "artybox.base-url": SERVER });
+  assert.equal(storedIn(full), null);
+  const foreign = { senderFrame: { url: "https://example.com/", parent: null } };
+  pet.webContents.ipc.emit("pet:read-stored", foreign);
+  assert.equal(foreign.returnValue, null);
+});
+
+test("a full page that does not say what it stored keeps its chat, and no pet opens", async (context) => {
+  const { fullPage } = await start();
+  fullPage.stored = null;
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  await fullPage.call("pet:change", "isOpen", true);
+  await settled();
+  context.mock.timers.tick(STORED_WAIT_MS);
+  await settled();
+  assert.deepEqual([petWindows().length, saved().isOpen, fullPage.kinds()], [0, false, []]);
+  assert.match(fullPage.settings.at(-1).problem, /could not open.*did not answer/);
 });

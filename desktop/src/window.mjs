@@ -31,8 +31,8 @@ export function lockContents(contents, openOutside) {
   });
 }
 
-export function createShellWindow({ page, preload, look, openOutside = () => undefined }) {
-  const window = new BrowserWindow(lockedOptions(look, preload));
+export function createShellWindow({ page, preload, look, partition, openOutside = () => undefined }) {
+  const window = new BrowserWindow(lockedOptions(look, preload, partition));
   lockContents(window.webContents, openOutside);
   const loaded = window.loadURL(page);
   return { window, loaded };

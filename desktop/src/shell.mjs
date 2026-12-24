@@ -8,7 +8,7 @@ import { answerFile } from "./files.mjs";
 import { KeyStore } from "./keystore.mjs";
 import { Microphone } from "./microphone.mjs";
 import { ServerGate, switchOffNameLookups } from "./network.mjs";
-import { setupPet } from "./pet.mjs";
+import { PET_SESSION, setupPet } from "./pet.mjs";
 import { MIN_SIZE, placeWindow } from "./place.mjs";
 import { APP_HOST, ASK_HOST, holdsPermission, mayAskForPermission, SCHEME, shellPage } from "./rules.mjs";
 import { allowServer, readSettings, saveBounds } from "./settings.mjs";
@@ -64,7 +64,7 @@ async function openShell({ webRoot, mayShow }) {
   const openLink = createLinkOpener({ pass, holdsKey: (link) => keys.appearsIn(link), confirm: (message, address) => unlessQuitting(questions.confirmLink(message, address)), open: (link) => system.openExternal(link) });
 
   Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate(MAC_MENU) : null);
-  await guardSession(session.defaultSession, { gate, microphoneOf, webRoot });
+  for (const target of [session.defaultSession, session.fromPartition(PET_SESSION)]) await guardSession(target, { gate, microphoneOf, webRoot });
 
   const place = placeWindow(settings.bounds, screen.getAllDisplays().map((display) => display.workArea));
   const { window, loaded } = createShellWindow({
