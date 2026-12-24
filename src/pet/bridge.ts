@@ -1,6 +1,7 @@
 import type { ChatMessage } from "../brain";
 
 export const PET_BRIDGE_NAME = "ArtyBoxPet";
+export const MAX_MOVED_DRAFT = 20_000;
 const PET_VIEW = "pet";
 const BRIDGE_FUNCTIONS = ["isChatHere", "ready", "answer", "report", "read", "change", "onChat", "onLook", "onSettings"] as const;
 
@@ -10,6 +11,7 @@ export interface MovedChat {
   isMuted: boolean;
   model: string;
   key: string | null;
+  draft: string;
 }
 
 export type ChatCommand = { kind: "take"; id: number } | { kind: "give"; id: number; chat: MovedChat; isShown: boolean } | { kind: "carry-on" };

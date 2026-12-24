@@ -84,7 +84,7 @@ import { sampleLights } from "./mirror/lights";
 import { MixedReality } from "./mixed/session";
 import { keepFocus, offerRoomView, wireRoomView } from "./mixed/setup";
 import { PetBody } from "./pet/body";
-import { isPetView, petBridge, type MovedChat } from "./pet/bridge";
+import { isPetView, MAX_MOVED_DRAFT, petBridge, type MovedChat } from "./pet/bridge";
 import { connectChat, untilShown } from "./pet/chatlink";
 import { PetReporter, solidBoxes } from "./pet/reporter";
 import { setupPetSettings, type PetSettingsPanel } from "./pet/settings";
@@ -1225,6 +1225,12 @@ function sendChatAway(): void {
   petSettings?.showAway(true);
 }
 
+function takeDraft(): string {
+  const draft = dom.message.value.slice(0, MAX_MOVED_DRAFT);
+  dom.message.value = "";
+  return draft;
+}
+
 function takeChat(): MovedChat {
   if (isChatAway) {
     if (!lastTakenChat) throw new Error(CHAT_NOT_HERE);
@@ -1236,7 +1242,7 @@ function takeChat(): MovedChat {
   }
   const listens = handsFree?.isOn() ?? false;
   sendChatAway();
-  lastTakenChat = { messages: [...conversation.history], listens, isMuted: audio.isMuted(), model: config?.model ?? "", key: shellSession?.unkeptKey() ?? null };
+  lastTakenChat = { messages: [...conversation.history], listens, isMuted: audio.isMuted(), model: config?.model ?? "", key: shellSession?.unkeptKey() ?? null, draft: takeDraft() };
   return lastTakenChat;
 }
 
@@ -1263,6 +1269,7 @@ async function takeUpChat(chat: MovedChat, isShown: boolean): Promise<void> {
   useMovedKey(chat.key);
   movedModel = chat.model;
   useMovedModel();
+  dom.message.value ||= chat.draft;
   setMuted(chat.isMuted);
   isChatAway = false;
   petSettings?.showAway(false);

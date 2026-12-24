@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connectBridge } from "../src/bridge.mjs";
-import { checkedAnswer, checkedChat, checkedKey, checkedOrigin, checkedPetChange, checkedPetReport, checkedQuestion, checkedStored, MAX_ADDRESS, MAX_CHAT_MESSAGES, MAX_CHAT_TEXT, MAX_KEY, MAX_MODEL, MAX_QUESTION, MAX_SOLID_BOXES, MAX_STORED_ENTRIES, MAX_STORED_TEXT } from "../src/checks.mjs";
+import { checkedAnswer, checkedChat, checkedKey, checkedOrigin, checkedPetChange, checkedPetReport, checkedQuestion, checkedStored, MAX_ADDRESS, MAX_CHAT_MESSAGES, MAX_CHAT_TEXT, MAX_DRAFT, MAX_KEY, MAX_MODEL, MAX_QUESTION, MAX_SOLID_BOXES, MAX_STORED_ENTRIES, MAX_STORED_TEXT } from "../src/checks.mjs";
 
 const NOT_TEXT = [undefined, null, 7, {}, ["https://a.example"], true];
 
@@ -113,9 +113,9 @@ test("a question always gets a reply, so the page never hangs", async () => {
 
 test("a moved chat keeps only what it needs and refuses anything odd", () => {
   const message = { role: "user", content: "hi" };
-  const chat = { messages: [message, { role: "assistant", content: "yes", passedOn: true }], listens: true, isMuted: false, model: "arty", key: null };
+  const chat = { messages: [message, { role: "assistant", content: "yes", passedOn: true }], listens: true, isMuted: false, model: "arty", key: null, draft: "and then" };
   assert.deepEqual(checkedChat({ ...chat, messages: [{ ...message, extra: 1 }, chat.messages[1]], more: 1 }), chat);
-  const odd = [null, {}, { messages: "x" }, { listens: 1 }, { isMuted: "no" }, { model: 5 }, { key: 7 }, { messages: [{ role: "system", content: "x" }] }, { messages: [{ role: "user" }] }, { messages: Array(MAX_CHAT_MESSAGES + 1).fill(message) }];
+  const odd = [null, {}, { messages: "x" }, { listens: 1 }, { isMuted: "no" }, { model: 5 }, { key: 7 }, { draft: undefined }, { draft: null }, { draft: 7 }, { messages: [{ role: "system", content: "x" }] }, { messages: [{ role: "user" }] }, { messages: Array(MAX_CHAT_MESSAGES + 1).fill(message) }];
   for (const change of odd) assert.throws(() => checkedChat(change && Object.keys(change).length > 0 ? { ...chat, ...change } : change));
 });
 
@@ -145,10 +145,11 @@ test("the name of a stored setting has a limit", () => {
   assert.throws(() => checkedStored({ ["n".repeat(MAX_ADDRESS + 1)]: "1" }), /name is longer than/);
 });
 
-test("a moved chat has a limit for each message and for the model's name", () => {
-  const chat = (content, model) => ({ messages: [{ role: "user", content }], listens: false, isMuted: false, model, key: null });
-  const longest = chat("x".repeat(MAX_CHAT_TEXT), "m".repeat(MAX_MODEL));
+test("a moved chat has a limit for each message, for the model's name and for the unsent text", () => {
+  const chat = (content, model, draft = "") => ({ messages: [{ role: "user", content }], listens: false, isMuted: false, model, key: null, draft });
+  const longest = chat("x".repeat(MAX_CHAT_TEXT), "m".repeat(MAX_MODEL), "d".repeat(MAX_DRAFT));
   assert.deepEqual(checkedChat(longest), longest);
   assert.throws(() => checkedChat(chat("x".repeat(MAX_CHAT_TEXT + 1), "arty")), /longer than/);
   assert.throws(() => checkedChat(chat("hi", "m".repeat(MAX_MODEL + 1))), /longer than/);
+  assert.throws(() => checkedChat(chat("hi", "arty", "d".repeat(MAX_DRAFT + 1))), /unsent text is longer than/);
 });

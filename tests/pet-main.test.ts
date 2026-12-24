@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatCommand, MovedChat, PetLook, PetReport } from "../src/pet/bridge";
 import { installFakeDom } from "./helpers/fake-dom";
@@ -105,14 +107,21 @@ vi.mock("../src/directorpanel", () => ({
 vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
 vi.mock("../src/together/panel", () => ({
   setupTogether: () => ({
-    filmAudible: () => false, holdFilm: () => ({ release: vi.fn() }), personSaid: vi.fn(), interrupt: vi.fn(), followSpeech: vi.fn(), animate: vi.fn(), close: vi.fn(),
+    filmAudible: () => false, holdFilm: () => ({ release: vi.fn(), wasAudible: () => false }), personSaid: vi.fn(), interrupt: vi.fn(), followSpeech: vi.fn(), animate: vi.fn(), close: vi.fn(),
   }),
 }));
 vi.mock("../src/mirror/controls", () => ({
   setupStream: () => ({ isOn: () => false, tick: vi.fn(), spoke: vi.fn(), replyStarted: vi.fn(), clearCaption: vi.fn(), characterHidden: vi.fn(), switchOff: vi.fn(), closePanel: vi.fn() }),
 }));
 
+const CHECKS_MODULE = pathToFileURL(join(import.meta.dirname, "..", "desktop", "src", "checks.mjs")).href;
+
 class FakeRecognition {
+  static latest: FakeRecognition | null = null;
+  onresult: ((event: object) => void) | null = null;
+  constructor() {
+    FakeRecognition.latest = this;
+  }
   start(): void {}
   stop(): void {}
   abort(): void {}
@@ -132,7 +141,7 @@ const MEMORY_ANSWERS: Record<string, object> = {
   "/v1/artybox/memory": { session: "owner", can: ["edit", "forget"] },
   "/v1/artybox/memory/facts": { facts: [{ id: "f1", text: "Prefers tea", version: "1" }] },
 };
-const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "hi there" }], listens: true, isMuted: false, model: "", key: null };
+const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "hi there" }], listens: true, isMuted: false, model: "", key: null, draft: "" };
 const FRAMES_MS = 200;
 const REPLY_MS = 2000;
 
@@ -332,6 +341,24 @@ describe("the full window beside the pet", () => {
     expect([seen.mics.length, dom.element("pet-away").hidden]).toEqual([0, false]);
   });
 
+  it("hands over what was typed and not sent, once, and has it again when the move was called off", async () => {
+    const page = await boot();
+    dom.element("message").value = "and then";
+    expect((await page.tell({ kind: "take", id: 1 }))?.chat?.draft).toBe("and then");
+    expect(dom.element("message").value).toBe("");
+    await page.tell({ kind: "carry-on" });
+    expect(dom.element("message").value).toBe("and then");
+    await page.say("never mind");
+    expect((await page.tell({ kind: "take", id: 2 }))?.chat?.draft).toBe("");
+  });
+
+  it("hands over no more unsent text than the app takes", async () => {
+    const { MAX_DRAFT } = (await import(CHECKS_MODULE)) as { MAX_DRAFT: number };
+    const page = await boot();
+    dom.element("message").value = "d".repeat(MAX_DRAFT + 1);
+    expect((await page.tell({ kind: "take", id: 1 }))?.chat?.draft).toHaveLength(MAX_DRAFT);
+  });
+
   it("asks nothing while the chat is elsewhere", async () => {
     const away = await boot({ isChatHere: false });
     expect(away.ask).not.toHaveBeenCalled();
@@ -470,6 +497,25 @@ describe("the pet's own page", () => {
       expect(dom.element("notice").textContent).toBe("Hands-free is off, because the microphone did not start in time.");
       expect(await page.isDrawing()).toBe(true);
     });
+  });
+
+  it("takes over what was typed and gives back what is in its box, without writing over newer words", async () => {
+    const page = await boot(PET);
+    await page.tell({ kind: "give", id: 1, chat: { ...CHAT, listens: false, draft: "and then" }, isShown: true });
+    expect([dom.element("message").value, seen.requests.length]).toEqual(["and then", 0]);
+    dom.element("message").value = "and then what";
+    await page.tell({ kind: "give", id: 2, chat: { ...CHAT, listens: false, draft: "and then" }, isShown: true });
+    expect((await page.tell({ kind: "take", id: 3 }))?.chat?.draft).toBe("and then what");
+    expect(dom.element("message").value).toBe("");
+  });
+
+  it("gives back words it heard and did not send", async () => {
+    const page = await boot(PET);
+    await page.tell({ kind: "give", id: 1, chat: { ...CHAT, listens: false }, isShown: true });
+    dom.element("ptt").dispatch("pointerdown", { pointerId: 1, preventDefault: () => undefined });
+    FakeRecognition.latest!.onresult?.({ results: [{ 0: { transcript: "see you" }, isFinal: false }] });
+    expect(dom.element("message").value).toBe("see you");
+    expect((await page.tell({ kind: "take", id: 2 }))?.chat?.draft).toBe("see you");
   });
 
   it("takes over a muted chat muted", async () => {

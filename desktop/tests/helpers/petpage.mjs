@@ -1,7 +1,7 @@
 const APP_FRAME = { url: "artybox://app/", parent: null };
 
 export const HELLO = Object.freeze([{ role: "user", content: "hello" }]);
-export const madeUpChat = (changes = {}) => ({ messages: HELLO, listens: true, isMuted: false, model: "arty", key: null, ...changes });
+export const madeUpChat = (changes = {}) => ({ messages: HELLO, listens: true, isMuted: false, model: "arty", key: null, draft: "", ...changes });
 
 export function livePage(contents, { chat = madeUpChat(), answers = {}, stored = {} } = {}) {
   const page = { chat, stored, commands: [], looks: [], settings: [], loads: 1, answers };

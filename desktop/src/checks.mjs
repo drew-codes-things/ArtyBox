@@ -7,6 +7,7 @@ export const MAX_KEY = 8192;
 export const MAX_QUESTION = 500;
 export const MAX_CHAT_MESSAGES = 200;
 export const MAX_CHAT_TEXT = 1_000_000;
+export const MAX_DRAFT = 20_000;
 export const MAX_MODEL = 256;
 export const MAX_SOLID_BOXES = 8;
 export const MAX_PROBLEM = 500;
@@ -67,6 +68,7 @@ export function checkedChat(chat) {
     isMuted: checkedFlag(chat.isMuted, "Muted"),
     model: boundedText(chat.model, MAX_MODEL, "The model"),
     key: chat.key === null ? null : checkedKey(chat.key),
+    draft: boundedText(chat.draft, MAX_DRAFT, "The unsent text"),
   };
 }
 
