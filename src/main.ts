@@ -763,11 +763,11 @@ function hostedVrmNotice(hosted: Exclude<HostedVrm, { kind: "file" }>): string {
   return `Could not load the character: Arty answered HTTP ${hosted.status}. Portrait mode is still available.`;
 }
 
-async function resolveModelSource(source: string | File, rules: VisibilityRules | null, isCurrent: () => boolean, pick: string | null): Promise<ResolvedSource | null> {
+async function resolveModelSource(source: string | File, rules: VisibilityRules | null, isCurrent: () => boolean, pick: string | null, stop: AbortSignal): Promise<ResolvedSource | null> {
   if (!HOSTED || typeof source !== "string" || !config) return { source, rules, character: null, outfits: [] };
   const owner = await ownerCharacter(config, pick);
   if (owner === false || !isCurrent()) return null;
-  const hosted = await fetchHostedVrm(config, (url, init) => fetch(url, init), { path: owner?.path ?? source, maxBytes: OWN_AVATARS.maxBytes });
+  const hosted = await fetchHostedVrm(config, (url, init) => fetch(url, init), { path: owner?.path ?? source, maxBytes: OWN_AVATARS.maxBytes, stops: [stop] });
   if (hosted.kind === "file") return { source: hosted.file, rules: owner?.rules ?? null, character: owner?.id ?? null, outfits: owner?.outfits ?? [] };
   showNotice(hostedVrmNotice(hosted));
   return null;
@@ -780,17 +780,21 @@ const characterStage = new CharacterStage({
   savePick: (id) => localStorage.setItem(CHARACTER_CHOICE_KEY, id),
 });
 
+let characterDownload = new AbortController();
+
 async function loadModel(requested: string | File, rules: VisibilityRules | null = null, limits: Readonly<ModelLimits> = STANDARD_MODEL_LIMITS, pick: string | null = null): Promise<boolean> {
   const active = ensureStage();
   if (!active) return false;
   const ticket = active.avatar.reserveLoad();
   characterStage.started(ticket);
+  characterDownload.abort();
+  characterDownload = new AbortController();
   const isCurrent = () => active.avatar.isCurrentLoad(ticket);
   let resolved: ResolvedSource | null;
   try {
-    resolved = await resolveModelSource(requested, rules, isCurrent, pick);
+    resolved = await resolveModelSource(requested, rules, isCurrent, pick, characterDownload.signal);
   } catch (error) {
-    showNotice(`Could not load the character: ${(error as Error).message}. Portrait mode is still available.`);
+    if (isCurrent()) showNotice(`Could not load the character: ${(error as Error).message}. Portrait mode is still available.`);
     active.avatar.settleLoad(ticket);
     characterStage.failed(ticket);
     return false;
