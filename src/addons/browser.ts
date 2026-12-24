@@ -611,19 +611,20 @@ export class AddonBrowser {
   }
 
   private clearLoadingNote({ note }: ItemLoad): void {
-    if (!note || this.elements.status.textContent !== note) return;
-    const running = [...this.itemLoads.values()].filter((load) => load.note && !load.scene);
+    if (this.elements.status.textContent !== note) return;
+    const running = [...this.itemLoads.values()].filter((load) => !load.scene);
     this.say(running.at(-1)?.note ?? "");
   }
 
   private loadItemOnce(avatar: Avatar, entry: AddonItem): ItemLoad {
     const running = this.itemLoads.get(entry.id);
     if (running) return running;
-    const note = this.served.offer.items.includes(entry) ? `Loading ${entry.name} from the server.` : "";
+    const isServed = this.served.offer.items.includes(entry);
+    const note = isServed ? `Loading ${entry.name} from the server.` : `Loading ${entry.name}.`;
     const nothing = Promise.resolve();
     const load: ItemLoad = { entry, stop: new AbortController(), note, scene: null, done: nothing, settled: nothing, putOn: null };
     this.itemLoads.set(entry.id, load);
-    if (note) this.say(note);
+    if (isServed) this.say(note);
     load.done = this.readItem(avatar, load);
     load.settled = Promise.race([load.done, aborted(load.stop.signal)]);
     return load;

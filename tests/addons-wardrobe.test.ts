@@ -505,3 +505,29 @@ describe("an outfit of the folder with an item of the server", () => {
     expect([worn(rig.avatar), rig.elements.status.textContent]).toEqual([[true, ["top-hat"]], ""]);
   });
 });
+  it.each([
+    ["crown", "cape", "cape", "Loading Crown from the server."],
+    ["crown", "cape", "crown", "Loading Cape from the server."],
+    ["scarf", "crown", "crown", "Loading Scarf."],
+    ["crown", "scarf", "crown", "Loading Scarf."],
+  ])("names the item that still loads when %s and %s load and %s is unticked", async (first, second, unticked, note) => {
+    const rig = await wearing(null);
+    void rig.browser.toggleItem(first, true);
+    void rig.browser.toggleItem(second, true);
+    await settle();
+    await rig.browser.toggleItem(unticked, false);
+    expect(rig.elements.status.textContent).toBe(note);
+    await arrive(rig, unticked === first ? second : first);
+    expect(rig.elements.status.textContent).toBe("");
+  });
+
+  it("does not speak of an item of the folder that loads alone", async () => {
+    const rig = await wearing(null);
+    rig.elements.status.textContent = "summary";
+    void rig.browser.toggleItem("scarf", true);
+    await settle();
+    expect(rig.elements.status.textContent).toBe("summary");
+    await arrive(rig, "scarf");
+    expect(rig.elements.status.textContent).toBe("summary");
+  });
+
