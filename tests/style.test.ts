@@ -110,6 +110,7 @@ describe("memory", () => {
   it("is told by the page whenever the connection changes and when the menu opens", () => {
     const main = readFileSync(join(import.meta.dirname, "..", "src", "main.ts"), "utf8");
     expect(main.match(/jobHelper\?\.connectionChanged\(\);\n\s*memory\.connectionChanged\(\);/g)).toHaveLength(4);
+    expect(main).toMatch(/if \(isKeyRefusal\(error\) && !mayPromptForKey\(AUTH_MODE\)\) \{\n\s*handsFree\?\.off\(\);\n\s*memory\.closePanel\(\);/);
     expect(main).toMatch(/continuing\.menuOpened\(\);\n\s*memory\.lookAgain\(\);/);
   });
 

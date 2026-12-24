@@ -39,6 +39,7 @@ import { Room } from "./room";
 import { bindScenery, storedScenery } from "./scenery/control";
 import { followViewport } from "./visiblearea";
 import {
+  ARTY_APP_SETTINGS_KEY,
   MISSING_VRM_NOTICE,
   authMode,
   characterPath,
@@ -315,6 +316,7 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
   } catch (error) {
     if (isKeyRefusal(error) && !mayPromptForKey(AUTH_MODE)) {
       handsFree?.off();
+      memory.closePanel();
       window.setTimeout(() => showNotice(NATIVE_REFUSED_NOTICE), 0);
     } else if (isKeyRefusal(error)) {
       forgetKey(sessionKeys);
@@ -341,6 +343,7 @@ const light = setupHealthLight({
   config: () => config,
   soundBlocked: () => audio.isBlocked(),
   unlockAudio: () => audio.unlock(),
+  signedOut: () => memory.closePanel(),
 });
 
 function voiceKey(): string | null {
@@ -1334,6 +1337,9 @@ function wireControls(): void {
   window.addEventListener("resize", resizeStage);
   followViewport(window.visualViewport, resizeStage);
   window.addEventListener("pagehide", () => conversation.stop("exit"));
+  window.addEventListener("storage", ({ key }) => {
+    if (key === null || key === ARTY_APP_SETTINGS_KEY) memory.connectionChanged();
+  });
 }
 
 type ConnectionEdit = "saved" | "forgotten" | "cancelled";
@@ -1454,6 +1460,7 @@ async function connect(): Promise<void> {
 async function changeConnection(): Promise<void> {
   const outcome = editConnection();
   if (outcome === "cancelled") return;
+  memory.closePanel();
   if (outcome === "forgotten") {
     handsFree?.off();
     resetModelConversation();

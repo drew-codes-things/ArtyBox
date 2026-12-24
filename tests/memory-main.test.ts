@@ -100,6 +100,7 @@ let dom: ReturnType<typeof installFakeDom>;
 let relay: ReturnType<typeof fakeRelay>;
 let asked: string[];
 let isPlain: boolean;
+let isKeyRefused: boolean;
 
 const BRAIN_ANSWERS: Record<string, object> = {
   "/v1/artybox/memory": { session: "owner", can: ["edit", "forget"] },
@@ -110,6 +111,7 @@ function answer(url: string, init?: RequestInit): Response | Promise<Response> {
   if (url.includes("__stream/")) return relay.fetch(url, init);
   const { pathname } = new URL(url, "http://127.0.0.1:5173");
   if (pathname.startsWith("/v1/artybox/memory")) asked.push(pathname);
+  if (pathname === "/v1/models" && isKeyRefused) return new Response("", { status: 401 });
   if (pathname === "/v1/models") return Response.json(isPlain ? { data: [{ id: "arty" }] } : { auto: { id: "auto" }, data: [{ id: "arty" }] });
   const body = BRAIN_ANSWERS[pathname];
   return body ? Response.json(body) : new Response("{}", { status: 404 });
@@ -124,6 +126,7 @@ beforeEach(() => {
   for (const id of ["stream-panel", "gestures-panel", "photo-panel"]) dom.element(id).hidden = true;
   asked = [];
   isPlain = false;
+  isKeyRefused = false;
   vi.stubGlobal("AudioContext", FakeAudioContext);
   vi.stubGlobal("fetch", async (url: unknown, init?: RequestInit) => answer(String(url), init));
   vi.stubGlobal("Worker", FakeWorker);
@@ -216,6 +219,44 @@ describe("memory in the page", () => {
     expect(panel().hidden).toBe(false);
     dom.element("tools-toggle").click();
     expectClosed();
+  });
+
+  it("closes when the status light finds that the key is refused", async () => {
+    await boot();
+    await openMemory();
+    isKeyRefused = true;
+    await vi.advanceTimersByTimeAsync(31000);
+    expectClosed();
+  });
+
+  it("closes when the Arty app signs out in another tab, and not for other stored things", async () => {
+    await boot();
+    await openMemory();
+    dom.window.dispatch("storage", { key: "artybox.helper" });
+    expect(panel().hidden).toBe(false);
+    dom.window.dispatch("storage", { key: "arty.connection" });
+    expectClosed();
+    await vi.advanceTimersByTimeAsync(100);
+    await openMemory();
+    dom.window.dispatch("storage", { key: null });
+    expectClosed();
+  });
+
+  it("closes before the questions about another connection are over", async () => {
+    await boot();
+    await openMemory();
+    const wasClosed: boolean[] = [];
+    Object.assign(dom.window, {
+      prompt: (_question: string, current?: string) => {
+        wasClosed.push(panel().hidden);
+        return current ?? "";
+      },
+    });
+    dom.element("connection").click();
+    expect(wasClosed.length).toBeGreaterThan(2);
+    expect(wasClosed.at(-1)).toBe(true);
+    expectClosed();
+    await vi.advanceTimersByTimeAsync(6000);
   });
 
   it("goes away when the connection is forgotten", async () => {
