@@ -12,12 +12,14 @@ import {
   changedModel,
   checkModel,
   decodePng,
+  drawPicture,
   encodePng,
   imageBytes,
   madeFiles,
   readAccessor,
   readGlb,
   reportLines,
+  type Drawable,
   type Finding,
   type Json,
 } from "./helpers/made-models";
@@ -390,6 +392,17 @@ describe("the work of drawing", () => {
     expect(findings).toHaveLength(1);
     expect(textsOf(findings, "cost")).toMatch(/pictures were not finished.*was not checked/);
     expect(pictures).toEqual({});
+  });
+
+  it("counts every triangle, even one that paints nothing", () => {
+    const triangles = 100_000;
+    const emptyShapes = (copies: number): Drawable[] => {
+      const look = { factor: [1, 1, 1, 1], texture: null, alphaMode: "OPAQUE", cutoff: 0.5, doubleSided: true };
+      const empty: Drawable = { owner: 0, look, points: new Float64Array(3), coordinates: null, indices: new Uint32Array(triangles * 3), isMirrored: false };
+      return Array.from({ length: copies }, () => empty);
+    };
+    expect(new Set(drawPicture(emptyShapes(1)).image.pixels)).toEqual(new Set([0]));
+    expect(() => drawPicture(emptyShapes(50))).toThrow(/one picture takes more than \d+ steps to draw/);
   });
 
   it("finishes a model with a few layers", () => {
