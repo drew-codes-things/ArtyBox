@@ -457,10 +457,16 @@ export class AddonBrowser {
     this.render();
   }
 
-  private async takeOffItem(avatar: Avatar, { id }: AddonItem, change: OutfitChange | null): Promise<void> {
+  private sameWardrobe(avatar: Avatar): () => boolean {
     const generation = avatar.modelGeneration;
+    const library = this.libraryNumber;
+    return () => avatar.modelGeneration === generation && this.libraryNumber === library;
+  }
+
+  private async takeOffItem(avatar: Avatar, { id }: AddonItem, change: OutfitChange | null): Promise<void> {
+    const isStillWearable = this.sameWardrobe(avatar);
     const ready = await this.readyChange(avatar, change);
-    if (this.wantedItems.has(id) || avatar.modelGeneration !== generation) return;
+    if (this.wantedItems.has(id) || !isStillWearable()) return;
     avatar.playChange(ready, () => {
       avatar.detachItem(id);
       this.render();
@@ -468,7 +474,7 @@ export class AddonBrowser {
   }
 
   private async putOnItem(avatar: Avatar, entry: AddonItem, change: OutfitChange | null, request: number): Promise<void> {
-    const generation = avatar.modelGeneration;
+    const isStillWearable = this.sameWardrobe(avatar);
     let loaded: LoadedItem;
     try {
       loaded = await this.loadItem(avatar, entry);
@@ -479,7 +485,7 @@ export class AddonBrowser {
       return;
     }
     const ready = await this.readyChange(avatar, change);
-    if (!this.wantedItems.has(entry.id) || avatar.modelGeneration !== generation) {
+    if (!this.wantedItems.has(entry.id) || !isStillWearable()) {
       avatar.discardItemScene(loaded.scene);
       return;
     }

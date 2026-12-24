@@ -1,3 +1,4 @@
+import type * as THREE from "three";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChangeTarget, OutfitChange } from "../src/addons/change";
 import type { AddonFile } from "../src/addons/files";
@@ -51,6 +52,24 @@ function heldRead(path: string, read: number, from: AddonFile[] = files) {
   let reads = 0;
   const withHeld = from.map((file) => (file.path === path ? { ...file, blob: async () => ((reads += 1) === read ? held.then(() => file.blob()) : file.blob()) } : file));
   return { files: withHeld, release: () => settle.resolve(), fail: () => settle.reject(new Error("the file is gone")) };
+}
+
+function watchItemScenes(avatar: Avatar): { loaded: number; freed: number } {
+  const seen = { loaded: 0, freed: 0 };
+  const load = avatar.loadItemScene.bind(avatar);
+  vi.spyOn(avatar, "loadItemScene").mockImplementation(async (blob) => {
+    const scene = await load(blob);
+    const meshes: THREE.Mesh[] = [];
+    scene.traverse((node) => void ((node as THREE.Mesh).isMesh && meshes.push(node as THREE.Mesh)));
+    seen.loaded += 1;
+    meshes[0].geometry.addEventListener("dispose", () => (seen.freed += 1));
+    return scene;
+  });
+  return seen;
+}
+
+function sceneOf(avatar: Avatar, id: string): THREE.Object3D | undefined {
+  return (avatar as unknown as { attachedItems: Map<string, THREE.Object3D> }).attachedItems.get(id);
 }
 
 async function dressed(from: AddonFile[] = files, manifestOutfit: string | null = null) {
@@ -317,6 +336,39 @@ describe("switching one item with a change animation", () => {
     await browser.toggleItem("scarf", true);
     expect(avatar.attachedItemIds()).toEqual(["scarf"]);
     expect(load).not.toHaveBeenCalled();
+  });
+});
+
+describe("an item from a folder that is no longer open", () => {
+  it("does not replace the one from the new folder", async () => {
+    const hat = heldRead("Items/top-hat.glb", 2);
+    const { avatar, browser } = await dressed(hat.files);
+    const late = browser.toggleItem("top-hat", true);
+    await browser.readFiles(files);
+    await browser.toggleItem("top-hat", true);
+    run(avatar, 2.5);
+    const scene = sceneOf(avatar, "top-hat");
+    const items = watchItemScenes(avatar);
+    hat.release();
+    await late;
+    expect(avatar.isChanging).toBe(false);
+    run(avatar, 2.5);
+    expect(scene).toBeDefined();
+    expect(sceneOf(avatar, "top-hat")).toBe(scene);
+    expect(items.freed).toBe(items.loaded);
+  });
+
+  it("is not taken off a second time", async () => {
+    const wave = heldRead("Animations/wave.vrma", 2);
+    const { avatar, browser } = await dressed(wave.files);
+    avatar.reducedMotion = true;
+    await browser.toggleItem("scarf", true);
+    avatar.reducedMotion = false;
+    const late = browser.toggleItem("scarf", false);
+    await browser.readFiles(files);
+    wave.release();
+    await late;
+    expect([avatar.isChanging, avatar.attachedItemIds()]).toEqual([false, []]);
   });
 });
 
