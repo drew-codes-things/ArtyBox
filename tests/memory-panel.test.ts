@@ -770,3 +770,125 @@ describe("a session that changes while the list is open", () => {
     expect(status()).toBe("Changed.");
   });
 });
+
+describe("answers that come too late or not at all", () => {
+  const OFFER = "GET /v1/artybox/memory";
+
+  it("does not act on an offer that arrives after closing", async () => {
+    await connect();
+    for (const late of [{ session: "guest", can: [] }, { session: "owner", can: [] }]) {
+      const held = heldBack(OFFER);
+      override = held.override;
+      toggle().click();
+      toggle().click();
+      calls = [];
+      held.answer(200, late);
+      await settle();
+      expect([panel().hidden, toggle().hidden, calls, notices]).toEqual([true, false, [], []]);
+    }
+  });
+
+  it("stops reading when it closes", async () => {
+    await connect();
+    override = heldBack(OFFER).override;
+    toggle().click();
+    const offerSignal = requests.at(-1)!.init.signal!;
+    expect(offerSignal.aborted).toBe(false);
+    press("Close");
+    expect(offerSignal.aborted).toBe(true);
+    override = heldBack(`${OFFER}/facts`).override;
+    toggle().click();
+    await settle();
+    press("Close");
+    expect(requests.at(-1)!.call).toBe(`${OFFER}/facts`);
+    expect(requests.at(-1)!.init.signal!.aborted).toBe(true);
+  });
+
+  it("does not ask an earlier connection that was replaced before the page settled", async () => {
+    let settled: () => void = () => undefined;
+    vi.stubGlobal("document", page);
+    controls = setupMemory(
+      { toggle: toggle() as unknown as HTMLButtonElement, panel: page.getElementById("other") as unknown as HTMLElement },
+      { config: () => config, settled: () => new Promise((done) => (settled = done)), closedBecause: () => null, notify: () => undefined },
+    );
+    controls.connectionChanged();
+    const settleFirst = settled;
+    controls.connectionChanged();
+    settleFirst();
+    await settle();
+    expect(calls).toEqual([]);
+    settled();
+    await settle();
+    expect(calls).toEqual([OFFER]);
+  });
+
+  it("does not show the button for the answer of an earlier connection", async () => {
+    const held = heldBack(OFFER);
+    override = held.override;
+    await connect();
+    config = null;
+    await connect();
+    held.answer(200, { session: "owner", can: [] });
+    await settle();
+    expect(toggle().hidden).toBe(true);
+  });
+
+  it("closes and takes the button away when the offer is refused or gone on opening", async () => {
+    for (const code of [401, 403, 404, 501]) {
+      override = null;
+      await connect();
+      override = () => new Response("", { status: code });
+      toggle().click();
+      await settle();
+      expect([panel().hidden, toggle().hidden], String(code)).toEqual([true, true]);
+      expect(notices.at(-1)).toContain("no longer offers its memory");
+    }
+  });
+
+  it("does not open or ask when the server turned plain or went away since", async () => {
+    await connect();
+    for (const changed of [{ ...CONFIG, plain: true }, null]) {
+      config = changed;
+      calls = [];
+      toggle().click();
+      await settle();
+      expect([panel().hidden, calls]).toEqual([true, []]);
+    }
+  });
+
+  it("says when a change fails after closing, and is quiet when it was made", async () => {
+    for (const [code, expected] of [[504, 1], [200, 0]] as const) {
+      override = null;
+      await open();
+      const held = heldBack("DELETE /v1/artybox/memory/facts/f1");
+      override = held.override;
+      await forget(0);
+      expect(sentChanges().length).toBeGreaterThan(0);
+      press("Close");
+      notices = [];
+      held.answer(code);
+      await settle();
+      expect([notices.length, panel().hidden]).toEqual([expected, true]);
+    }
+  });
+});
+
+describe("for a screen reader and other scripts", () => {
+  it("names each button, says whether the panel is open and lets each text choose its direction", async () => {
+    await connect();
+    expect(toggle().attributes.get("aria-expanded")).toBe("false");
+    toggle().click();
+    expect(toggle().attributes.get("aria-expanded")).toBe("true");
+    await settle();
+    const labels = rows()[2].descendants().filter((made) => made.tag === "button").map((made) => made.attributes.get("aria-label"));
+    expect(labels).toEqual(["Edit: Has a cat", "Forget: Has a cat"]);
+    for (const row of rows()) expect(row.find((made) => made.className === "memory-text").attributes.get("dir")).toBe("auto");
+    press("Forget", rows()[2]);
+    expect(rows()[2].find((made) => made.attributes.get("role") === "group").attributes.get("aria-label")).toBe("Forget this?");
+    press("No, keep it");
+    press("Edit", rows()[2]);
+    expect([draft().attributes.get("dir"), draft().attributes.get("aria-label")]).toEqual(["auto", "What it should say"]);
+    press("Close");
+    expect(toggle().attributes.get("aria-expanded")).toBe("false");
+  });
+});
