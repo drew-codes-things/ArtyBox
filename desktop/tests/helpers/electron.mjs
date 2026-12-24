@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const FAKE = "fake:electron";
-const NAMES = ["app", "BrowserWindow", "Menu", "protocol", "safeStorage", "screen", "session", "shell", "Tray"];
+const NAMES = ["app", "BrowserWindow", "Menu", "powerMonitor", "protocol", "safeStorage", "screen", "session", "shell", "Tray"];
 
 export const seen = { windows: [], trays: [], opened: [], quits: 0, switches: [] };
 
@@ -78,7 +78,23 @@ class BrowserWindow extends EventEmitter {
     this.visible = true;
     this.emit("show");
   }
+  showInactive() {
+    this.show();
+  }
   focus() {}
+  getBounds() {
+    const { x, y, width, height } = this.options;
+    return { x, y, width, height };
+  }
+  setBounds(bounds) {
+    Object.assign(this.options, bounds);
+  }
+  setAlwaysOnTop(isOnTop) {
+    this.isOnTop = isOnTop;
+  }
+  setIgnoreMouseEvents(isIgnored) {
+    this.ignoresMouse = isIgnored;
+  }
   hide() {
     this.visible = false;
     this.emit("hide");
@@ -120,6 +136,7 @@ class Tray extends EventEmitter {
   destroy() {}
 }
 
+const MAIN_DISPLAY = { id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
 const app = new EventEmitter();
 Object.assign(app, {
   requestSingleInstanceLock: () => true,
@@ -152,7 +169,12 @@ export const electron = {
     encryptString: (text) => Buffer.from(text).reverse(),
     decryptString: (sealed) => Buffer.from(sealed).reverse().toString(),
   },
-  screen: { getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }] },
+  screen: Object.assign(new EventEmitter(), {
+    getAllDisplays: () => [MAIN_DISPLAY],
+    getPrimaryDisplay: () => MAIN_DISPLAY,
+    getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+  }),
+  powerMonitor: { getSystemIdleTime: () => 0 },
   session: { defaultSession, fromPartition: () => ({ resolveProxy: async () => "DIRECT" }) },
   shell: { openExternal: async (address) => void seen.opened.push(address) },
 };
@@ -166,6 +188,7 @@ registerHooks({
 
 export function freshElectron() {
   app.removeAllListeners();
+  electron.screen.removeAllListeners();
   Object.assign(seen, { windows: [], trays: [], opened: [], quits: 0, switches: [] });
   defaultSession.setProxy = async () => undefined;
   Tray.broken = false;
