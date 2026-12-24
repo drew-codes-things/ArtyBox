@@ -138,6 +138,7 @@ export class Avatar {
   private readonly cover = new ChangeCover(this.root);
   private readonly turnLayer = new PoseLayer();
   private changeClip: THREE.AnimationClip | null = null;
+  private isMoveOfChange = false;
   private settledLoad = 0;
   private attachedItems = new Map<string, THREE.Object3D>();
   private activeAction: THREE.AnimationAction | null = null;
@@ -721,7 +722,9 @@ export class Avatar {
 
   playMove(move: Move): boolean {
     if (!this.vrm || this.reducedMotion || this.bodyHeld || this.isGesturing()) return false;
-    return this.moves.play(move, this.armSpread);
+    if (!this.moves.play(move, this.armSpread)) return false;
+    this.isMoveOfChange = false;
+    return true;
   }
 
   playCuedMove(move: Move): boolean {
@@ -768,7 +771,11 @@ export class Avatar {
 
   private startChangeMotion({ animationId, move, seconds }: OutfitChange): boolean {
     this.changeClip = null;
-    if (move) return this.playMove(fittedTo(move, seconds));
+    this.isMoveOfChange = false;
+    if (move) {
+      this.isMoveOfChange = this.playMove(fittedTo(move, seconds));
+      return this.isMoveOfChange;
+    }
     const clip = animationId === null ? undefined : this.userClips.get(animationId);
     if (!clip || clip.duration <= 0) return false;
     const interrupted = this.clipIsDriving() && this.activeAction!.loop !== THREE.LoopOnce ? this.activeAction!.getClip() : this.returnTo;
@@ -779,9 +786,10 @@ export class Avatar {
   }
 
   private stopChangeMotion(): void {
-    if (this.changeClip === null) this.moves.stop();
-    else if (this.activeAction?.getClip() === this.changeClip) this.returnToEarlierClip();
+    if (this.isMoveOfChange) this.moves.stop();
+    if (this.changeClip !== null && this.activeAction?.getClip() === this.changeClip) this.returnToEarlierClip();
     this.changeClip = null;
+    this.isMoveOfChange = false;
   }
 
   private returnToEarlierClip(): void {

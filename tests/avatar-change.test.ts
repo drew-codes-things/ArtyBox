@@ -264,6 +264,29 @@ describe("a change that is interrupted before the swap", () => {
     expect(avatar.isGesturing()).toBe(true);
   });
 
+  it("leaves a move alone that the change did not start", async () => {
+    const avatar = await dressed();
+    avatar.playMove(BOW);
+    avatar.playChange(changeOf({ cover: "fade" }), vi.fn());
+    run(avatar, 0.5);
+    avatar.setState("speaking");
+    run(avatar, 1);
+    expect(avatar.isGesturing()).toBe(true);
+  });
+
+  it("leaves a move alone that took the place of its own", async () => {
+    const avatar = await dressed();
+    avatar.playChange(changeOf({ move: BOW, seconds: 8 }), vi.fn());
+    run(avatar, 0.5);
+    avatar.playUserClip(CLIP_ID);
+    avatar.stopClips();
+    expect(avatar.playMove(BOW)).toBe(true);
+    run(avatar, 0.5);
+    avatar.setState("speaking");
+    run(avatar, 1);
+    expect(avatar.isGesturing()).toBe(true);
+  });
+
   it("measures the new outfit on an unturned body", async () => {
     const avatar = await dressed();
     const turns: number[] = [];
