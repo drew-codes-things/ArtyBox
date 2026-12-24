@@ -258,6 +258,10 @@ export class MixedReality {
     undo.scene.push(() => surroundings.dispose());
     undo.scene.push(() => sendHome(avatar, home));
     surroundings.anchor.add(avatar.root);
+    avatar.inRoom = true;
+    undo.scene.push(() => {
+      avatar.inRoom = false;
+    });
     const overlay = Boolean(session.domOverlayState?.type);
     let panel: HeadsetPanel | null = null;
     const beams: PointerBeam[] = [];

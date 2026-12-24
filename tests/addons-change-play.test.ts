@@ -176,6 +176,34 @@ describe("changing into an outfit with a change animation", () => {
   });
 });
 
+describe("picking outfits quickly in the room view", () => {
+  it("shows only the last one, whole, after one fade", async () => {
+    const { avatar, browser } = await dressed();
+    avatar.inRoom = true;
+    for (const id of ["hatted", "full", "plain", "full"]) {
+      await browser.chooseOutfit(id);
+      run(avatar, 0.1);
+    }
+    const seen = new Set<string>();
+    for (let frame = 0; frame < 300; frame += 1) {
+      avatar.update(FRAME);
+      seen.add(JSON.stringify(worn(avatar)));
+    }
+    expect([...seen]).toEqual([JSON.stringify(BARE), JSON.stringify(FULL)]);
+    expect([browser.outfitId, avatar.isChanging]).toEqual(["full", false]);
+  });
+
+  it("keeps an outfit that is not on yet when an item is ticked after it", async () => {
+    const { avatar, browser } = await dressed();
+    avatar.inRoom = true;
+    await browser.chooseOutfit("hatted");
+    await browser.toggleItem("scarf", true);
+    expect(worn(avatar)).toEqual(BARE);
+    run(avatar, 2.5);
+    expect([worn(avatar), browser.outfitId]).toEqual([[true, ["scarf", "top-hat"]], "hatted"]);
+  });
+});
+
 describe("a change that is cut short ends in a whole outfit", () => {
   it.each([
     ["speech", (avatar: Avatar) => avatar.setState("speaking")],

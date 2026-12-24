@@ -5,6 +5,7 @@ import { Avatar, CLIP_SPACING_S } from "../src/avatar";
 import { veilShade } from "../src/changecover";
 import { EXAMPLE_MOVES } from "../src/moves/examples";
 import { fittedTo } from "../src/moves/player";
+import { ROOM_FADE_SECONDS } from "../src/roomfade";
 import { exampleFile, installProgressEvent, makeRig, placeholderVrm } from "./helpers/addon-rig";
 
 const FRAME = 1 / 60;
@@ -391,6 +392,84 @@ describe("a change that is interrupted before the swap", () => {
     run(avatar, 0.9);
     avatar.finishChange();
     expect(turns[0]).toBeGreaterThan(0.95);
+  });
+});
+
+describe("a change in the room view", () => {
+  async function inRoom(): Promise<Avatar> {
+    const avatar = await dressed();
+    avatar.inRoom = true;
+    return avatar;
+  }
+
+  it.each([
+    ["a turn", changeOf({ cover: "turn", seconds: 1, swapAt: 0.25 })],
+    ["glitter", changeOf({ cover: "sparkle" })],
+    ["an animation", changeOf({ animationId: CLIP_ID })],
+    ["a move from words", changeOf({ move: BOW })],
+    ["nothing", null],
+  ])("is the same fade in place of %s", async (_what, change) => {
+    const avatar = await inRoom();
+    const seen = new Set<string>();
+    const swap = vi.fn(() => expect(avatar.root.getObjectByName("change-veil")).toBeDefined());
+    let leastFacing = 1;
+    let isGesturing = false;
+    expect(avatar.playChange(change, swap)).toBe(true);
+    run(avatar, ROOM_FADE_SECONDS + 0.1, () => {
+      for (const name of covers(avatar)) seen.add(name);
+      leastFacing = Math.min(leastFacing, facing(avatar));
+      isGesturing ||= avatar.isGesturing();
+    });
+    expect([swap.mock.calls.length, [...seen], isGesturing, covers(avatar)]).toEqual([1, ["change-veil"], false, []]);
+    expect(leastFacing).toBeGreaterThan(0.9);
+  });
+
+  it.each([
+    ["speech", (avatar: Avatar) => avatar.setState("speaking")],
+    ["Stop", (avatar: Avatar) => avatar.stopMove()],
+    ["another pick", (avatar: Avatar) => avatar.finishChange()],
+    ["reduced motion", (avatar: Avatar) => void (avatar.reducedMotion = true)],
+    ["a held body", (avatar: Avatar) => void (avatar.bodyHeld = true)],
+  ])("is not hurried by %s", async (_by, interrupt) => {
+    const avatar = await inRoom();
+    const swap = vi.fn();
+    avatar.playChange(null, swap);
+    interrupt(avatar);
+    run(avatar, ROOM_FADE_SECONDS / 2 - 0.1);
+    expect([swap.mock.calls.length, avatar.isChanging]).toEqual([0, true]);
+    run(avatar, 0.2);
+    expect([swap.mock.calls.length, covers(avatar)]).toEqual([1, ["change-veil"]]);
+  });
+
+  it("is over at once, in the new outfit, when the room is left", async () => {
+    const avatar = await inRoom();
+    const swap = vi.fn();
+    avatar.playChange(null, swap);
+    run(avatar, 0.5);
+    avatar.inRoom = false;
+    expect([swap.mock.calls.length, avatar.isChanging, covers(avatar)]).toEqual([1, false, []]);
+    const next = vi.fn();
+    avatar.playChange(null, next);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("ends the turn of the page when the room is entered", async () => {
+    const avatar = await dressed();
+    const swap = vi.fn();
+    avatar.playChange(changeOf({ cover: "turn" }), swap);
+    run(avatar, 0.7);
+    avatar.inRoom = true;
+    run(avatar, FRAME);
+    expect([swap.mock.calls.length, avatar.isChanging]).toEqual([1, false]);
+    expect(facing(avatar)).toBeGreaterThan(0.9);
+  });
+
+  it("is made at once on a character that goes away", async () => {
+    const avatar = await inRoom();
+    const swap = vi.fn();
+    avatar.playChange(null, swap);
+    avatar.dispose();
+    expect([swap.mock.calls.length, avatar.isChanging]).toEqual([1, false]);
   });
 });
 

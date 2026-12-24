@@ -94,6 +94,8 @@ A change ends at once, in the new outfit, when the character starts to speak, on
 
 A veil starts at most once a second and never appears or goes in under a quarter of a second, so quick changes stay under three flashes a second.
 
+In the room view none of this plays: every change there is the same soft fade of two seconds, also without a `change`, with reduced motion and while the character speaks. Picks made before the swap in its middle are put on together, later ones wait for the next fade.
+
 The stream output shows the movement, the turn and the swap, but not the veil or the glitter. A turn needs a second before the swap and a second after it, as the default has: a quicker one, or one that is cut short, is faster than the stream follows a body, so viewers of the stream see it in at most three steps a second.
 
 You can edit changes under Moves, Outfit changes: pick an outfit or item, choose the movement, length, swap moment and cover, and press Preview change, which leaves the clothes as they are. Save change keeps it in this browser (`localStorage`, `artybox.changes`), by the ids of the character and the outfit or of the item, so another folder with the same ids gets it too. The folder is never written to. Back to the default uses the manifest again.

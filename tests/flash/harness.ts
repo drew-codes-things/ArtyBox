@@ -14,6 +14,7 @@ import { SCENERY_CHOICES, type SceneryChoice } from "../../src/scenery/mood";
 import { seededRandom } from "../../src/scenes/kit";
 import { STARTER_CLIPS } from "../../src/starterpack";
 import { TextTimedSpeech } from "../../src/visemes";
+import { Surroundings } from "../../src/mixed/surroundings";
 import { HOSTILE_PATTERNS, HOSTILE_RATE, HOSTILE_SCREEN, type Pattern } from "./hostile";
 import { FlashMeter, type FlashReport } from "./meter";
 
@@ -228,6 +229,89 @@ for (const cover of COVER_EFFECTS) {
       avatar.applyVisibilityRules(null);
       return report;
     };
+  }
+}
+
+const FACES_FRONT = { white: () => true, black: () => false, "two-sided": (z: number) => z > 0, "two-sided, turned": (z: number) => z <= 0 };
+type Paint = keyof typeof FACES_FRONT;
+const PAINTED_CLOTHES: Record<string, [Paint | null, Paint | null]> = {
+  white: [null, "white"],
+  black: [null, "black"],
+  "white and black": ["white", "black"],
+  "two-sided": ["two-sided", "two-sided, turned"],
+};
+const ROOM_VIEW_SECONDS = 6;
+const FEWEST_ROOM_SWAPS = 3;
+const ROOM_WALLS = [
+  { wall: "white", color: 0xffffff, rates: [1, 4, 10] },
+  { wall: "black", color: 0x000000, rates: [4] },
+];
+const QUICK_TURN = { animationId: null, move: null, seconds: 1, swapAt: 0.25, cover: "turn" } as const;
+
+function clothesMeshes(): THREE.Mesh[] {
+  const { hideMaterials } = withoutClothes();
+  const meshes: THREE.Mesh[] = [];
+  avatar.vrm!.scene.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (mesh.isMesh && [mesh.material].flat().some(({ name }) => hideMaterials.includes(name))) meshes.push(mesh);
+  });
+  return meshes;
+}
+
+function paintClothes(): { wear(paint: Paint | null): void; remove(): void } {
+  const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const { hideMaterials } = withoutClothes();
+  const clothes = clothesMeshes().map((mesh) => ({ mesh, own: mesh.material, painted: Array.isArray(mesh.material) ? mesh.material.map((each) => (hideMaterials.includes(each.name) ? material : each)) : material }));
+  if (clothes.length === 0) throw new Error("the character has no clothes to paint");
+  const wear = (paint: Paint | null): void => {
+    for (const { mesh, own, painted } of clothes) {
+      mesh.material = paint === null ? own : painted;
+      if (paint === null) continue;
+      const places = mesh.geometry.getAttribute("position");
+      const colors = Float32Array.from({ length: places.count * 3 }, (_, at) => (FACES_FRONT[paint](places.getZ(Math.floor(at / 3))) ? 1 : 0));
+      mesh.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    }
+  };
+  const remove = (): void => {
+    wear(null);
+    for (const { mesh } of clothes) mesh.geometry.deleteAttribute("color");
+    material.dispose();
+  };
+  return { wear, remove };
+}
+
+for (const { wall, color, rates } of ROOM_WALLS) {
+  for (const [clothes, outfits] of Object.entries(PAINTED_CLOTHES)) {
+    for (const rate of rates) {
+      scenarios[`room view ${clothes} clothes ${rate} a second by a ${wall} wall`] = async () => {
+        await settle("beach", "off", "full");
+        const paint = paintClothes();
+        const view = room.enterPassthrough();
+        const surroundings = new Surroundings(room.scene);
+        surroundings.anchor.visible = true;
+        surroundings.anchor.add(avatar.root);
+        room.renderer.setClearColor(color, 1);
+        avatar.inRoom = true;
+        let isSecondWorn = false;
+        let swaps = 0;
+        const report = await measure(ROOM_VIEW_SECONDS, every(Math.round(FRAMES_PER_SECOND / rate), () => {
+          const isSecondPicked = !isSecondWorn;
+          avatar.playChange(QUICK_TURN, () => {
+            if (isSecondPicked !== isSecondWorn) swaps += 1;
+            isSecondWorn = isSecondPicked;
+            paint.wear(outfits[isSecondPicked ? 1 : 0]);
+          });
+        }));
+        if (swaps < FEWEST_ROOM_SWAPS) throw new Error(`the clothes changed only ${swaps} times`);
+        avatar.inRoom = false;
+        paint.remove();
+        room.scene.add(avatar.root);
+        surroundings.dispose();
+        view.restoreScene();
+        view.restoreView();
+        return report;
+      };
+    }
   }
 }
 

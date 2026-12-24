@@ -20,7 +20,8 @@ import { PoseFade, PoseLayer } from "./poselayers";
 import type { Move } from "./moves/format";
 import { MovePlayer, fittedTo } from "./moves/player";
 import { ChangeCover } from "./changecover";
-import { OutfitSwap } from "./outfitswap";
+import { OutfitSwap, type CoverFrame } from "./outfitswap";
+import { RoomFade } from "./roomfade";
 import type { OutfitChange } from "./addons/change";
 import { ReactionTrack } from "./reactions";
 import { PHOTO_NEUTRAL_FACE, capturePose, photoFace, restorePose, type PhotoLook, type PhotoPose, type PoseSnapshot } from "./photo";
@@ -147,6 +148,8 @@ export class Avatar {
   private readonly gestureLayer = new PoseLayer();
   private readonly moves = new MovePlayer();
   private readonly swaps = new OutfitSwap();
+  private readonly roomFade = new RoomFade();
+  private isInRoom = false;
   private readonly cover = new ChangeCover(this.root);
   private readonly turnLayer = new PoseLayer();
   private changeClip: THREE.AnimationClip | null = null;
@@ -812,10 +815,23 @@ export class Avatar {
   }
 
   get isChanging(): boolean {
-    return this.swaps.active;
+    return this.swaps.active || this.roomFade.active;
+  }
+
+  get inRoom(): boolean {
+    return this.isInRoom;
+  }
+
+  set inRoom(inRoom: boolean) {
+    this.endChangeAtOnce();
+    this.isInRoom = inRoom;
   }
 
   playChange(change: OutfitChange | null, swap: () => void): boolean {
+    if (this.isInRoom && this.vrm) {
+      this.roomFade.ask(swap);
+      return true;
+    }
     this.finishChange();
     const isAnimated = change !== null && this.canAnimateChange() && (this.startChangeMotion(change) || change.cover !== "none");
     if (isAnimated) this.swaps.begin(change, swap);
@@ -832,6 +848,7 @@ export class Avatar {
 
   private endChangeAtOnce(): void {
     this.finishChange();
+    this.roomFade.finish();
     this.turnLayer.restore();
     this.swaps.clearCover();
     this.cover.remove();
@@ -871,10 +888,18 @@ export class Avatar {
   }
 
   private updateChange(deltaSeconds: number): void {
+    if (this.isInRoom) {
+      this.roomFade.advance(deltaSeconds);
+      this.showCover({ turn: 0, veil: this.roomFade.veil, glitter: false }, deltaSeconds);
+      return;
+    }
     if (this.reducedMotion) this.endChangeAtOnce();
     else if (this.bodyHeld) this.finishChange();
     this.swaps.advance(deltaSeconds);
-    const { frame } = this.swaps;
+    this.showCover(this.swaps.frame, deltaSeconds);
+  }
+
+  private showCover(frame: Readonly<CoverFrame>, deltaSeconds: number): void {
     if (frame.veil > 0) this.cover.show(frame, this.bodyScale() * REFERENCE_BODY_HEIGHT, deltaSeconds);
     else this.cover.remove();
   }

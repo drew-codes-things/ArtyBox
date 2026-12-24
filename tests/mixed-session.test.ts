@@ -58,7 +58,7 @@ function rig(options: Options = {}) {
   const session = new FakeSession(options);
   session.floor = options.floor ?? true;
   const springs = vi.fn();
-  const avatar = { root: new THREE.Group(), lookYaw: 0, vrm: { springBoneManager: { reset: springs } }, verticalExtent: () => ({ bottom: 0.1, top: 1.7 }) };
+  const avatar = { root: new THREE.Group(), lookYaw: 0, inRoom: false, vrm: { springBoneManager: { reset: springs } }, verticalExtent: () => ({ bottom: 0.1, top: 1.7 }) };
   room.scene.add(avatar.root);
   const clock = { now: 1000 };
   const canvas = fakeCanvas();
@@ -440,8 +440,10 @@ describe("leaving", () => {
     test.trigger();
     test.room.camera.position.set(9, 9, 9);
     test.room.camera.quaternion.set(0, 1, 0, 0);
+    expect(test.avatar.inRoom).toBe(true);
     const expectRestored = (): void => {
       expect(test.mixed.active).toBe(false);
+      expect(test.avatar.inRoom).toBe(false);
       expect(test.avatar.root.parent).toBe(test.room.scene);
       expect(test.avatar.root.position.toArray()).toEqual([0.2, 0, 0.1]);
       expect(test.avatar.root.rotation.y).toBeCloseTo(0.5);
