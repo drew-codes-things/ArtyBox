@@ -252,6 +252,18 @@ describe("the full window beside the pet", () => {
     expect(openMics()).toBe(0);
   });
 
+  it("does not open the microphone for a click that reaches it while hidden", async () => {
+    await boot();
+    dom.document.hidden = true;
+    dom.element("handsfree").click();
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+    expect([seen.mics.length, dom.element("handsfree").dataset.state ?? "off"]).toEqual([0, "off"]);
+    dom.document.hidden = false;
+    dom.element("handsfree").click();
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+    expect(openMics()).toBe(1);
+  });
+
   it("carries on with its own chat when the move was called off", async () => {
     const page = await boot();
     dom.element("handsfree").click();
@@ -357,13 +369,14 @@ describe("the pet's own page", () => {
     expect(awake).toBeGreaterThan(50);
     expect(asleep).toBeGreaterThan(5);
     expect(asleep).toBeLessThanOrEqual(10);
+    while ((await drawnWithin(1)) === 0);
     page.look({ activity: "stand", direction: 0, opacity: 1 });
     expect(await drawnWithin(50)).toBeGreaterThan(1);
     page.look({ activity: "nap", direction: 0, opacity: 1 });
     await vi.advanceTimersByTimeAsync(FRAMES_MS);
     await page.tell({ kind: "take", id: 2 });
     page.look({ activity: "stand", direction: 0, opacity: 1 });
-    expect(await page.isDrawing()).toBe(false);
+    expect([await page.isDrawing(), await page.isResting()]).toEqual([false, true]);
   });
 
   it("reports talking, reduced motion and its solid parts", async () => {

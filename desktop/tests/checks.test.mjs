@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connectBridge } from "../src/bridge.mjs";
-import { checkedAnswer, checkedChat, checkedKey, checkedOrigin, checkedPetChange, checkedPetReport, checkedQuestion, checkedStored, MAX_ADDRESS, MAX_CHAT_MESSAGES, MAX_KEY, MAX_QUESTION, MAX_SOLID_BOXES, MAX_STORED_ENTRIES, MAX_STORED_TEXT } from "../src/checks.mjs";
+import { checkedAnswer, checkedChat, checkedKey, checkedOrigin, checkedPetChange, checkedPetReport, checkedQuestion, checkedStored, MAX_ADDRESS, MAX_CHAT_MESSAGES, MAX_CHAT_TEXT, MAX_KEY, MAX_MODEL, MAX_QUESTION, MAX_SOLID_BOXES, MAX_STORED_ENTRIES, MAX_STORED_TEXT } from "../src/checks.mjs";
 
 const NOT_TEXT = [undefined, null, 7, {}, ["https://a.example"], true];
 
@@ -137,4 +137,12 @@ test("what a page stored is a few short names with text", () => {
   assert.deepEqual(checkedStored({ "artybox.portrait": "1", "artybox.model": "" }), { "artybox.portrait": "1", "artybox.model": "" });
   const crowd = Object.fromEntries(Array.from({ length: MAX_STORED_ENTRIES + 1 }, (_none, index) => [`name ${index}`, ""]));
   for (const odd of [null, undefined, "x", ["x"], { a: 1 }, { a: "x".repeat(MAX_STORED_TEXT + 1) }, crowd]) assert.throws(() => checkedStored(odd));
+});
+
+test("a moved chat has a limit for each message and for the model's name", () => {
+  const chat = (content, model) => ({ messages: [{ role: "user", content }], listens: false, isMuted: false, model, key: null });
+  const longest = chat("x".repeat(MAX_CHAT_TEXT), "m".repeat(MAX_MODEL));
+  assert.deepEqual(checkedChat(longest), longest);
+  assert.throws(() => checkedChat(chat("x".repeat(MAX_CHAT_TEXT + 1), "arty")), /longer than/);
+  assert.throws(() => checkedChat(chat("hi", "m".repeat(MAX_MODEL + 1))), /longer than/);
 });

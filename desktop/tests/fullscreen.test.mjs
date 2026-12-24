@@ -104,3 +104,41 @@ test("a Mac keeps full-screen programs apart, and Wayland tells nothing", async 
   assert.equal(stateOn("darwin"), "no");
   assert.equal(stateOn("linux", "wayland"), "unknown");
 });
+
+test("an X11 answer that comes after the end of the watch starts no new look", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const answer = Promise.withResolvers();
+  let looks = 0;
+  const run = () => ((looks += 1), answer.promise);
+  const watch = watchFullScreen({ platform: "linux", windowSystem: "x11", onChange: assert.fail, run });
+  watch.stop();
+  answer.resolve({ stdout: "" });
+  await settle();
+  context.mock.timers.tick(LOOK_EVERY_MS * 3);
+  await settle();
+  assert.deepEqual([looks, watch.state()], [1, "unknown"]);
+});
+
+function windowsWatch() {
+  const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), kill: () => undefined });
+  const changes = [];
+  const watch = watchFullScreen({ platform: "win32", onChange: () => changes.push(watch.state()), start: () => child });
+  return { child, changes, watch };
+}
+
+test("a Windows helper that cannot start makes the answer unknown instead of ending the app", async () => {
+  const { child, changes, watch } = windowsWatch();
+  child.stdout.write("0 5\r\n");
+  await watch.known;
+  child.emit("error", new Error("ENOENT"));
+  assert.deepEqual([changes, watch.state()], [["no", "unknown"], "unknown"]);
+});
+
+test("what the Windows helper says after the end of the watch changes nothing", async () => {
+  const { child, changes, watch } = windowsWatch();
+  child.stdout.write("0 5\r\n");
+  await watch.known;
+  watch.stop();
+  child.emit("exit");
+  assert.deepEqual([changes, watch.state()], [["no"], "no"]);
+});

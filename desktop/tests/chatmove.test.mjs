@@ -88,3 +88,20 @@ test("a second move waits its turn by being refused, then works", async () => {
   assert.deepEqual(names(), ["full stops", "pet starts", "pet stops", "full starts"]);
   assert.deepEqual([...listening], ["full"]);
 });
+
+test("a move leaves no clock running behind it", async (context) => {
+  const running = new Set();
+  const { setTimeout: start, clearTimeout: stop } = globalThis;
+  context.mock.method(globalThis, "setTimeout", (...given) => {
+    const timer = start(...given);
+    running.add(timer);
+    return timer;
+  });
+  context.mock.method(globalThis, "clearTimeout", (timer) => {
+    running.delete(timer);
+    stop(timer);
+  });
+  const { full, pet } = rig({ petStart: refuses("no microphone") });
+  await new ChatMover({ waitMs: WAIT_MS }).move(full, pet);
+  assert.equal(running.size, 0);
+});

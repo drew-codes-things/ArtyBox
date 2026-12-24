@@ -4,7 +4,7 @@ import { afterEach, beforeEach, mock, test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { CHAT_MOVE_WAIT_MS } from "../src/chatmove.mjs";
 import { NAP_AFTER_SECONDS, parsePetSwitches, petSupport } from "../src/petrules.mjs";
-import { MOVE_SETTLES_MS, NAP_TICK_MS, PetWindow, TICK_MS } from "../src/petwindow.mjs";
+import { MOVE_SETTLES_MS, NAP_TICK_MS, PET_LOOK, PetWindow, TICK_MS } from "../src/petwindow.mjs";
 import { madeUpChat } from "./helpers/petpage.mjs";
 
 const AREA = { x: 0, y: 0, width: 1920, height: 1040 };
@@ -297,7 +297,7 @@ test("the pet names the chat its page gave, or the one it rests with", async () 
 });
 
 test("a napping pet looks around less often, and at full pace again once awake", async () => {
-  const { pet, state, pass, look } = await opened({ habits: { naps: true, walks: true } });
+  const { pet, window, state, pass, look } = await opened({ habits: { naps: true, walks: true } });
   let looks = 0;
   pet.senses.mouse = () => ((looks += 1), FAR);
   const looksWithin = (ms) => {
@@ -311,22 +311,20 @@ test("a napping pet looks around less often, and at full pace again once awake",
   assert.equal(look().activity, "nap");
   assert.equal(looksWithin(10 * NAP_TICK_MS), 10);
   state.idle = 0;
+  const { x } = window.bounds;
   pass(NAP_TICK_MS);
   assert.equal(look().activity, "walk");
+  assert.equal(window.bounds.x, x);
   assert.equal(looksWithin(1000), 1000 / TICK_MS);
 });
 
-test("a napping pet wakes at once when spoken to, without a jump", async () => {
-  const { pet, window, state, pass, look } = await opened({ habits: { naps: true, walks: true } });
+test("a napping pet wakes at once when spoken to", async () => {
+  const { pet, state, pass, look } = await opened({ habits: { naps: true, walks: true } });
   state.idle = 9000;
   pass(NAP_AFTER_SECONDS * 1000 + NAP_TICK_MS);
   assert.equal(look().activity, "nap");
-  const { x } = window.bounds;
   pet.hear({ ...QUIET, isTalking: true });
   assert.equal(look().activity, "stand");
-  pet.hear(QUIET);
-  pass(TICK_MS);
-  assert.ok(Math.abs(window.bounds.x - x) <= 2);
 });
 
 test("a hidden pet stays still when its page speaks up", async () => {
@@ -339,4 +337,30 @@ test("a hidden pet stays still when its page speaks up", async () => {
   pet.hear({ ...QUIET, isTalking: true });
   pass(1000);
   assert.equal(window.webContents.looks.length, length);
+});
+
+test("the pet's window cannot be made to fill the screen, grow or shrink", () => {
+  const { fullscreenable, maximizable, minimizable, resizable } = PET_LOOK;
+  assert.deepEqual([fullscreenable, maximizable, minimizable, resizable], [false, false, false, false]);
+});
+
+test("a pet counts as shown only while its window can be seen", async () => {
+  const { pet, window } = await opened();
+  assert.equal(pet.isShown(), true);
+  window.minimized = true;
+  assert.equal(pet.isShown(), false);
+  Object.assign(window, { minimized: false, visible: false });
+  assert.equal(pet.isShown(), false);
+  const unopened = rig();
+  unopened.window.visible = true;
+  assert.equal(unopened.pet.isShown(), false);
+});
+
+test("a place that Wayland makes up is neither believed nor kept", async () => {
+  const { pet, window, state, pass } = await opened({ support: petSupport({ platform: "linux", windowSystem: "wayland" }) });
+  window.bounds = { ...window.bounds, x: 5, y: 5 };
+  pass(MOVE_SETTLES_MS * 2);
+  assert.deepEqual(state.saved, []);
+  pet.keepPlace();
+  assert.deepEqual(state.saved, [PLACE]);
 });

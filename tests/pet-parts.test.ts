@@ -66,6 +66,19 @@ describe("moving the chat", () => {
     expect(answers).toEqual([]);
   });
 
+  it("does not take a change that leaves the window hidden for being shown", async () => {
+    vi.useFakeTimers();
+    const page = Object.assign(new FakeTarget(), { hidden: true });
+    let shown: boolean | null = null;
+    void untilShown(page as unknown as Document).then((answer) => (shown = answer));
+    page.dispatch("visibilitychange");
+    await vi.advanceTimersByTimeAsync(SHOW_WAIT_MS - 1);
+    expect(shown).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(shown).toBe(false);
+    vi.useRealTimers();
+  });
+
   it("waits for a window that is just being shown, but not for ever", async () => {
     vi.useFakeTimers();
     const page = Object.assign(new FakeTarget(), { hidden: true });

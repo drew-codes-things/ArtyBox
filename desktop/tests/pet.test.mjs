@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { electron, freshElectron, seen, sessionOf } from "./helpers/electron.mjs";
@@ -317,4 +321,60 @@ test("a full page that does not say what it stored keeps its chat, and no pet op
   await settled();
   assert.deepEqual([petWindows().length, saved().isOpen, fullPage.kinds()], [0, false, []]);
   assert.match(fullPage.settings.at(-1).problem, /could not open.*did not answer/);
+});
+
+test("a shown pet may not listen once its chat is on the way back", async () => {
+  const { fullPage, pages } = await start({ pet: { isOpen: true } });
+  const [pet] = petWindows();
+  assert.equal(mayListen(pet), true);
+  pages[0].answers.take = () => "nothing";
+  await fullPage.call("pet:change", "isOpen", false);
+  await settled();
+  assert.deepEqual([pet.isVisible(), mayListen(pet), isOffered(pet)], [true, false, false]);
+});
+
+test("a pet that holds the chat may not listen while it cannot be seen", async () => {
+  await start({ pet: { isOpen: true } });
+  const [pet] = petWindows();
+  pet.minimized = true;
+  assert.deepEqual([mayListen(pet), isOffered(pet)], [false, false]);
+  pet.minimized = false;
+  assert.equal(mayListen(pet), true);
+});
+
+test("a pet whose window never loads leaves no window behind", async () => {
+  const { fullPage } = await start();
+  electron.BrowserWindow.prototype.loadURL = async function fail(url) {
+    await loadURL.call(this, url);
+    throw new Error("ERR_FAILED");
+  };
+  await fullPage.call("pet:change", "isOpen", true);
+  await settled();
+  assert.deepEqual([petWindows().length, saved().isOpen], [0, false]);
+  assert.match(fullPage.settings.at(-1).problem, /could not open.*ERR_FAILED/);
+});
+
+test("quitting ends the helper that watches for full-screen programs", async (context) => {
+  const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), kills: 0, kill: () => (child.kills += 1) });
+  context.mock.method(childProcess, "spawn", () => child);
+  syncBuiltinESMExports();
+  context.after(() => {
+    context.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+  const starting = start({ pet: { isOpen: true } });
+  child.stdout.write("0 5\r\n");
+  await starting;
+  await settled();
+  assert.deepEqual([petWindows().length, child.kills], [1, 0]);
+  electron.app.emit("will-quit");
+  assert.equal(child.kills, 1);
+});
+
+test("what a page says about the pet is checked before it is used", async () => {
+  const { fullPage, pages } = await start({ pet: { isOpen: true } });
+  for (const [name, value] of [["bounds", { x: 1 }], ["walks", "yes"], ["size", "huge"]]) assert.throws(() => fullPage.call("pet:change", name, value));
+  assert.equal((await fullPage.call("pet:read")).switches.walks, false);
+  for (const report of [null, { isTalking: "yes", isMotionReduced: false, solid: [] }, { isTalking: false, isMotionReduced: false, solid: [{ x: "0" }] }]) assert.throws(() => pages[0].call("pet:report", report));
 });

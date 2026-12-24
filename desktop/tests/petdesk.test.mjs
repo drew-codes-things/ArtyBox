@@ -238,3 +238,18 @@ test("opening the pet again hands it the stranded chat, not an empty one", async
   assert.equal(desk.isHere("pet"), true);
   assert.deepEqual(lastGiven(), madeUpChat({ messages: [], model: "first", listens: false }));
 });
+
+test("a pet lost while the app quits is left alone", async () => {
+  const { desk, state, petPlace, names, problems } = rig();
+  await desk.refresh();
+  state.isQuitting = true;
+  await desk.petIsGone(petPlace);
+  assert.deepEqual([names(), state.isWanted, problems], [["full gives", "pet gets"], true, []]);
+});
+
+test("a pet that failed may not listen while it is being closed", async () => {
+  const seen = [];
+  const { desk, listeners } = rig({ pet: { receive: refuses("no microphone"), discard: async () => void seen.push(listeners()) } });
+  await desk.refresh();
+  assert.deepEqual(seen, [[]]);
+});

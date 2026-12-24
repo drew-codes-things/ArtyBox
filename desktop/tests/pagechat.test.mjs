@@ -162,3 +162,10 @@ test("a page cannot fill the settings with an endless reason", async () => {
   assert.equal(await reasonAfter(1, "x".repeat(MAX_PROBLEM)), "x".repeat(MAX_PROBLEM));
   assert.match(await reasonAfter(2, "x".repeat(MAX_PROBLEM + 1)), /longer than/);
 });
+
+test("a window that is already gone needs no ending", async () => {
+  const { contents, microphone } = rig({ isMicrophoneOn: true });
+  contents.isDestroyed = () => true;
+  await microphone.endPage();
+  assert.equal(contents.crashes, 0);
+});
