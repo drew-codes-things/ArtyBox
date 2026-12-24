@@ -13,6 +13,7 @@ export interface HealthLightDeps {
   config(): RoomConfig | null;
   soundBlocked(): boolean;
   unlockAudio(): void;
+  signedOut?(): void;
 }
 
 export interface HealthLight {
@@ -54,7 +55,9 @@ export function setupHealthLight(deps: HealthLightDeps): HealthLight {
     const version = ++latest;
     health.setSoundBlocked(deps.soundBlocked());
     const brain = await probeBrain(deps.config(), undefined, deps.signIn);
-    if (version === latest) health.setBrain(brain);
+    if (version !== latest) return;
+    health.setBrain(brain);
+    if (brain === "signed-out") deps.signedOut?.();
   };
   deps.button.addEventListener("click", () => {
     const open = deps.panel.hidden;

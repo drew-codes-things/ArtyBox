@@ -21,6 +21,20 @@ export const SPEECH_PATH = "/v1/speech";
 export const JOBS_PATH = "/v1/artybox/jobs";
 export const JOB_TRIGGER = /\bbackground job\b/i;
 export const JOB_KEEP_MS = 30000;
+export const MEMORY_PATH = "/v1/artybox/memory";
+const FACT_PATH = /^\/v1\/artybox\/memory\/facts\/([A-Za-z0-9_-]+)$/;
+const QUOTED_VERSION = /^"([A-Za-z0-9._-]{1,128})"$/;
+const REFUSED_CHARACTERS = /[\p{Cs}\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200B\u200E\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/u;
+const LINE_BREAKS = /\s*[\n\t]\s*/g;
+const OWNER_APPS = ["iphone", "android", "desktop", "web"];
+const UNSEEN_CHARACTERS = /[\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]+/gu;
+export const MAX_FACT_LENGTH = 2000;
+export const UNDO_KEEP_MS = 10 * 60 * 1000;
+export const EXAMPLE_FACTS = [
+  { id: "fact_1", entity: "Sam", text: "Prefers tea to coffee.", learned_at: "2026-12-03T18:20:00Z", source: "picked out of a chat" },
+  { id: "fact_2", entity: "Sam", text: "Has a cat called Biscuit.", learned_at: "2026-11-21T09:05:00Z", source: "saved by Arty with its memory tools" },
+  { id: "fact_3", entity: "Biscuit", text: "Is afraid of the vacuum cleaner." },
+];
 const TONE_RATE = 8000;
 const TONE_HZ = 220;
 const TONE_LEVEL = 0.3;
@@ -28,8 +42,8 @@ const WAV_HEADER_BYTES = 44;
 const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
 
 const CORS_BASE = {
-  "Access-Control-Allow-Headers": "authorization, content-type, accept",
-  "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+  "Access-Control-Allow-Headers": "authorization, content-type, accept, if-match, x-arty-via",
+  "Access-Control-Allow-Methods": "POST, GET, PATCH, DELETE, OPTIONS",
   Vary: "Origin",
 };
 
@@ -142,6 +156,88 @@ async function answerStop(request, response, cors, turnId, { apiKey, stops }) {
   response.writeHead(200, { ...cors, "Content-Type": "application/json" }).end(JSON.stringify({ stopped: true }));
 }
 
+function sendJson(response, cors, status, body) {
+  response.writeHead(status, { ...cors, "Content-Type": "application/json", "Cache-Control": "private, no-store" }).end(JSON.stringify(body));
+}
+
+function memoryError(status, message) {
+  return [status, { error: { message } }];
+}
+
+function textProblem(text) {
+  if (typeof text !== "string" || !text.replace(UNSEEN_CHARACTERS, "")) return "text is missing";
+  if ([...text].length > MAX_FACT_LENGTH) return "text is too long";
+  return REFUSED_CHARACTERS.test(text) ? "text holds a character that is not allowed" : null;
+}
+
+export function createFakeMemory(facts, session, now = Date.now) {
+  let versions = 0;
+  let undos = 0;
+  let undoable = null;
+  const nextVersion = () => `v${(versions += 1)}`;
+  const kept = facts.map((fact) => ({ ...fact, version: fact.version ?? nextVersion() }));
+  const indexOf = (id) => kept.findIndex((fact) => fact.id === id);
+  const undoFor = (before, at, versionAfter) => {
+    undoable = { undo: `undo_${(undos += 1)}`, before, at, versionAfter, until: now() + UNDO_KEEP_MS };
+    return [200, { undo: undoable.undo }];
+  };
+
+  function answerUndo(undo) {
+    if (!undoable || undoable.undo !== undo || now() > undoable.until) return memoryError(404, "that can no longer be undone");
+    const { before, at, versionAfter } = undoable;
+    const index = indexOf(before.id);
+    undoable = null;
+    if (kept[index]?.version !== versionAfter) return memoryError(409, "the fact changed meanwhile");
+    kept.splice(index < 0 ? at : index, index < 0 ? 0 : 1, { ...before, version: nextVersion() });
+    return [200, {}];
+  }
+
+  function answerChange(method, path, body, match) {
+    if (method === "POST" && path === `${MEMORY_PATH}/undo`) return answerUndo(body?.undo);
+    const index = indexOf(FACT_PATH.exec(path)?.[1]);
+    if (index < 0) return memoryError(404, "not found");
+    if (method !== "DELETE" && method !== "PATCH") return memoryError(405, "not offered");
+    const version = QUOTED_VERSION.exec(match ?? "")?.[1];
+    if (!version) return memoryError(428, "the version is missing");
+    const before = { ...kept[index] };
+    if (version !== before.version) return memoryError(412, "the fact changed meanwhile");
+    if (method === "DELETE") {
+      kept.splice(index, 1);
+      return undoFor(before, index, undefined);
+    }
+    const problem = textProblem(body?.text);
+    if (problem) return memoryError(400, problem);
+    const text = body.text.trim().replace(LINE_BREAKS, " ");
+    if (text === before.text) return [200, {}];
+    if (kept.some((fact) => fact.entity === before.entity && fact.text === text)) return memoryError(409, "that is already saved under this name");
+    kept[index] = { ...before, text, version: nextVersion() };
+    return undoFor(before, index, kept[index].version);
+  }
+
+  return {
+    facts: () => kept.map((fact) => ({ ...fact })),
+    answer(method, path, body, match, isOwners = session === "owner") {
+      if (method === "GET" && path === MEMORY_PATH) return [200, isOwners ? { session: "owner", can: ["edit", "forget"] } : { session: "other", can: [] }];
+      if (!isOwners) return memoryError(403, "not the owner's session");
+      if (method === "GET" && path === `${MEMORY_PATH}/facts`) return [200, { facts: kept }];
+      return answerChange(method, path, body, match);
+    },
+  };
+}
+
+async function answerMemory(request, response, cors, { apiKey, memory, session }) {
+  if (apiKey && request.headers.authorization !== `Bearer ${apiKey}`) return sendJson(response, cors, 401, { error: { message: "bad key" } });
+  let body = null;
+  try {
+    const raw = await readBody(request);
+    body = raw ? JSON.parse(raw) : null;
+  } catch {
+    return sendJson(response, cors, 400, { error: { message: "bad json" } });
+  }
+  const isNamed = !apiKey || OWNER_APPS.includes(request.headers["x-arty-via"]);
+  return sendJson(response, cors, ...memory.answer(request.method, request.url, body, request.headers["if-match"], session === "owner" && isNamed));
+}
+
 export function createFakeBrain({
   apiKey = process.env.FAKE_BRAIN_KEY ?? "",
   delayMs = Number(process.env.FAKE_BRAIN_DELAY_MS ?? 60),
@@ -149,11 +245,15 @@ export function createFakeBrain({
   speakMsPerChar = Number(process.env.FAKE_BRAIN_SPEAK_MS_PER_CHAR ?? 0),
   toolHoldMs = 0,
   jobStepMs = Number(process.env.FAKE_BRAIN_JOB_STEP_MS ?? 5000),
+  hasMemory = process.env.FAKE_BRAIN_MEMORY !== "0",
+  facts = EXAMPLE_FACTS,
+  session = process.env.FAKE_BRAIN_SESSION ?? "owner",
 } = {}) {
   const requests = [];
   const speeches = [];
   const stops = [];
   const jobs = [];
+  const memory = createFakeMemory(facts, session);
   const stats = { aborted: 0 };
   const server = createServer(async (request, response) => {
     const cors = corsHeaders(request.headers.origin);
@@ -173,6 +273,10 @@ export function createFakeBrain({
       }
       response.writeHead(200, { ...cors, "Content-Type": "application/json", "Cache-Control": "private, no-store" });
       response.end(JSON.stringify({ jobs: listJobs(jobs, Date.now(), jobStepMs) }));
+      return;
+    }
+    if (hasMemory && (request.url === MEMORY_PATH || request.url?.startsWith(`${MEMORY_PATH}/`))) {
+      await answerMemory(request, response, cors, { apiKey, memory, session });
       return;
     }
     const speaks = speakMsPerChar > 0 && request.method === "POST" && request.url === SPEECH_PATH;
@@ -238,7 +342,7 @@ export function createFakeBrain({
     response.write("data: [DONE]\n\n");
     response.end();
   });
-  return { server, requests, stats, speeches, stops, jobs };
+  return { server, requests, stats, speeches, stops, jobs, memory };
 }
 
 const invokedDirectly = process.argv[1] === fileURLToPath(import.meta.url);

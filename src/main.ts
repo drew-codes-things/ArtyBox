@@ -39,6 +39,7 @@ import { Room } from "./room";
 import { bindScenery, storedScenery } from "./scenery/control";
 import { followViewport } from "./visiblearea";
 import {
+  ARTY_APP_SETTINGS_KEY,
   MISSING_VRM_NOTICE,
   authMode,
   characterPath,
@@ -53,6 +54,7 @@ import {
   type HostedVrm,
 } from "./hosted";
 import { ownAvatarAllowance } from "./allowance";
+import { appNameOf } from "./appname";
 import { CHARACTER_CHOICE_KEY, CharacterStage, characterChoices, chosenCharacter, folderOutfitRules, folderOutfits } from "./characters";
 import { OutfitAsk } from "./cues/outfitask";
 import { FolderWardrobe, type FolderOutfitChoice } from "./folderwardrobe";
@@ -64,7 +66,7 @@ import { ActivityTracker, watchActivity, watchOffline } from "./activity";
 import { StatusBadge } from "./statusbadge";
 import { wireTouch } from "./touch";
 import { PhotoMode } from "./photomode";
-import { mayTouch, photoStageFor } from "./stagerules";
+import { mayTouch, photoStageFor, whyMemoryStaysClosed } from "./stagerules";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
 import { HeardLine, heardInFilm } from "./together/heardline";
@@ -75,6 +77,7 @@ import type { VisibilityRules } from "./addons/outfit";
 import { setupStream } from "./mirror/controls";
 import type { Move } from "./moves/format";
 import { setupMoves } from "./moves/panel";
+import { setupMemory } from "./memory/panel";
 import type { ChatMessage } from "./brain";
 import { sampleLights } from "./mirror/lights";
 import { MixedReality } from "./mixed/session";
@@ -95,6 +98,7 @@ const AUTH_MODE = authMode(HOSTED, window.location.search);
 const SHELL = HOSTED ? null : shellBridge(window as unknown as Record<string, unknown>);
 const PET_BRIDGE = SHELL ? petBridge(window as unknown as Record<string, unknown>) : null;
 const IS_PET = isPetView(PET_BRIDGE, window.location.search);
+const APP_NAME = appNameOf(AUTH_MODE, window as unknown as Record<string, unknown>);
 const OWN_AVATARS = ownAvatarAllowance(AUTH_MODE, window as unknown as Record<string, unknown>);
 const BYTES_PER_MB = 1024 * 1024;
 const HOSTED_REFUSED_NOTICE = "Arty refused the key, so the character was not loaded.";
@@ -284,6 +288,7 @@ const photo = new PhotoMode(
     stage: () => photoStageFor(portraitOnly.value || mixed.active, stage),
     restoreOrbit: (orbit) => stage?.room.setOrbit(orbit),
     notice: showNotice,
+    entering: () => memory.closePanel(),
   },
 );
 const reducedMotion = { value: storedFlag(REDUCED_MOTION_KEY, prefersReducedMotion()) };
@@ -332,11 +337,13 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
   } catch (error) {
     if (isKeyRefusal(error) && !mayPromptForKey(AUTH_MODE)) {
       handsFree?.off();
+      memory.closePanel();
       window.setTimeout(() => showNotice(NATIVE_REFUSED_NOTICE), 0);
     } else if (isKeyRefusal(error)) {
       forgetKey(sessionKeys);
       if (config) config = { ...config, apiKey: "" };
       jobHelper?.connectionChanged();
+      memory.connectionChanged();
       window.setTimeout(() => {
         if (promptForKey()) showNotice(KEY_SAVED_NOTICE);
       }, 0);
@@ -357,6 +364,7 @@ const light = setupHealthLight({
   config: () => config,
   soundBlocked: () => audio.isBlocked(),
   unlockAudio: () => audio.unlock(),
+  signedOut: () => memory.closePanel(),
 });
 
 function voiceKey(): string | null {
@@ -406,6 +414,17 @@ const streamOutput = setupStream(
     lights: () => (stage && !mixed.active ? sampleLights(stage.room.scene) : undefined),
     hidesFacing: () => mixed.active,
     advanceUnseen: () => advance(performance.now(), false),
+    notify: showNotice,
+    switchedOn: () => memory.closePanel(),
+  },
+);
+
+const memory = setupMemory(
+  { toggle: element<HTMLButtonElement>("memory-toggle"), panel: element("memory-panel") },
+  {
+    config: () => config && { ...config, via: APP_NAME },
+    settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS),
+    closedBecause: () => whyMemoryStaysClosed({ inRoom: presence.inRoom, photoActive: photo.active, streaming: streamOutput.isOn() }),
     notify: showNotice,
   },
 );
@@ -1149,6 +1168,7 @@ function quietDown(): void {
   streamOutput.closePanel();
   moves.closePanel();
   petSettings?.close();
+  memory.closePanel();
   together?.close();
   handsFree?.off();
   stopReply("exit");
@@ -1335,6 +1355,7 @@ function wireControls(): void {
     dom.toolsToggle.setAttribute("aria-expanded", String(open));
     if (!open) return;
     continuing.menuOpened();
+    memory.lookAgain();
     void fillModelChoices();
   });
   dom.reduced.addEventListener("change", () => setReducedMotion(dom.reduced.checked));
@@ -1405,6 +1426,7 @@ function wireControls(): void {
       streamOutput.closePanel();
       moves.closePanel();
       petSettings?.close();
+      memory.closePanel();
     }
   });
   dom.exit.addEventListener("click", () => browser.leaveRoom());
@@ -1416,6 +1438,9 @@ function wireControls(): void {
   window.addEventListener("resize", resizeStage);
   followViewport(window.visualViewport, resizeStage);
   window.addEventListener("pagehide", () => conversation.stop("exit"));
+  window.addEventListener("storage", ({ key }) => {
+    if (key === null || key === ARTY_APP_SETTINGS_KEY) memory.connectionChanged();
+  });
 }
 
 type ConnectionEdit = "saved" | "forgotten" | "cancelled";
@@ -1423,6 +1448,7 @@ type ConnectionEdit = "saved" | "forgotten" | "cancelled";
 function useKey(apiKey: string): void {
   if (config) config = { ...config, apiKey };
   jobHelper?.connectionChanged();
+  memory.connectionChanged();
 }
 
 function promptForKey(): boolean {
@@ -1536,11 +1562,13 @@ async function connect(): Promise<void> {
     void light.check();
   }
   jobHelper?.connectionChanged();
+  memory.connectionChanged();
 }
 
 async function changeConnection(): Promise<void> {
   const outcome = editConnection();
   if (outcome === "cancelled") return;
+  memory.closePanel();
   if (outcome === "forgotten") {
     handsFree?.off();
     resetModelConversation();
@@ -1549,6 +1577,7 @@ async function changeConnection(): Promise<void> {
     dom.aiModel.disabled = true;
     showNotice(FORGOTTEN_NOTICE);
     jobHelper?.connectionChanged();
+    memory.connectionChanged();
     void light.check();
     return;
   }

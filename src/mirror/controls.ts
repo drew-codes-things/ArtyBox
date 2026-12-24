@@ -27,9 +27,11 @@ export interface StreamHost {
   hidesFacing(): boolean;
   advanceUnseen(): void;
   notify(message: string): void;
+  switchedOn?(): void;
 }
 
 export interface StreamControls {
+  isOn(): boolean;
   tick(): void;
   replyStarted(): void;
   spoke(text: string): void;
@@ -172,6 +174,7 @@ export function setupStream(elements: StreamElements, host: StreamHost): StreamC
       }
       publisher = next;
       gate.switchOn();
+      host.switchedOn?.();
       say("On. Waiting for the character view.");
       followVisibility();
       showState();
@@ -245,6 +248,7 @@ export function setupStream(elements: StreamElements, host: StreamHost): StreamC
   switchOff();
 
   return {
+    isOn: () => gate.on,
     tick: () => publisher?.publish(snapshot()),
     replyStarted: () => gate.replyStarted(),
     spoke: (text) => gate.spoke(text),

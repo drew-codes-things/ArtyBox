@@ -151,6 +151,12 @@ While background jobs or agents run, a small second character appears above the 
 
 It needs a server that sends the job list described in [docs/jobs.md](docs/jobs.md). The Arty brain sends it; one from before 22 December 2026 does not, so with it nothing is shown. Plain chat servers are never asked.
 
+### Memory
+
+**Memory** in the menu lists what Arty remembers about you, with a search box and, when Arty says so, when and from what each fact was learned. **Edit** and **Forget** ask before anything is sent, and **Undo** appears when Arty offers it. The list is read from Arty each time you open it and nothing is kept on the device after you close it. If a fact changed meanwhile, nothing is overwritten and you see the newer text beside yours. The list closes when the session is no longer yours. It cannot be opened in a shared or guest session, while stream output is on or in photo mode.
+
+The button is only there when the connected server offers the routes in [docs/memory.md](docs/memory.md). Those routes are a proposal and have been tried with the fake brain only. Plain chat servers are never asked.
+
 ### Status light
 
 The light next to the title is green when everything needed works. Otherwise it shows "!", and pressing it says what is wrong and what to do: no brain address, the brain cannot be reached, signed out (key refused), the microphone blocked, missing, muted or disconnected, speech recognition not working, the voice service not answering or not set up, or the browser blocking sound. The brain is checked with `GET /v1/models` (`GET /v1/artybox/characters` inside the Arty apps, which add the key only on some paths) when the page connects, every 30 s while it is visible, after a failed reply and when you press the light. Microphone and voice problems are noticed when you use them.
@@ -256,7 +262,7 @@ In plain mode chat streams through `POST /v1/chat/completions` as usual, and the
 
 ## Fake brain
 
-`scripts/fake-brain.mjs` is a tiny Node server that streams a canned reply word by word in the same SSE format. It answers CORS only for http://127.0.0.1 and http://localhost origins and rejects bodies over 1 MB. A message containing "check", "weather" or "look up" first emits a tool call so the checking gesture can be seen. Options by environment: `PORT` (8787), `FAKE_BRAIN_KEY` (require this Bearer key), `FAKE_BRAIN_DELAY_MS` (60), `FAKE_BRAIN_JOB_STEP_MS` (5000). A message containing "feelings" or "emotions" gets a reply with example tags and events. A message containing "background job" starts an example job on `GET /v1/artybox/jobs`; add "question", "approve" or "fail" to see those states. It never contacts a real server.
+`scripts/fake-brain.mjs` is a tiny Node server that streams a canned reply word by word in the same SSE format. It answers CORS only for http://127.0.0.1 and http://localhost origins and rejects bodies over 1 MB. A message containing "check", "weather" or "look up" first emits a tool call so the checking gesture can be seen. Options by environment: `PORT` (8787), `FAKE_BRAIN_KEY` (require this Bearer key), `FAKE_BRAIN_DELAY_MS` (60), `FAKE_BRAIN_JOB_STEP_MS` (5000), `FAKE_BRAIN_MEMORY` (0 leaves out the memory routes), `FAKE_BRAIN_SESSION` (`owner`; `guest` or `shared` keeps the memory closed). It remembers three made-up facts, and changes to them last until it stops. A message containing "feelings" or "emotions" gets a reply with example tags and events. A message containing "background job" starts an example job on `GET /v1/artybox/jobs`; add "question", "approve" or "fail" to see those states. It never contacts a real server.
 
 ---
 
