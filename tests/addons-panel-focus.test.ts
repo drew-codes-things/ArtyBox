@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderLibrary, type PanelActions, type PanelView } from "../src/addons/panel";
 import { emptyLibrary } from "../src/addons/library";
+import { DEFAULT_ATTACH } from "../src/addons/manifest";
 import { fakeFile } from "./helpers/addon-files";
 import { SmallElement, installSmallPage } from "./helpers/small-dom";
 
@@ -47,6 +48,7 @@ function view(loading: string[]): PanelView {
   const animations = ["bow", "clap"].map((id) => ({ id, name: id, file: fakeFile(`${id}.vrma`, "x") }));
   return {
     library: { ...emptyLibrary(), animations },
+    servedSkipped: [],
     avatarId: null,
     outfitId: null,
     itemIds: new Set(),
@@ -99,5 +101,20 @@ describe("the Play buttons", () => {
     expect(clap.textContent).toBe("Loading clap");
     expect(clap.getAttribute("aria-busy")).toBe("true");
     expect(container.ownerDocument.activeElement).toBe(clap);
+  });
+});
+
+describe("add-ons from the server", () => {
+  const texts = (node: Node): string[] => [node.textContent, ...node.children.flatMap((child) => (typeof child === "string" ? [child] : texts(child)))];
+
+  it("show their licence, and their skipped files under a heading of their own", () => {
+    const container = fakeContainer();
+    const own = view([]);
+    const crown = { id: "crown", name: "Crown", credit: "Licence: CC0", file: fakeFile("crown.glb", "x"), thumbnail: null, attach: DEFAULT_ATTACH, change: null };
+    const spin = { id: "spin", name: "Spin", credit: "Licence: not given", file: fakeFile("spin.vrma", "x") };
+    const library = { ...own.library, items: [crown], animations: [spin], skipped: [{ kind: "file" as const, label: "a.txt", reason: "No." }] };
+    renderLibrary(container as unknown as HTMLElement, { ...own, library, servedSkipped: [{ kind: "file", label: "big.glb", reason: "Too big." }] }, actions);
+    const shown = texts(container).filter(Boolean);
+    expect(shown).toEqual(["Animations", "Play Spin", "Licence: not given", "Stop animation", "Items", " Crown", "Licence: CC0", "Skipped", "a.txt: No.", "Skipped on the server", "big.glb: Too big."]);
   });
 });

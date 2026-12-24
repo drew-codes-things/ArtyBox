@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { DESKTOP_ALLOWANCE, DESKTOP_BRIDGE_NAME, STANDARD_ALLOWANCE, ownAvatarAllowance } from "../src/allowance";
 import { LARGE_MODEL_LIMITS, STANDARD_MODEL_LIMITS } from "../src/addons/modelguard";
 import { CHARACTER_CHOICE_KEY, CharacterStage, characterChoices, chosenCharacter } from "../src/characters";
-import { HOSTED_CHARACTERS_PATH, characterPath, fetchCharacterList, fetchHostedVrm, hostedConfig, parseCharacterList, type CharacterList } from "../src/hosted";
+import { DownloadLateError, FILE_TIMEOUT_MS } from "../src/download";
+import { endlessBody } from "./helpers/slow-body";
+import { HOSTED_CHARACTERS_PATH, characterPath, fetchCharacterList, fetchHostedVrm, hostedConfig, parseCharacterList, tooBigCharacter, type CharacterList } from "../src/hosted";
 import { DESKTOP_VRM_BYTES, MAX_VRM_BYTES, vrmFileProblem } from "../src/vrmfile";
 import type { KeyValueStore } from "../src/config";
 
@@ -131,26 +133,57 @@ describe("characterPath", () => {
 });
 
 describe("fetching a character from the owner's folder", () => {
-  const sized = (size: number, body: () => Promise<Blob>) =>
-    vi.fn(async () => ({ ok: true, status: 200, headers: { get: (name: string) => (name.toLowerCase() === "content-length" ? String(size) : null) }, blob: body }));
+  const sized = (size: number, pull: (controller: ReadableStreamDefaultController<Uint8Array>) => void) =>
+    vi.fn(async () => new Response(new ReadableStream({ pull }, { highWaterMark: 0 }), { headers: { "content-length": String(size) } }));
 
   it("takes 100 MB on desktop", async () => {
-    const fetchImpl = sized(HUNDRED_MB, async () => new Blob([new Uint8Array(HUNDRED_MB)]));
+    const fetchImpl = sized(HUNDRED_MB, (controller) => {
+      controller.enqueue(new Uint8Array(HUNDRED_MB));
+      controller.close();
+    });
     const result = await fetchHostedVrm(config, fetchImpl, { path: characterPath(FIRST_ID), maxBytes: DESKTOP_ALLOWANCE.maxBytes });
     expect(result.kind).toBe("file");
     if (result.kind === "file") expect(result.file.size).toBe(HUNDRED_MB);
   });
 
   it("refuses 100 MB on a phone or a browser before downloading it", async () => {
-    const body = vi.fn(async () => new Blob([new Uint8Array(HUNDRED_MB)]));
+    const body = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => controller.enqueue(new Uint8Array(HUNDRED_MB)));
     const result = await fetchHostedVrm(config, sized(HUNDRED_MB, body), { path: characterPath(FIRST_ID), maxBytes: STANDARD_ALLOWANCE.maxBytes });
     expect(result).toEqual({ kind: "tooBig", size: HUNDRED_MB });
     expect(body).not.toHaveBeenCalled();
   });
 
   it("still refuses a body larger than the limit when the length was not given", async () => {
-    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, blob: async () => new Blob([new Uint8Array(MAX_VRM_BYTES + 1)]) }));
-    expect(await fetchHostedVrm(config, fetchImpl, { path: characterPath(FIRST_ID), maxBytes: MAX_VRM_BYTES })).toEqual({ kind: "tooBig", size: MAX_VRM_BYTES + 1 });
+    const fetchImpl = vi.fn(async () => new Response(new Uint8Array(MAX_VRM_BYTES + 1)));
+    expect(await fetchHostedVrm(config, fetchImpl, { path: characterPath(FIRST_ID), maxBytes: MAX_VRM_BYTES })).toEqual({ kind: "tooBig", size: null });
+  });
+
+  it("stops at the limit in a file that never ends", async () => {
+    const endless = endlessBody(MB);
+    let signal: AbortSignal | null = null;
+    const result = await fetchHostedVrm(config, async (_url, init) => endless.response((signal = init.signal)), { path: characterPath(FIRST_ID), maxBytes: 4 * MB });
+    expect(result).toEqual({ kind: "tooBig", size: null });
+    expect(endless.sent()).toBe(5 * MB);
+    expect(signal!.aborted).toBe(true);
+  });
+
+  it("gives up on a file that is still coming after ten minutes", async () => {
+    vi.useFakeTimers();
+    try {
+      const outcome = vi.fn();
+      void fetchHostedVrm(config, async (_url, init) => endlessBody(1, 1000).response(init.signal)).catch(outcome);
+      await vi.advanceTimersByTimeAsync(FILE_TIMEOUT_MS - 1);
+      expect(outcome).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(outcome).toHaveBeenCalledWith(new DownloadLateError(FILE_TIMEOUT_MS));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names the size of a character that is too big only when it is known", () => {
+    expect(tooBigCharacter(HUNDRED_MB, MAX_VRM_BYTES)).toBe("That character is 100 MB, more than this device loads (64 MB).");
+    expect(tooBigCharacter(null, MAX_VRM_BYTES)).toBe("That character is more than this device loads (64 MB).");
   });
 });
 

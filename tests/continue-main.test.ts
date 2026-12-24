@@ -51,7 +51,7 @@ vi.mock("../src/audio", () => ({
     enqueue = async () => 0;
   },
 }));
-vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close = vi.fn(); leaveRoom = vi.fn(); changeTargets = () => []; changeAnimations = () => []; } }));
+vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close = vi.fn(); leaveRoom = vi.fn(); connectionChanged = vi.fn(); changeTargets = () => []; changeAnimations = () => []; } }));
 vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
 vi.mock("../src/healthlight", () => ({
   setupHealthLight: () => ({ check: async () => undefined, health: { setVoice: vi.fn(), setMic: vi.fn(), micProblem: () => null, heardVoiceAnswer: vi.fn() } }),

@@ -79,6 +79,7 @@ vi.mock("../src/addons/browser", () => ({
     changeTargets = () => [];
     changeAnimations = () => [];
     previewChange = vi.fn(async () => null);
+    connectionChanged = vi.fn();
     wearableOutfit = (id: string) => (id === "red" ? { name: "Red", wear: vi.fn() } : null);
   },
 }));

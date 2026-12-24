@@ -102,7 +102,7 @@ vi.mock("../src/avatar", async () => {
   };
 });
 
-vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} leaveRoom(): void {} changeTargets(): unknown[] { return []; } changeAnimations(): unknown[] { return []; } } }));
+vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} leaveRoom(): void {} connectionChanged(): void {} changeTargets(): unknown[] { return []; } changeAnimations(): unknown[] { return []; } } }));
 vi.mock("../src/directorpanel", () => ({
   wireDirection: () => ({
     tick: vi.fn(), halt: () => void (seen.halted += 1), goHome: () => void (seen.goneHome += 1), command: () => false, figureLoaded: vi.fn(),

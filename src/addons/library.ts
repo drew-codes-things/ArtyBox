@@ -13,12 +13,14 @@ export interface AddonAvatar {
 export interface AddonAnimation {
   id: string;
   name: string;
+  credit?: string;
   file: AddonFile;
 }
 
 export interface AddonItem {
   id: string;
   name: string;
+  credit?: string;
   file: AddonFile;
   thumbnail: AddonFile | null;
   attach: ItemAttach;

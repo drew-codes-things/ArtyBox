@@ -29,6 +29,7 @@ vi.mock("../src/addons/browser", () => ({
     changeAnimations(): unknown[] {
       return [];
     }
+    connectionChanged(): void {}
   },
 }));
 

@@ -1,8 +1,10 @@
 import type { AddonLibrary } from "./library";
+import type { SkippedEntry } from "./manifest";
 import { outfitsFor } from "./switcher";
 
 export interface PanelView {
   library: AddonLibrary;
+  servedSkipped: readonly SkippedEntry[];
   avatarId: string | null;
   outfitId: string | null;
   itemIds: ReadonlySet<string>;
@@ -51,6 +53,10 @@ function section(container: HTMLElement, title: string): HTMLElement {
   return block;
 }
 
+function appendCredit(documentRef: Document, row: HTMLElement, credit: string | undefined): void {
+  if (credit !== undefined) row.append(make(documentRef, "div", credit, "addons-note"));
+}
+
 function renderAvatars(container: HTMLElement, view: PanelView, actions: PanelActions): void {
   if (view.library.avatars.length === 0) return;
   const documentRef = container.ownerDocument;
@@ -80,6 +86,7 @@ function renderAnimations(container: HTMLElement, view: PanelView, actions: Pane
     play.setAttribute("aria-busy", String(loading));
     play.setAttribute(PLAY_ID_ATTRIBUTE, animation.id);
     row.append(play);
+    appendCredit(documentRef, row, animation.credit);
     list.append(row);
   }
   block.append(list, actionButton(documentRef, "Stop animation", () => actions.stopAnimation()));
@@ -133,17 +140,18 @@ function renderItems(container: HTMLElement, view: PanelView, actions: PanelActi
     box.addEventListener("change", () => actions.toggleItem(item.id, box.checked));
     label.append(box, ` ${item.name}`);
     row.append(label);
+    appendCredit(documentRef, row, item.credit);
     list.append(row);
   }
   block.append(list);
 }
 
-function renderSkipped(container: HTMLElement, library: AddonLibrary): void {
-  if (library.skipped.length === 0) return;
+function renderSkipped(container: HTMLElement, title: string, skipped: readonly SkippedEntry[]): void {
+  if (skipped.length === 0) return;
   const documentRef = container.ownerDocument;
-  const block = section(container, "Skipped");
+  const block = section(container, title);
   const list = make(documentRef, "ul", undefined, "addon-skipped");
-  for (const entry of library.skipped) list.append(make(documentRef, "li", entry.kind === "more" ? entry.reason : `${entry.label}: ${entry.reason}`));
+  for (const entry of skipped) list.append(make(documentRef, "li", entry.kind === "more" ? entry.reason : `${entry.label}: ${entry.reason}`));
   block.append(list);
 }
 
@@ -167,5 +175,6 @@ export function renderLibrary(container: HTMLElement, view: PanelView, actions: 
   renderOutfits(container, view, actions);
   renderItems(container, view, actions);
   if (focusedChoice) refocusChoice(container, focusedChoice);
-  renderSkipped(container, view.library);
+  renderSkipped(container, "Skipped", view.library.skipped);
+  renderSkipped(container, "Skipped on the server", view.servedSkipped);
 }

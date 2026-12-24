@@ -1,5 +1,5 @@
 export interface AddonFile {
   path: string;
   size: number;
-  blob(): Promise<Blob>;
+  blob(stop?: AbortSignal): Promise<Blob>;
 }

@@ -10,6 +10,7 @@ import { AddonBrowser, type AddonElements, type AddonOptions } from "../../src/a
 import type { AddonFile } from "../../src/addons/files";
 import type { PanelActions, PanelView } from "../../src/addons/panel";
 import type { SavedSetup } from "../../src/addons/setup";
+import type { RoomConfig } from "../../src/config";
 import { fakeFile } from "./addon-files";
 
 const PLACEHOLDER_SCRIPT = "../../scripts/make-placeholder-vrm.mjs";
@@ -63,7 +64,7 @@ export function fakeElement(hidden = true): FakeElement {
   return element;
 }
 
-export const ELEMENT_KEYS = ["toggle", "close", "panel", "choose", "reopen", "forget", "saveSetup", "loadSetup", "setupFile", "setupNote", "status", "list"] as const;
+export const ELEMENT_KEYS = ["toggle", "close", "panel", "choose", "reopen", "forget", "saveSetup", "loadSetup", "setupFile", "setupNote", "status", "served", "list"] as const;
 
 export interface BrowserInternals {
   readFiles(files: AddonFile[], unreadable?: Array<{ path: string; reason: string }>): Promise<void>;
@@ -75,6 +76,7 @@ export interface BrowserInternals {
   saveSetup(): void;
   close(): void;
   leaveRoom(): void;
+  connectionChanged(): void;
   outfitId: string | null;
   avatarId: string | null;
 }
@@ -83,7 +85,7 @@ export interface Rig {
   avatar: Avatar;
   browser: BrowserInternals;
   elements: Record<(typeof ELEMENT_KEYS)[number], FakeElement>;
-  state: { background: string; orbit: { zoom: number; yaw: number; pitch: number } };
+  state: { background: string; orbit: { zoom: number; yaw: number; pitch: number }; server: RoomConfig | null };
   downloads: Blob[];
 }
 
@@ -112,7 +114,7 @@ export function makeRig(options: Partial<AddonOptions> = {}, userAgent = "node r
   const avatar = new Avatar({ reducedMotion: false });
   (avatar as unknown as { loadCheckedBlob(blob: Blob): Promise<unknown> }).loadCheckedBlob = async (blob: Blob) => parseWithLoader(new Uint8Array(await blob.arrayBuffer()));
   const elements = Object.fromEntries(ELEMENT_KEYS.map((key) => [key, fakeElement(key !== "saveSetup" && key !== "loadSetup")])) as Rig["elements"];
-  const state = { background: "starry", orbit: { zoom: 0, yaw: 0, pitch: 0 } };
+  const state: Rig["state"] = { background: "starry", orbit: { zoom: 0, yaw: 0, pitch: 0 }, server: null };
   const downloads: Blob[] = [];
   const windowRef = {
     navigator: { userAgent },
@@ -128,6 +130,7 @@ export function makeRig(options: Partial<AddonOptions> = {}, userAgent = "node r
       orbit: () => state.orbit,
       setOrbit: (orbit) => (state.orbit = orbit),
       watchCharacter: (changed) => (avatar.onReadyChange = changed),
+      server: async () => state.server,
     },
     windowRef as never,
     options,

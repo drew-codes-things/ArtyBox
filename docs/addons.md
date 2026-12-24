@@ -1,6 +1,6 @@
 # ArtyBox add-ons
 
-Add-ons let you bring your own characters, animations, items and outfits into ArtyBox. They are plain files in a folder you choose. ArtyBox reads them in your browser. Nothing is uploaded or sent anywhere, and nothing in the folder is ever run.
+Add-ons let you bring your own characters, animations, items and outfits into ArtyBox. They are plain files in a folder you choose. ArtyBox reads them in your browser. Nothing is uploaded or sent anywhere, and nothing in the folder is ever run. Arty can offer items and animations too, see [On the server](#on-the-server).
 
 The format is versioned so other tools can write the same folders. The machine-readable description is `docs/addon-manifest.schema.json`. A small working folder is in `examples/addons/`.
 
@@ -132,25 +132,45 @@ An invalid entry never stops the rest. It is skipped, and the Add-ons panel list
 
 `node scripts/make-example-addons.mjs` rewrites the example items (hat, glasses, hair bow and belt bag) and the wave animation. `npm run check:vrm -- <file>` says in plain words what is wrong with a character, item or animation file. Both are described in [vrm-by-code.md](vrm-by-code.md).
 
-## On this server (client ready, switched off)
+## On the server
 
-ArtyBox can list characters, animations, items and outfits that live on the same server as Arty. The client is in `src/addons/server.ts` and stays off (`SERVER_LIBRARY_ENABLED` is `false`) until the endpoint exists.
+Arty can offer items and animations from its own folder. They stand in the Add-ons panel next to the ones from your folder, each with its licence and author. The client code is `src/addons/server.ts` (asking and checking) and `src/addons/served.ts` (what is offered and what is said).
 
-The endpoint sits behind the same login as chat: `Authorization: Bearer <key>` plus any access headers from the connection settings.
+This follows the description of Arty's routes. ArtyBox was tried against small test servers that answer the same way, and not yet against a real Arty.
 
-`GET <baseUrl>/v1/artybox/addons` answers 200 with JSON:
+| Route | Sent | Answer |
+|---|---|---|
+| `GET /v1/artybox/addons` | nothing | the list of items and animations, the skipped files and the manifest |
+| `GET /v1/artybox/addons/{id}` | nothing | the file, `.glb` for an item and `.vrma` for an animation, up to 256 MB |
+
+Both use the same authorisation as the chat route, and ArtyBox adds the header `X-ArtyBox-Own-Page: 1` to both. The header only says that the owner's own page is asking and proves nothing. Answers are private and have `Cache-Control: no-store`. Arty sends no CORS headers, so the page has to come from the same address, or from the ArtyBox desktop window. Released Arty apps add the key only on listed paths: until an app has these two, the server refuses them inside it and the panel says that the key was not accepted.
+
+`GET /v1/artybox/addons`:
 
 ```json
 {
-  "manifest": { "format": "artybox-addons", "version": 1, "avatars": [], "animations": [], "items": [], "outfits": [] },
-  "files": [{ "path": "Avatars/robin.vrm", "size": 1234567 }]
+  "addons": [
+    { "id": "top-hat", "name": "Top hat", "kind": "item", "size": 48213, "file": "top-hat.glb", "licence": "CC BY 4.0", "author": "Robin" },
+    { "id": "spin", "name": "Spin", "kind": "animation", "size": 91022, "file": "spin.vrma", "licence": "CC0", "author": "Robin" }
+  ],
+  "skipped": [{ "name": "castle.glb", "reason": "It is larger than 256 MB.", "size": 301989888 }],
+  "manifest": null
 }
 ```
 
-- `manifest` is exactly a version 1 manifest. Its `file` and `thumbnail` paths are relative to the server library root.
-- `files` lists every file the manifest names, with its size in bytes. Paths follow the same safety rules as a local folder.
-- 404 means the server has no library. 401 or 403 means the login was refused.
+- `id` has the same form as an id in a manifest and is used once in the list. `kind` is `item` or `animation`, and `file` must have the matching ending. An entry that breaks a rule is left out and listed with the reason.
+- `licence` and `author` are shown under the name. Without a licence the panel says that it is not given.
+- `manifest` is the `artybox-addons.json` of the server's folder, or `null`. Only the `attach` of its items is used, matched by `file`, else by `id`. An item it does not name goes on the head.
+- At most 200 items and 200 animations are offered.
+- `skipped` is listed in the panel under Skipped on the server, with names and reasons.
 
-`GET <baseUrl>/v1/artybox/addons/files/<path>` answers 200 with the file bytes. Each path segment is URL encoded. The same size and type limits apply as for a local folder.
+What ArtyBox does:
 
-The server list goes through the same loader as a local folder, so invalid entries are skipped with a reason.
+- It asks for the list when the Add-ons panel is opened, once per connection, waits at most 10 seconds and reads at most 1 MB. After a failure it asks again the next time the panel is opened. A plain chat server is never asked.
+- It fetches a file only when you choose it, and does not keep it: choosing an item again fetches it again. The file goes through the same checks as one from a folder (see Rules for files).
+- It loads at most 32 MB for an item and at most 8 MB for an animation, as from a folder. A bigger file is listed as skipped with its size. A file is read in pieces: one that turns out bigger, or that takes longer than 10 minutes, is stopped.
+- It reads the first 2000 entries of the list, and says how many more there were.
+- A download stops when you untick the item, change the character, press Exit, change the connection or choose another folder.
+- The key goes only to the server it belongs to. A redirect is refused, and a change of connection takes off what came from the old server.
+- When your folder and the server have an item with the same id, or an animation with the same id, the one from the folder is used and the panel names it.
+- An older server answers 404, and the panel says that a newer version of Arty is needed. A missing file, a refused key and a lost connection each get a sentence too.

@@ -80,7 +80,7 @@ export interface FolderWalk {
 
 const CONTROL_CHARACTERS = /\p{Cc}/gu;
 
-function plainText(text: string): string {
+export function plainText(text: string): string {
   return stripHiddenFormatting(text).replace(CONTROL_CHARACTERS, "");
 }
 

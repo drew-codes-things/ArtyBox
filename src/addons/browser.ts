@@ -2,6 +2,7 @@ import type { Object3D } from "three";
 import type { Avatar } from "../avatar";
 import type { BackgroundId } from "../backgrounds";
 import type { OrbitState } from "../orbit";
+import type { RoomConfig } from "../config";
 import type { WearableOutfit } from "../cues/outfitask";
 import type { AddonFile } from "./files";
 import {
@@ -28,6 +29,8 @@ import { isStarterClip, starterClipById, withStarterClips } from "../starterpack
 import { loadAddonLibrary } from "./loader";
 import { AddonFormatError } from "./manifest";
 import { renderLibrary, summaryText } from "./panel";
+import { ServedAddons, unclaimedBy, withServed } from "./served";
+import { DownloadStoppedError } from "./server";
 import { MAX_SETUP_BYTES, SetupError, parseSetup, serializeSetup, type SavedSetup } from "./setup";
 import type { VisibilityRules } from "./outfit";
 import { defaultOutfitFor, outfitsFor, planSetup, visibilityRules } from "./switcher";
@@ -44,6 +47,7 @@ export interface AddonElements {
   setupFile: HTMLInputElement;
   setupNote: HTMLElement;
   status: HTMLElement;
+  served: HTMLElement;
   list: HTMLElement;
 }
 
@@ -57,6 +61,7 @@ export interface AddonHooks {
   watchCharacter(changed: () => void): void;
   chosenChange?(target: ChangeTarget): OutfitChange | null;
   wardrobeChanged?(): void;
+  server(): Promise<RoomConfig | null>;
 }
 
 export interface AddonOptions {
@@ -65,6 +70,7 @@ export interface AddonOptions {
 
 const NATIVE_SETUP_NOTE = "Saving and loading a setup is not available in the Arty app. Use ArtyBox in a web browser for that.";
 const EMPTY_FOLDER_STATUS = "Nothing usable was found in that folder.";
+const SERVER_CHANGED = "The connection to the server was changed.";
 const SETUP_FILE_NAME = "artybox-setup.json";
 const LONGEST_CLIP_WAIT_MS = 3000;
 const NO_CHARACTER_TO_PREVIEW = "Load a character first.";
@@ -72,9 +78,23 @@ const CHANGES_AT_ONCE = "Not shown: a change happens at once with reduced motion
 const NOTHING_TO_PREVIEW = "There is no movement or cover to show, so the change happens at once.";
 const SETUP_MIME = "application/json";
 
-interface LoadedItem {
+interface ItemLoad {
   entry: AddonItem;
-  scene: Object3D;
+  stop: AbortController;
+  note: string;
+  scene: Object3D | null;
+  done: Promise<void>;
+  settled: Promise<void>;
+  putOn: Promise<void> | null;
+}
+
+interface NextOutfit {
+  outfit: AddonOutfit | null;
+  itemIds: Set<string>;
+  joinedLoads: ReadonlySet<ItemLoad>;
+  isFirst: boolean;
+  isLoading: boolean;
+  problems: string[];
 }
 
 interface OutfitChoice {
@@ -93,6 +113,10 @@ function within(milliseconds: number, work: Promise<void>): Promise<void> {
   });
 }
 
+function aborted(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+}
+
 function fileNameOf(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
@@ -101,19 +125,19 @@ export class AddonBrowser {
   library: AddonLibrary = emptyLibrary();
   private avatarId: string | null = null;
   private outfitId: string | null = null;
-  private nextOutfit: { id: string | null } | null = null;
+  private nextOutfit: NextOutfit | null = null;
   private generation = -1;
+  private dressedGeneration = -1;
   private readonly reads = new LatestOnly();
-  private readonly outfitChoices = new LatestOnly();
   private readonly plays = new LatestOnly();
   private readonly previews = new LatestOnly();
   private readonly servedChoices = new LatestOnly();
-  private readonly itemRequests = new LatestOnly();
-  private readonly wantedItems = new Map<string, number>();
+  private readonly itemLoads = new Map<string, ItemLoad>();
+  private wantedItems = new Set<string>();
   private readonly loadingClips = new Map<string, Promise<void>>();
-  private libraryNumber = 0;
   private playProblem = "";
   private readonly store: HandleStore | null;
+  private readonly served: ServedAddons;
 
   constructor(
     private readonly elements: AddonElements,
@@ -122,6 +146,7 @@ export class AddonBrowser {
     private readonly options: Partial<AddonOptions> = {},
   ) {
     this.store = windowRef.indexedDB ? indexedDbHandleStore(windowRef.indexedDB) : null;
+    this.served = new ServedAddons(() => hooks.server(), () => this.offerChanged());
     const unavailable = folderChoiceProblem(windowRef, windowRef.navigator.userAgent);
     if (unavailable) {
       elements.choose.disabled = true;
@@ -145,11 +170,59 @@ export class AddonBrowser {
     elements.saveSetup.addEventListener("click", () => this.saveSetup());
     elements.loadSetup.addEventListener("click", () => elements.setupFile.click());
     elements.setupFile.addEventListener("change", () => void this.loadSetupFile());
-    hooks.watchCharacter(() => this.renderIfOpen());
+    hooks.watchCharacter(() => this.characterChanged());
+  }
+
+  private characterChanged(): void {
+    if (!this.hooks.avatar()?.isReady) this.served.stopDownloads();
+    this.forgetStaleCharacter();
+    this.renderIfOpen();
+  }
+
+  private offerChanged(): void {
+    this.renderIfOpen();
+    this.hooks.wardrobeChanged?.();
+  }
+
+  connectionChanged(): void {
+    this.releaseServed();
+    this.served.forget();
+    if (!this.elements.panel.hidden) void this.served.ask();
+  }
+
+  private releaseServed(): void {
+    const { items, animations } = unclaimedBy(this.library, this.served.offer);
+    if (items.length + animations.length === 0) return;
+    const avatar = this.hooks.avatar();
+    for (const { id } of items) {
+      this.stopItemLoad(id);
+      avatar?.detachItem(id);
+    }
+    for (const { id } of items) if (avatar && this.isWanted(id)) this.loseServedItem(avatar, id);
+    const clips = new Set(animations.map((animation) => animation.id));
+    avatar?.clearUserClips((id) => !clips.has(id));
+  }
+
+  private loseServedItem(avatar: Avatar, id: string): void {
+    const isPartOfNext = this.nextOutfit !== null && this.isPartOf(this.nextOutfit, id);
+    this.loseItem(avatar, id, isPartOfNext ? SERVER_CHANGED : "");
+  }
+
+  private offered(): AddonLibrary {
+    return withServed(this.library, this.served.offer);
+  }
+
+  private listedAnimations(): AddonAnimation[] {
+    return withStarterClips(this.offered().animations);
+  }
+
+  private isStillListed(entry: AddonAnimation): boolean {
+    return isStarterClip(entry) || this.offered().animations.includes(entry);
   }
 
   leaveRoom(): void {
     this.plays.begin();
+    this.served.stopDownloads();
     this.hooks.avatar()?.settleInIdle();
   }
 
@@ -167,7 +240,7 @@ export class AddonBrowser {
     this.forgetStaleCharacter();
     const outfit = outfitsFor(this.library, this.avatarId).find((entry) => entry.id === id);
     const staysWorn = id === this.outfitId && id === this.shownOutfitId();
-    const isBeingPutOn = this.hooks.avatar()?.isChanging && id === this.nextOutfit?.id;
+    const isBeingPutOn = this.hooks.avatar()?.isChanging && id === this.nextOutfit?.outfit?.id;
     if (!outfit || staysWorn || isBeingPutOn) return null;
     return { name: outfit.name, wear: () => void this.chooseOutfit(id) };
   }
@@ -175,11 +248,11 @@ export class AddonBrowser {
   changeTargets(): ChangeTarget[] {
     this.forgetStaleCharacter();
     if (!this.hooks.avatar()?.hasModel) return [];
-    return [...outfitsFor(this.library, this.avatarId).map(outfitTarget), ...this.library.items.map(itemTarget)];
+    return [...outfitsFor(this.library, this.avatarId).map(outfitTarget), ...this.offered().items.map(itemTarget)];
   }
 
   changeAnimations(): AddonAnimation[] {
-    return withStarterClips(this.library.animations);
+    return this.listedAnimations();
   }
 
   async playServedChange(target: ChangeTarget, swap: () => void): Promise<void> {
@@ -208,24 +281,18 @@ export class AddonBrowser {
   private async readyChange(avatar: Avatar, change: OutfitChange | null): Promise<OutfitChange | null> {
     const id = change?.animationId ?? null;
     if (id === null || avatar.hasUserClip(id) || !avatar.canAnimateChange()) return change;
-    const entry = this.library.animations.find((animation) => animation.id === id) ?? starterClipById(id);
+    const entry = this.offered().animations.find((animation) => animation.id === id) ?? starterClipById(id);
     if (!entry) return change;
-    const library = this.libraryNumber;
     try {
-      await within(LONGEST_CLIP_WAIT_MS, this.loadClipOnce(avatar, entry, () => isStarterClip(entry) || library === this.libraryNumber));
+      await within(LONGEST_CLIP_WAIT_MS, this.loadClipOnce(avatar, entry, () => this.isStillListed(entry)));
     } catch (error) {
-      this.say(`Changed without ${entry.name}: ${(error as Error).message}`);
+      if (!(error instanceof DownloadStoppedError)) this.say(`Changed without ${entry.name}: ${(error as Error).message}`);
     }
     return change;
   }
 
   private shownOutfitId(): string | null {
-    return this.nextOutfit ? this.nextOutfit.id : this.outfitId;
-  }
-
-  private shownItemIds(): ReadonlySet<string> {
-    const isOnTheWay = this.nextOutfit !== null || (this.hooks.avatar()?.isChanging ?? false);
-    return isOnTheWay ? new Set(this.wantedItems.keys()) : this.attachedItemIds();
+    return this.nextOutfit ? (this.nextOutfit.outfit?.id ?? null) : this.outfitId;
   }
 
   private async toggle(forceClose = false): Promise<void> {
@@ -235,6 +302,7 @@ export class AddonBrowser {
     if (forceClose) this.elements.toggle.focus();
     if (!open) return;
     this.render();
+    void this.served.ask();
     await this.refreshRememberedButtons();
   }
 
@@ -315,10 +383,8 @@ export class AddonBrowser {
 
   private releaseOldLibrary(): void {
     this.hooks.avatar()?.finishChange();
-    this.wantedItems.clear();
-    this.nextOutfit = null;
-    this.outfitChoices.begin();
-    this.libraryNumber += 1;
+    this.forgetItems();
+    this.served.stopDownloads();
     this.loadingClips.clear();
     const avatar = this.hooks.avatar();
     if (!avatar) return;
@@ -342,22 +408,30 @@ export class AddonBrowser {
   }
 
   private forgetStaleCharacter(): void {
-    if (this.hooks.avatar()?.modelGeneration === this.generation) return;
-    if (this.avatarId !== null) this.wantedItems.clear();
+    const generation = this.hooks.avatar()?.modelGeneration ?? -1;
+    if (generation !== this.dressedGeneration) this.forgetItems();
+    this.dressedGeneration = generation;
+    if (generation === this.generation) return;
     this.avatarId = null;
     this.outfitId = null;
-    this.nextOutfit = null;
+  }
+
+  private showServedNote(): void {
+    const note = this.served.note(this.library);
+    if (this.elements.served.textContent !== note) this.elements.served.textContent = note;
   }
 
   private render(): void {
     this.forgetStaleCharacter();
+    this.showServedNote();
     renderLibrary(
       this.elements.list,
       {
-        library: { ...this.library, animations: withStarterClips(this.library.animations) },
+        library: { ...this.offered(), animations: this.listedAnimations() },
+        servedSkipped: this.served.offer.skipped,
         avatarId: this.avatarId,
         outfitId: this.shownOutfitId(),
-        itemIds: this.shownItemIds(),
+        itemIds: new Set(this.nextOutfit?.itemIds ?? this.wantedItems),
         characterLoaded: this.hooks.avatar()?.isReady ?? false,
         loadingAnimationIds: this.loadingAnimationIds(),
         defaultOutfitId: defaultOutfitFor(this.library, this.avatarId)?.id ?? null,
@@ -379,10 +453,9 @@ export class AddonBrowser {
     const rules = defaultOutfit ? visibilityRules(defaultOutfit, this.library.version) : null;
     const adopted = await this.hooks.loadAvatar(new File([await entry.file.blob()], fileNameOf(entry.file.path)), rules);
     if (adopted) {
+      this.forgetStaleCharacter();
       this.avatarId = id;
       this.outfitId = null;
-      this.nextOutfit = null;
-      this.wantedItems.clear();
       this.generation = this.hooks.avatar()?.modelGeneration ?? -1;
       if (defaultOutfit) await this.chooseOutfit(null, WORN_ON_ARRIVAL);
     }
@@ -398,17 +471,15 @@ export class AddonBrowser {
 
   private async playAnimation(id: string): Promise<void> {
     const avatar = this.hooks.avatar();
-    const entry = withStarterClips(this.library.animations).find((animation) => animation.id === id);
+    const entry = this.listedAnimations().find((animation) => animation.id === id);
     if (!avatar || !entry) return;
     const ticket = this.plays.begin();
-    const library = this.libraryNumber;
-    const isStillListed = (): boolean => isStarterClip(entry) || library === this.libraryNumber;
     this.clearPlayProblem();
     try {
-      if (!avatar.hasUserClip(id)) await this.loadClipOnce(avatar, entry, isStillListed);
-      if (this.plays.isLatest(ticket) && isStillListed()) avatar.playUserClip(id, isStarterClip(entry) ? entry.playback : undefined);
+      if (!avatar.hasUserClip(id)) await this.loadClipOnce(avatar, entry, () => this.isStillListed(entry));
+      if (this.plays.isLatest(ticket) && this.isStillListed(entry)) avatar.playUserClip(id, isStarterClip(entry) ? entry.playback : undefined);
     } catch (error) {
-      if (!this.plays.isLatest(ticket)) return;
+      if (!this.plays.isLatest(ticket) || error instanceof DownloadStoppedError) return;
       this.playProblem = `Could not play ${entry.name}: ${(error as Error).message}`;
       this.say(this.playProblem);
     }
@@ -425,7 +496,7 @@ export class AddonBrowser {
 
   private loadingAnimationIds(): Set<string> {
     const avatar = this.hooks.avatar();
-    const ids = withStarterClips(this.library.animations).map((animation) => animation.id);
+    const ids = this.listedAnimations().map((animation) => animation.id);
     return new Set(ids.filter((id) => this.loadingClips.has(this.clipKey(avatar, id))));
   }
 
@@ -443,119 +514,194 @@ export class AddonBrowser {
     return load;
   }
 
-  private wantItem(id: string): number {
-    const request = this.itemRequests.begin();
-    this.wantedItems.set(id, request);
-    return request;
-  }
-
   private async toggleItem(id: string, on: boolean, isAnimated = true): Promise<void> {
     const avatar = this.hooks.avatar();
-    const entry = this.library.items.find((item) => item.id === id);
+    const entry = this.offered().items.find((item) => item.id === id);
     if (!avatar || !entry) return;
-    const request = on ? this.wantItem(id) : null;
-    if (request === null) this.wantedItems.delete(id);
     const change = isAnimated ? this.chosenChange(itemTarget(entry)) : null;
-    if (request !== null) await this.putOnItem(avatar, entry, change, request);
+    if (on) await this.putOnItem(avatar, entry, change);
     else await this.takeOffItem(avatar, entry, change);
     this.render();
   }
 
-  private sameWardrobe(avatar: Avatar): () => boolean {
-    const generation = avatar.modelGeneration;
-    const library = this.libraryNumber;
-    return () => avatar.modelGeneration === generation && this.libraryNumber === library;
+  private isWanted(id: string): boolean {
+    return this.wantedItems.has(id) || (this.nextOutfit?.itemIds.has(id) ?? false);
+  }
+
+  private isPartOf({ outfit, itemIds }: NextOutfit, id: string): boolean {
+    return itemIds.has(id) && (outfit?.itemIds.includes(id) ?? false);
+  }
+
+  private isLeftToOutfit(id: string): boolean {
+    return this.nextOutfit !== null && this.nextOutfit.isLoading && this.isPartOf(this.nextOutfit, id);
+  }
+
+  private async putOnItem(avatar: Avatar, entry: AddonItem, change: OutfitChange | null): Promise<void> {
+    const { id } = entry;
+    this.nextOutfit?.itemIds.add(id);
+    this.wantedItems.add(id);
+    if (this.attachedItemIds().has(id)) return;
+    const load = this.loadItemOnce(avatar, entry);
+    load.putOn ??= this.putOnWhenLoaded(avatar, load, change);
+    await load.putOn;
+  }
+
+  private async putOnWhenLoaded(avatar: Avatar, load: ItemLoad, change: OutfitChange | null): Promise<void> {
+    const { id } = load.entry;
+    const isMine = (): boolean => this.itemLoads.get(id) === load && !this.isLeftToOutfit(id);
+    await load.done;
+    if (!isMine()) return;
+    const ready = await this.readyChange(avatar, change);
+    if (!isMine()) return;
+    if (this.isWanted(id)) avatar.playChange(ready, () => this.dress(avatar));
+    else this.stopItemLoad(id);
   }
 
   private async takeOffItem(avatar: Avatar, { id }: AddonItem, change: OutfitChange | null): Promise<void> {
-    const isStillWearable = this.sameWardrobe(avatar);
+    this.wantedItems.delete(id);
+    this.nextOutfit?.itemIds.delete(id);
+    if (!this.itemLoads.get(id)?.scene) this.stopItemLoad(id);
+    const isStillToTakeOff = (): boolean => !this.isWanted(id) && this.attachedItemIds().has(id);
+    if (!isStillToTakeOff()) return;
     const ready = await this.readyChange(avatar, change);
-    if (this.wantedItems.has(id) || !isStillWearable()) return;
-    avatar.playChange(ready, () => {
-      avatar.detachItem(id);
-      this.render();
-    });
+    if (isStillToTakeOff()) avatar.playChange(ready, () => this.dress(avatar));
   }
 
-  private async putOnItem(avatar: Avatar, entry: AddonItem, change: OutfitChange | null, request: number): Promise<void> {
-    const isStillWearable = this.sameWardrobe(avatar);
-    let loaded: LoadedItem;
+  private dress(avatar: Avatar): void {
+    for (const id of avatar.attachedItemIds()) if (!this.isWanted(id)) avatar.detachItem(id);
+    for (const { entry, scene } of [...this.itemLoads.values()]) {
+      if (!this.isWanted(entry.id)) this.stopItemLoad(entry.id);
+      else if (scene && !this.isLeftToOutfit(entry.id)) {
+        this.itemLoads.delete(entry.id);
+        if (!avatar.attachItem(entry.id, scene, entry.attach)) avatar.discardItemScene(scene);
+      }
+    }
+    this.render();
+  }
+
+  private forgetItems(): void {
+    for (const id of [...this.itemLoads.keys()]) this.stopItemLoad(id);
+    this.wantedItems.clear();
+    this.nextOutfit = null;
+  }
+
+  private stopItemLoad(id: string): void {
+    const load = this.itemLoads.get(id);
+    if (!load) return;
+    this.itemLoads.delete(id);
+    load.stop.abort();
+    if (load.scene) this.hooks.avatar()?.discardItemScene(load.scene);
+    this.clearLoadingNote(load);
+  }
+
+  private clearLoadingNote({ note }: ItemLoad): void {
+    if (!note || this.elements.status.textContent !== note) return;
+    const running = [...this.itemLoads.values()].filter((load) => load.note && !load.scene);
+    this.say(running.at(-1)?.note ?? "");
+  }
+
+  private loadItemOnce(avatar: Avatar, entry: AddonItem): ItemLoad {
+    const running = this.itemLoads.get(entry.id);
+    if (running) return running;
+    const note = this.served.offer.items.includes(entry) ? `Loading ${entry.name} from the server.` : "";
+    const nothing = Promise.resolve();
+    const load: ItemLoad = { entry, stop: new AbortController(), note, scene: null, done: nothing, settled: nothing, putOn: null };
+    this.itemLoads.set(entry.id, load);
+    if (note) this.say(note);
+    load.done = this.readItem(avatar, load);
+    load.settled = Promise.race([load.done, aborted(load.stop.signal)]);
+    return load;
+  }
+
+  private async readItem(avatar: Avatar, load: ItemLoad): Promise<void> {
+    const { entry, stop: { signal } } = load;
     try {
-      loaded = await this.loadItem(avatar, entry);
+      if (!avatar.hasBone(entry.attach.bone)) throw new Error(`this character has no ${entry.attach.bone} bone.`);
+      const blob = await entry.file.blob(signal);
+      if (signal.aborted) return;
+      const scene = await avatar.loadItemScene(blob);
+      if (signal.aborted) {
+        avatar.discardItemScene(scene);
+        return;
+      }
+      load.scene = scene;
     } catch (error) {
-      if (this.wantedItems.get(entry.id) !== request) return;
-      this.wantedItems.delete(entry.id);
-      this.say(`Could not attach ${entry.name}: ${(error as Error).message}`);
-      return;
+      if (signal.aborted) return;
+      this.loadFailed(avatar, load, error as Error);
     }
-    const ready = await this.readyChange(avatar, change);
-    if (!this.wantedItems.has(entry.id) || !isStillWearable()) {
-      avatar.discardItemScene(loaded.scene);
-      return;
-    }
-    avatar.playChange(ready, () => {
-      this.attachWanted(avatar, [loaded]);
-      this.render();
-    });
+    this.clearLoadingNote(load);
   }
 
-  private async loadItem(avatar: Avatar, entry: AddonItem): Promise<LoadedItem> {
-    if (!avatar.hasBone(entry.attach.bone)) throw new Error(`this character has no ${entry.attach.bone} bone.`);
-    return { entry, scene: await avatar.loadItemScene(await entry.file.blob()) };
+  private loadFailed(avatar: Avatar, load: ItemLoad, error: Error): void {
+    const { id, name } = load.entry;
+    this.itemLoads.delete(id);
+    if (error instanceof DownloadStoppedError) this.loseItem(avatar, id, "");
+    else if (this.nextOutfit?.joinedLoads.has(load)) this.loadItemOnce(avatar, load.entry);
+    else this.loseItem(avatar, id, `Could not attach ${name}: ${error.message}`);
   }
 
-  private attachWanted(avatar: Avatar, items: readonly LoadedItem[]): void {
-    for (const { entry, scene } of items) {
-      if (!this.wantedItems.has(entry.id) || !avatar.attachItem(entry.id, scene, entry.attach)) avatar.discardItemScene(scene);
-    }
-  }
-
-  private async loadOutfitItems(avatar: Avatar, itemIds: readonly string[]): Promise<{ loaded: LoadedItem[]; problems: string[] }> {
-    const entries = this.library.items.filter((item) => itemIds.includes(item.id));
-    const results = await Promise.allSettled(entries.map((entry) => this.loadItem(avatar, entry)));
-    const problems = results.flatMap((result, index) => (result.status === "rejected" ? [`Could not attach ${entries[index].name}: ${(result.reason as Error).message}`] : []));
-    return { loaded: results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : [])), problems };
+  private loseItem(avatar: Avatar, id: string, problem: string): void {
+    const next = this.nextOutfit;
+    const isPartOfNext = next !== null && this.isPartOf(next, id);
+    this.wantedItems.delete(id);
+    next?.itemIds.delete(id);
+    if (isPartOfNext && problem) next.problems.push(problem);
+    if (isPartOfNext && !next.isFirst) this.keepOldOutfit(avatar, next);
+    else if (problem) this.say(isPartOfNext ? next.problems.join(" ") : problem);
   }
 
   private async chooseOutfit(id: string | null, { isAnimated, isFirst }: OutfitChoice = PICKED): Promise<boolean> {
     const avatar = this.hooks.avatar();
     if (!avatar) return false;
-    const ticket = this.outfitChoices.begin();
     avatar.finishChange();
     const outfit = (id === null ? defaultOutfitFor(this.library, this.avatarId) : outfitsFor(this.library, this.avatarId).find((entry) => entry.id === id)) ?? null;
-    const itemIds = outfit?.itemIds ?? [];
-    this.nextOutfit = { id: outfit?.id ?? null };
-    this.wantedItems.clear();
-    for (const itemId of itemIds) this.wantItem(itemId);
-    const generation = avatar.modelGeneration;
-    const { loaded, problems } = await this.loadOutfitItems(avatar, itemIds);
-    const change = await this.readyChange(avatar, outfit && isAnimated && problems.length === 0 ? this.chosenChange(outfitTarget(outfit)) : null);
-    const isStale = !this.outfitChoices.isLatest(ticket) || avatar.modelGeneration !== generation;
-    if (isStale || (problems.length > 0 && !isFirst)) {
-      for (const { scene } of loaded) avatar.discardItemScene(scene);
-      if (!isStale) this.keepOldOutfit(avatar, outfit!, problems);
-      return isStale;
+    const next: NextOutfit = { outfit, itemIds: new Set(outfit?.itemIds), joinedLoads: new Set(this.itemLoads.values()), isFirst, isLoading: true, problems: [] };
+    this.nextOutfit = next;
+    this.loadOutfitItems(avatar, next);
+    this.render();
+    await this.outfitItemsArrived(next);
+    const change = this.nextOutfit === next && outfit && isAnimated ? this.chosenChange(outfitTarget(outfit)) : null;
+    const ready = await this.readyChange(avatar, change);
+    await this.outfitItemsArrived(next);
+    if (this.nextOutfit === next) {
+      next.isLoading = false;
+      avatar.playChange(ready, () => this.wear(avatar, next));
     }
-    if (problems.length > 0) this.say(problems.join(" "));
-    avatar.playChange(change, () => this.wear(avatar, outfit, loaded));
-    return true;
+    return isFirst || next.problems.length === 0;
   }
 
-  private wear(avatar: Avatar, outfit: AddonOutfit | null, loaded: readonly LoadedItem[]): void {
+  private loadOutfitItems(avatar: Avatar, next: NextOutfit): void {
+    for (const { entry } of next.joinedLoads) {
+      if (next.itemIds.has(entry.id)) continue;
+      this.wantedItems.delete(entry.id);
+      this.stopItemLoad(entry.id);
+    }
+    const worn = this.attachedItemIds();
+    for (const entry of this.offered().items) {
+      if (this.nextOutfit !== next) return;
+      if (next.itemIds.has(entry.id) && !worn.has(entry.id)) this.loadItemOnce(avatar, entry);
+    }
+  }
+
+  private async outfitItemsArrived(next: NextOutfit): Promise<void> {
+    const missing = (): ItemLoad | undefined => [...this.itemLoads.values()].find(({ entry, scene }) => !scene && this.isPartOf(next, entry.id));
+    for (let load = missing(); load && this.nextOutfit === next; load = missing()) await load.settled;
+  }
+
+  private wear(avatar: Avatar, next: NextOutfit): void {
+    if (this.nextOutfit !== next) return;
+    const { outfit, itemIds } = next;
     this.nextOutfit = null;
-    avatar.applyVisibilityRules(outfit ? visibilityRules(outfit, this.library.version) : null);
-    for (const attached of avatar.attachedItemIds()) if (!this.wantedItems.has(attached)) avatar.detachItem(attached);
-    this.attachWanted(avatar, loaded);
+    this.wantedItems = itemIds;
     this.outfitId = outfit?.id ?? null;
-    this.render();
+    avatar.applyVisibilityRules(outfit ? visibilityRules(outfit, this.library.version) : null);
+    this.dress(avatar);
   }
 
-  private keepOldOutfit(avatar: Avatar, outfit: AddonOutfit, problems: readonly string[]): void {
+  private keepOldOutfit(avatar: Avatar, { outfit, problems }: NextOutfit): void {
     this.nextOutfit = null;
-    for (const itemId of outfit.itemIds) this.wantedItems.delete(itemId);
-    for (const attached of avatar.attachedItemIds()) this.wantItem(attached);
-    this.say(`${outfit.name} was not put on, so nothing is missing from what is worn. ${problems.join(" ")}`);
-    this.render();
+    if (problems.length > 0) this.say(`${outfit!.name} was not put on, so nothing is missing from what is worn. ${problems.join(" ")}`);
+    this.dress(avatar);
   }
 
   private async applyPlannedOutfit(id: string | null, notes: string[]): Promise<void> {
@@ -606,7 +752,7 @@ export class AddonBrowser {
 
   private async applySetup(setup: SavedSetup, ignored: string[]): Promise<void> {
     this.forgetStaleCharacter();
-    const plan = planSetup(this.library, setup, this.avatarId);
+    const plan = planSetup(this.offered(), setup, this.avatarId);
     const notes = [...ignored, ...plan.notes];
     if (plan.avatarId !== null && !(await this.useAvatar(plan.avatarId))) notes.push(`The character ${plan.avatarId} could not be loaded.`);
     if (this.avatarId !== null) {

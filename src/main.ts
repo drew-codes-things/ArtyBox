@@ -51,6 +51,7 @@ import {
   nativeBridge,
   nativeConfig,
   seedSession,
+  tooBigCharacter,
   type CharacterList,
   type HostedVrm,
 } from "./hosted";
@@ -195,6 +196,7 @@ const dom = {
   addonsReopen: element<HTMLButtonElement>("addons-reopen"),
   addonsForget: element<HTMLButtonElement>("addons-forget"),
   addonsStatus: element<HTMLElement>("addons-status"),
+  addonsServed: element<HTMLElement>("addons-served"),
   addonsList: element<HTMLElement>("addons-list"),
   setupSave: element<HTMLButtonElement>("setup-save"),
   setupLoad: element<HTMLButtonElement>("setup-load"),
@@ -356,6 +358,7 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
       if (config) config = { ...config, apiKey: "" };
       jobHelper?.connectionChanged();
       memory.connectionChanged();
+      addons?.connectionChanged();
       window.setTimeout(() => {
         if (promptForKey()) showNotice(KEY_SAVED_NOTICE);
       }, 0);
@@ -756,9 +759,7 @@ async function ownerCharacter(active: RoomConfig, pick: string | null): Promise<
 function hostedVrmNotice(hosted: Exclude<HostedVrm, { kind: "file" }>): string {
   if (hosted.kind === "missing") return MISSING_VRM_NOTICE;
   if (hosted.kind === "refused") return HOSTED_REFUSED_NOTICE;
-  if (hosted.kind === "tooBig") {
-    return `That character is ${Math.ceil(hosted.size / BYTES_PER_MB)} MB, more than this device loads (${OWN_AVATARS.maxBytes / BYTES_PER_MB} MB). Portrait mode is still available.`;
-  }
+  if (hosted.kind === "tooBig") return `${tooBigCharacter(hosted.size, OWN_AVATARS.maxBytes)} Portrait mode is still available.`;
   return `Could not load the character: Arty answered HTTP ${hosted.status}. Portrait mode is still available.`;
 }
 
@@ -1476,6 +1477,7 @@ function wireControls(): void {
       setupFile: dom.setupFile,
       setupNote: dom.setupNote,
       status: dom.addonsStatus,
+      served: dom.addonsServed,
       list: dom.addonsList,
     },
     {
@@ -1493,6 +1495,10 @@ function wireControls(): void {
       },
       chosenChange: (target) => chosenChange(localStorage, target),
       wardrobeChanged: () => moves.refreshChanges(),
+      server: async () => {
+        await serverGate.wait(SERVER_CHECK_WAIT_MS);
+        return config?.plain ? null : config;
+      },
     },
     window,
     { nativeApp: AUTH_MODE === "native" },
@@ -1530,6 +1536,7 @@ function useKey(apiKey: string): void {
   if (config) config = { ...config, apiKey };
   jobHelper?.connectionChanged();
   memory.connectionChanged();
+  addons?.connectionChanged();
 }
 
 function promptForKey(): boolean {
@@ -1644,6 +1651,7 @@ async function connect(): Promise<void> {
   }
   jobHelper?.connectionChanged();
   memory.connectionChanged();
+  addons?.connectionChanged();
 }
 
 async function changeConnection(): Promise<void> {
@@ -1659,6 +1667,7 @@ async function changeConnection(): Promise<void> {
     showNotice(FORGOTTEN_NOTICE);
     jobHelper?.connectionChanged();
     memory.connectionChanged();
+    addons?.connectionChanged();
     void light.check();
     return;
   }

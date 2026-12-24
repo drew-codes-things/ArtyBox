@@ -54,11 +54,13 @@ function heldRead(path: string, read: number, from: AddonFile[] = files) {
   return { files: withHeld, release: () => settle.resolve(), fail: () => settle.reject(new Error("the file is gone")) };
 }
 
-function watchItemScenes(avatar: Avatar): { loaded: number; freed: number } {
+function watchItemScenes(avatar: Avatar, whileReading = (): void => undefined): { loaded: number; freed: number } {
   const seen = { loaded: 0, freed: 0 };
   const load = avatar.loadItemScene.bind(avatar);
   vi.spyOn(avatar, "loadItemScene").mockImplementation(async (blob) => {
-    const scene = await load(blob);
+    const loading = load(blob);
+    whileReading();
+    const scene = await loading;
     const meshes: THREE.Mesh[] = [];
     scene.traverse((node) => void ((node as THREE.Mesh).isMesh && meshes.push(node as THREE.Mesh)));
     seen.loaded += 1;
@@ -91,6 +93,8 @@ function run(avatar: Avatar, seconds: number): void {
 function worn(avatar: Avatar): [boolean, string[]] {
   return [torsoOf(avatar).visible, avatar.attachedItemIds().sort()];
 }
+
+const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
 
 const BARE: [boolean, string[]] = [true, []];
 const FULL: [boolean, string[]] = [false, ["scarf", "top-hat"]];
@@ -237,14 +241,20 @@ describe("a change that is cut short ends in a whole outfit", () => {
   });
 
   it.each([
-    ["while the outfit loads", async (_chosen: Promise<void>) => undefined],
-    ["during its animation", async (chosen: Promise<void>) => chosen],
+    ["while the outfit loads", async (_avatar: Avatar) => undefined],
+    [
+      "when nothing else of the outfit is missing",
+      async (avatar: Avatar) => {
+        await pause();
+        expect([worn(avatar), avatar.isChanging]).toEqual([BARE, false]);
+      },
+    ],
   ])("by an item ticked before it whose file fails %s", async (_when, reach) => {
     const hat = heldRead("Items/top-hat.glb", 2);
     const { avatar, browser, elements } = await dressed(hat.files);
     const ticked = browser.toggleItem("top-hat", true);
     const chosen = browser.chooseOutfit("full");
-    await reach(chosen);
+    await reach(avatar);
     hat.fail();
     await Promise.all([ticked, chosen]);
     run(avatar, 2.5);
@@ -402,16 +412,17 @@ describe("an item from a folder that is no longer open", () => {
 describe("an item that was read but is not put on is freed", () => {
   it("when another outfit was chosen meanwhile", async () => {
     const { avatar, browser } = await dressed();
-    const items = watchItemScenes(avatar);
-    await Promise.all([browser.chooseOutfit("hatted"), browser.chooseOutfit("notorso")]);
+    const items = watchItemScenes(avatar, () => void browser.chooseOutfit("notorso"));
+    await browser.chooseOutfit("hatted");
+    await vi.waitFor(() => expect(items.freed).toBe(1));
     run(avatar, 2.5);
     expect([items, worn(avatar)]).toEqual([{ loaded: 1, freed: 1 }, [false, []]]);
   });
 
   it("when it was switched off while it was read", async () => {
     const { avatar, browser } = await dressed();
-    const items = watchItemScenes(avatar);
-    await Promise.all([browser.toggleItem("scarf", true), browser.toggleItem("scarf", false)]);
+    const items = watchItemScenes(avatar, () => void browser.toggleItem("scarf", false));
+    await browser.toggleItem("scarf", true);
     run(avatar, 2.5);
     expect([items, worn(avatar)]).toEqual([{ loaded: 1, freed: 1 }, BARE]);
   });
