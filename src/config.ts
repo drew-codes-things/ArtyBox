@@ -57,8 +57,12 @@ function text(raw: RawConfig, key: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+export function cleanBaseUrl(typed: string): string {
+  return typed.trim().replace(/\/+$/, "").replace(/\/v1$/, "").replace(/\/+$/, "");
+}
+
 export function parseConfig(raw: RawConfig): RoomConfig {
-  const baseUrl = text(raw, "baseUrl").replace(/\/+$/, "");
+  const baseUrl = cleanBaseUrl(text(raw, "baseUrl"));
   if (!baseUrl) throw new MissingBaseUrlError();
   if (!/^https?:\/\//.test(baseUrl)) throw new ConfigError(`baseUrl must start with http:// or https://, got "${baseUrl}"`);
   return {
@@ -87,7 +91,7 @@ export function readStoredConnection(persistent: KeyValueStore, session: KeyValu
 }
 
 export function saveConnection(persistent: KeyValueStore, session: KeyValueStore, connection: StoredConnection): void {
-  persistent.setItem(STORED_BASE_URL_KEY, connection.baseUrl);
+  persistent.setItem(STORED_BASE_URL_KEY, cleanBaseUrl(connection.baseUrl));
   session.setItem(STORED_API_KEY_KEY, connection.apiKey);
 }
 
