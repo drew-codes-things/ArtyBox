@@ -237,3 +237,19 @@ test("a full page that listens and answers too late keeps its chat, its micropho
   await settled();
   assert.deepEqual([full.webContents.crashes, await fullPage.call("pet:is-chat-here"), mayListen(full)], [0, true, true]);
 });
+
+test("closing a pet that hangs with the microphone on puts the tray's sign out", async (context) => {
+  const { fullPage, pages } = await start({ pet: { isOpen: true } });
+  const [pet] = petWindows();
+  assert.equal(mayListen(pet), true);
+  assert.match(seen.trays[0].text, /microphone on/);
+  pages[0].answers.take = () => "nothing";
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  await fullPage.call("pet:change", "isOpen", false);
+  for (let ask = 0; ask < 2; ask += 1) {
+    await settled();
+    context.mock.timers.tick(CHAT_MOVE_WAIT_MS);
+  }
+  await settled();
+  assert.deepEqual([petWindows().length, seen.trays[0].text], [0, "ArtyBox"]);
+});

@@ -73,6 +73,7 @@ export function setupPet({ file, preload, connection, full, mayShow, isQuitting,
     window.once("closed", () => {
       fullScreen.stop();
       if (pet === opened) pet = null;
+      onMicrophone();
     });
     pet = opened;
     try {
