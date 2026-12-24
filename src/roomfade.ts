@@ -6,9 +6,15 @@ function gentleShare(share: number): number {
   return held ** 2 * (3 - 2 * held);
 }
 
+function reportFailedSwap(error: unknown): void {
+  console.error(`A change of clothes failed: ${error instanceof Error ? error.message : String(error)}`);
+}
+
 export class RoomFade {
   private waiting: (() => void)[] = [];
   private age: number | null = null;
+
+  constructor(private readonly report: (error: unknown) => void = reportFailedSwap) {}
 
   get active(): boolean {
     return this.age !== null;
@@ -35,11 +41,17 @@ export class RoomFade {
   }
 
   finish(): void {
+    while (this.waiting.length > 0) this.swapAll();
     this.age = null;
-    this.swapAll();
   }
 
   private swapAll(): void {
-    for (const swap of this.waiting.splice(0)) swap();
+    for (const swap of this.waiting.splice(0)) {
+      try {
+        swap();
+      } catch (error) {
+        this.report(error);
+      }
+    }
   }
 }

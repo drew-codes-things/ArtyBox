@@ -85,4 +85,43 @@ describe("the soft fade of a change in the room", () => {
     expect(shown.size).toBeLessThanOrEqual(seconds * FULL_VEILS_PER_SECOND);
     expect(Math.max(...steps)).toBeLessThan(2 * FRAME);
   });
+
+  describe("with a swap that throws", () => {
+    const problem = new Error("the outfit is broken");
+    const broken = (): void => {
+      throw problem;
+    };
+
+    it("makes the other changes of the fade, says what went wrong and ends the veil", () => {
+      const report = vi.fn();
+      const fade = new RoomFade(report);
+      const [before, last] = [vi.fn(), vi.fn()];
+      for (const swap of [before, broken, last]) fade.ask(swap);
+      run(fade, ROOM_FADE_SECONDS + 0.1);
+      expect([before.mock.calls.length, last.mock.calls.length, report.mock.calls]).toEqual([1, 1, [[problem]]]);
+      expect([fade.active, fade.veil]).toEqual([false, 0]);
+      const next = vi.fn();
+      fade.ask(next);
+      run(fade, HALF + 0.1);
+      expect(next).toHaveBeenCalledTimes(1);
+    });
+
+    it("ends at once all the same, with the last change made", () => {
+      const report = vi.fn();
+      const fade = new RoomFade(report);
+      const last = vi.fn();
+      for (const swap of [broken, last]) fade.ask(swap);
+      run(fade, HALF / 2);
+      expect(() => fade.finish()).not.toThrow();
+      expect([last.mock.calls.length, report.mock.calls, fade.active, fade.veil]).toEqual([1, [[problem]], false, 0]);
+    });
+  });
+
+  it("leaves no fade behind when a change asks for another one while it is ended", () => {
+    const fade = new RoomFade();
+    const last = vi.fn();
+    fade.ask(() => fade.ask(last));
+    fade.finish();
+    expect([last.mock.calls.length, fade.active]).toEqual([1, false]);
+  });
 });

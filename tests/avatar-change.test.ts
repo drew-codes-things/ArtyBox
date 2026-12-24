@@ -455,6 +455,21 @@ describe("a change in the room view", () => {
     expect(next).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves the room without a veil when the change throws", async () => {
+    const avatar = await inRoom();
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const last = vi.fn();
+    avatar.playChange(null, () => {
+      throw new Error("the outfit is broken");
+    });
+    avatar.playChange(null, last);
+    run(avatar, 0.5);
+    expect(covers(avatar)).toEqual(["change-veil"]);
+    expect(() => (avatar.inRoom = false)).not.toThrow();
+    expect([last.mock.calls.length, avatar.inRoom, avatar.isChanging, covers(avatar)]).toEqual([1, false, false, []]);
+    expect(said).toHaveBeenCalledWith("A change of clothes failed: the outfit is broken");
+  });
+
   it("ends the turn of the page when the room is entered", async () => {
     const avatar = await dressed();
     const swap = vi.fn();
