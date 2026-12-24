@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LONGEST_STEP_MS, PET_WALK_PIXELS_PER_SECOND, startWalk, walkingBounds, walkOn } from "../src/petwalk.mjs";
+import { LONGEST_STEP_MS, PET_WALK_PIXELS_PER_SECOND, startWalk, walkingBounds, walkOn, wasMoved } from "../src/petwalk.mjs";
 
 const AREA = { x: 100, y: 0, width: 1000, height: 1040 };
 const BOUNDS = { x: 300, y: 200, width: 280, height: 420 };
@@ -35,4 +35,10 @@ test("a long pause or a clock set back does not make the pet jump", () => {
 test("a pet wider than the screen stays at its left edge", () => {
   const narrow = { ...AREA, width: 200 };
   assert.equal(walkOn(startWalk(BOUNDS), BOUNDS, narrow, FRAME_MS).x, narrow.x);
+});
+
+test("a pixel of rounding is not a move by hand", () => {
+  assert.equal(wasMoved({ x: 10, y: 10 }, { x: 11, y: 9 }), false);
+  assert.equal(wasMoved({ x: 10, y: 10 }, { x: 13, y: 10 }), true);
+  assert.equal(wasMoved({ x: 10, y: 10 }, { x: 10, y: 4 }), true);
 });

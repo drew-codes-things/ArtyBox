@@ -1,6 +1,6 @@
 export const CHAT_MOVE_WAIT_MS = 8000;
 
-async function withinTime(work, waitMs, failure) {
+export async function withinTime(work, waitMs, failure) {
   let timer;
   const tooLate = new Promise((_resolve, reject) => {
     timer = setTimeout(() => reject(new Error(failure)), waitMs);

@@ -4,12 +4,16 @@ import {
   clicksPassThrough,
   FADE_START_PIXELS,
   FADED_OPACITY,
+  FULL_SCREEN_LIMIT,
   NAP_AFTER_SECONDS,
   parsePetSwitches,
   petActivity,
+  petLimits,
   petOpacity,
   petSupport,
   petWindowState,
+  sessionWindowSystem,
+  unavailableHabits,
   WAYLAND_LIMITS,
 } from "../src/petrules.mjs";
 
@@ -82,7 +86,7 @@ test("the pet fades step by step as the mouse comes near", () => {
 });
 
 test("clicks go through the pet but never through its status light", () => {
-  const passes = (mouse, letsClicksThrough = true) => clicksPassThrough({ switches: { ...OFF, letsClicksThrough }, support: FREE, light: LIGHT, mouse });
+  const passes = (mouse, letsClicksThrough = true) => clicksPassThrough({ switches: { ...OFF, letsClicksThrough }, support: FREE, solid: [LIGHT], mouse });
   assert.equal(passes({ x: 200, y: 300 }), true);
   assert.equal(passes({ x: 355, y: 115 }), false);
   assert.equal(passes({ x: 200, y: 300 }, false), false);
@@ -95,10 +99,36 @@ test("Wayland switches off what the pet cannot do there and says so", () => {
   assert.equal(petWindowState(opened({ support: WAYLAND })).isOnTop, false);
   assert.equal(petActivity(living(all, { support: WAYLAND })), "stand");
   assert.equal(petOpacity({ switches: all, support: WAYLAND, bounds: BOUNDS, mouse }), 1);
-  assert.equal(clicksPassThrough({ switches: all, support: WAYLAND, light: LIGHT, mouse }), false);
+  assert.equal(clicksPassThrough({ switches: all, support: WAYLAND, solid: [LIGHT], mouse }), false);
 });
 
 test("an unnamed Linux window system is treated like Wayland and X11 is not", () => {
   assert.deepEqual(petSupport({ platform: "linux" }), WAYLAND);
   assert.deepEqual(petSupport({ platform: "linux", windowSystem: "x11" }), FREE);
+});
+
+test("every solid part keeps its clicks, and none pass before the page has named them", () => {
+  const passes = (solid, mouse) => clicksPassThrough({ switches: { ...OFF, letsClicksThrough: true }, support: FREE, solid, mouse });
+  const panel = { x: 120, y: 140, width: 200, height: 100 };
+  assert.equal(passes([LIGHT, panel], { x: 200, y: 200 }), false);
+  assert.equal(passes([LIGHT, panel], { x: 200, y: 400 }), true);
+  assert.equal(passes([], { x: 200, y: 400 }), false);
+});
+
+test("only a plain X11 session counts as X11", () => {
+  assert.equal(sessionWindowSystem({ XDG_SESSION_TYPE: "x11" }), "x11");
+  assert.equal(sessionWindowSystem({ XDG_SESSION_TYPE: "x11", WAYLAND_DISPLAY: "wayland-0" }), "wayland");
+  assert.equal(sessionWindowSystem({ XDG_SESSION_TYPE: "wayland" }), "wayland");
+  assert.equal(sessionWindowSystem({}), "wayland");
+});
+
+test("a computer that hides full-screen programs is named as a limit once", () => {
+  assert.deepEqual(petLimits(FREE, "no"), []);
+  assert.deepEqual(petLimits(FREE, "unknown"), [FULL_SCREEN_LIMIT]);
+  assert.deepEqual(petLimits(WAYLAND, "unknown"), WAYLAND_LIMITS);
+});
+
+test("the habits Wayland rules out are named", () => {
+  assert.deepEqual(unavailableHabits(FREE), []);
+  assert.deepEqual(unavailableHabits(WAYLAND), ["walks", "letsClicksThrough", "fades"]);
 });

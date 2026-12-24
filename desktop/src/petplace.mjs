@@ -1,4 +1,5 @@
 export const PET_SIZE = Object.freeze({ width: 280, height: 420 });
+export const PET_SIZES = Object.freeze({ small: { width: 200, height: 300 }, normal: PET_SIZE, large: { width: 400, height: 600 } });
 export const PET_MIN_SIZE = Object.freeze({ width: 160, height: 240 });
 export const PET_MAX_SIZE = Object.freeze({ width: 640, height: 960 });
 
@@ -54,4 +55,19 @@ export function placePet(saved, workAreas) {
     y: clamp(bounds.y, area.y, area.y + area.height - size.height),
     ...size,
   };
+}
+
+export function mainAreaFirst(mainDisplay, displays) {
+  return [mainDisplay, ...displays.filter((display) => display.id !== mainDisplay.id)].map((display) => display.workArea);
+}
+
+export function petSizeName(saved) {
+  const { height } = parsePetBounds(saved) ?? PET_SIZE;
+  const gap = (name) => Math.abs(PET_SIZES[name].height - height);
+  return Object.keys(PET_SIZES).reduce((nearest, name) => (gap(name) < gap(nearest) ? name : nearest));
+}
+
+export function resizePet(bounds, name, workAreas) {
+  const { width, height } = PET_SIZES[name];
+  return placePet({ x: Math.round(bounds.x + (bounds.width - width) / 2), y: bounds.y + bounds.height - height, width, height }, workAreas);
 }

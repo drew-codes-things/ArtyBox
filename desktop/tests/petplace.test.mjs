@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PET_MAX_SIZE, PET_MIN_SIZE, PET_SIZE, petArea, placePet } from "../src/petplace.mjs";
+import { mainAreaFirst, PET_MAX_SIZE, PET_MIN_SIZE, PET_SIZE, PET_SIZES, petArea, petSizeName, placePet, resizePet } from "../src/petplace.mjs";
 
 const MAIN = { x: 0, y: 0, width: 1920, height: 1040 };
 const LEFT = { x: -1280, y: 100, width: 1280, height: 984 };
@@ -42,4 +42,21 @@ test("the pet belongs to the screen that holds most of it", () => {
   assert.equal(petArea({ ...SAVED, x: -100 }, [LEFT, MAIN]), MAIN);
   assert.equal(petArea({ ...SAVED, x: -200 }, [MAIN, LEFT]), LEFT);
   assert.equal(petArea({ ...SAVED, x: 9000 }, [MAIN, LEFT]), null);
+});
+
+test("the main screen comes first whatever order the system lists them in", () => {
+  const displays = [{ id: 7, workArea: LEFT }, { id: 3, workArea: MAIN }];
+  assert.deepEqual(mainAreaFirst(displays[1], displays), [MAIN, LEFT]);
+});
+
+test("a new size keeps the pet's feet where they are and stays on the screen", () => {
+  const standing = { x: 800, y: 600, ...PET_SIZE };
+  assert.deepEqual(resizePet(standing, "small", [MAIN]), { x: 840, y: 720, ...PET_SIZES.small });
+  assert.deepEqual(resizePet(HOME, "large", [MAIN]), { x: 1520, y: 440, ...PET_SIZES.large });
+});
+
+test("a saved size is shown under the nearest name", () => {
+  for (const [name, size] of Object.entries(PET_SIZES)) assert.equal(petSizeName({ x: 0, y: 0, ...size }), name);
+  assert.equal(petSizeName({ x: 0, y: 0, width: 640, height: 960 }), "large");
+  assert.equal(petSizeName(null), "normal");
 });

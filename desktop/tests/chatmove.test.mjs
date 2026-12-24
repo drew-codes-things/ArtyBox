@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ChatMover } from "../src/chatmove.mjs";
 
-const CHAT = { history: ["hello"], microphone: "desk-microphone", speaker: "headphones" };
+const CHAT = { messages: [{ role: "user", content: "hello" }], listens: true, isMuted: false, model: "arty", key: null };
 const WAIT_MS = 20;
 const never = () => new Promise(() => undefined);
 
@@ -38,7 +38,7 @@ const refuses = (message) => async () => {
   throw new Error(message);
 };
 
-test("the chat moves with its microphone and speaker after the first window stopped", async () => {
+test("the chat moves whole after the first window stopped", async () => {
   const { full, pet, names, chats, mostListening } = rig();
   assert.deepEqual(await new ChatMover().move(full, pet), { place: "moved", problems: [] });
   assert.deepEqual(names(), ["full stops", "pet starts"]);
