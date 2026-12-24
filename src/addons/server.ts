@@ -1,15 +1,13 @@
 import type { RoomConfig } from "../config";
 import { fetchHostedVrm, keyedInit, type HostedVrm } from "../hosted";
-import { MAX_VRM_BYTES } from "../vrmfile";
 import { plainText } from "./folder";
-import { ADDON_LIMITS, ID_PATTERN, fileKindProblem, pathKey, unsafePathReason } from "./format";
+import { ADDON_LIMITS, FILE_TYPES, ID_PATTERN, fileKindProblem, pathKey, unsafePathReason } from "./format";
 import type { AddonAnimation, AddonItem } from "./library";
 import { AddonFormatError, DEFAULT_ATTACH, noteSkipped, parseManifest, type ItemAttach, type ManifestItem, type SkippedEntry } from "./manifest";
 
 export const SERVER_LIBRARY_PATH = "/v1/artybox/addons";
 export const OWN_PAGE_HEADER = "X-ArtyBox-Own-Page";
 export const SERVER_LIST_TIMEOUT_MS = 10000;
-export const MAX_SERVER_FILE_BYTES = MAX_VRM_BYTES;
 
 const OWN_PAGE = "1";
 const BYTES_PER_MB = 1024 * 1024;
@@ -23,7 +21,7 @@ const WHITE_SPACE = /\s+/g;
 const UNNAMED = "A file without a name";
 
 export type ServerFetch = (url: string, init: RequestInit) => Promise<Response>;
-type ServedKind = "animation" | "item";
+export type ServedKind = "animation" | "item";
 type Raw = Record<string, unknown>;
 
 export interface ServerOffer {
@@ -69,8 +67,8 @@ function creditOf(entry: Raw): string {
   return author ? `Licence: ${licence}, by ${author}` : `Licence: ${licence}`;
 }
 
-function tooBigReason(size: number): string {
-  return `It is ${Math.ceil(size / BYTES_PER_MB)} MB, and this page loads at most ${MAX_SERVER_FILE_BYTES / BYTES_PER_MB} MB.`;
+function tooBigReason(kind: ServedKind, size: number): string {
+  return `It is ${Math.ceil(size / BYTES_PER_MB)} MB, and this page loads at most ${FILE_TYPES[kind].maxBytes / BYTES_PER_MB} MB.`;
 }
 
 function isServedKind(kind: unknown): kind is ServedKind {
@@ -92,7 +90,7 @@ function readListedFile({ id, kind, file, size: rawSize }: Raw, taken: ReadonlyS
   if (unsafe !== null) return unsafe;
   const path = file as string;
   const size = typeof rawSize === "number" ? rawSize : 0;
-  return fileKindProblem(kind, path) ?? (size > MAX_SERVER_FILE_BYTES ? tooBigReason(size) : { id, kind, path, size });
+  return fileKindProblem(kind, path) ?? (size > FILE_TYPES[kind].maxBytes ? tooBigReason(kind, size) : { id, kind, path, size });
 }
 
 function readPlacements(manifest: unknown, skipped: SkippedEntry[]): ManifestItem[] {
@@ -111,7 +109,9 @@ function attachFor(id: string, file: string, placements: ManifestItem[]): ItemAt
   return placed?.attach ?? DEFAULT_ATTACH;
 }
 
-export function parseServerOffer(raw: unknown, download: (id: string) => Promise<Blob>): ServerOffer | null {
+export type ServedDownload = (id: string, kind: ServedKind) => Promise<Blob>;
+
+export function parseServerOffer(raw: unknown, download: ServedDownload): ServerOffer | null {
   const { addons, skipped: left, manifest } = fieldsOf(raw);
   if (!Array.isArray(addons)) return null;
   const offer: ServerOffer = { animations: [], items: [], skipped: [] };
@@ -133,7 +133,7 @@ export function parseServerOffer(raw: unknown, download: (id: string) => Promise
       continue;
     }
     taken.add(id);
-    const served = { id, name: label, credit: creditOf(entry), file: { path, size, blob: () => download(id) } };
+    const served = { id, name: label, credit: creditOf(entry), file: { path, size, blob: () => download(id, kind) } };
     if (kind === "item") offer.items.push({ ...served, thumbnail: null, attach: attachFor(id, path, placements) });
     else offer.animations.push(served);
   }
@@ -166,24 +166,24 @@ function initFor(config: RoomConfig, signal: AbortSignal): RequestInit {
   return { ...init, headers: { ...init.headers, [OWN_PAGE_HEADER]: OWN_PAGE }, signal };
 }
 
-function fileProblem(answer: Exclude<HostedVrm, { kind: "file" }>): string {
+function fileProblem(kind: ServedKind, answer: Exclude<HostedVrm, { kind: "file" }>): string {
   if (answer.kind === "missing") return "The server no longer has this file.";
   if (answer.kind === "refused") return "The server did not accept the key.";
-  return answer.kind === "tooBig" ? tooBigReason(answer.size) : `The server answered HTTP ${answer.status}.`;
+  return answer.kind === "tooBig" ? tooBigReason(kind, answer.size) : `The server answered HTTP ${answer.status}.`;
 }
 
-async function downloadFile(config: RoomConfig, id: string, stop: AbortSignal, fetchImpl: ServerFetch): Promise<Blob> {
+async function downloadFile(config: RoomConfig, id: string, kind: ServedKind, stop: AbortSignal, fetchImpl: ServerFetch): Promise<Blob> {
   return whileWanted([stop], async (signal, giveUp) => {
     let answer: HostedVrm;
     try {
       const path = `${config.baseUrl}${SERVER_LIBRARY_PATH}/${id}`;
-      answer = await fetchHostedVrm(config, (url) => fetchImpl(url, initFor(config, signal)), { path, maxBytes: MAX_SERVER_FILE_BYTES });
+      answer = await fetchHostedVrm(config, (url) => fetchImpl(url, initFor(config, signal)), { path, maxBytes: FILE_TYPES[kind].maxBytes });
     } catch {
       throw stop.aborted ? new DownloadStoppedError() : new ServerFileError("The connection to the server was lost.");
     }
     if (answer.kind === "file") return answer.file;
     giveUp();
-    throw new ServerFileError(fileProblem(answer));
+    throw new ServerFileError(fileProblem(kind, answer));
   });
 }
 
@@ -221,6 +221,6 @@ export async function fetchServerOffer(config: RoomConfig, stopDownload: () => A
   if (UNOFFERED_STATUSES.includes(status)) return { kind: "unavailable" };
   if (REFUSED_STATUSES.includes(status)) return { kind: "refused" };
   if (status < FIRST_GOOD_STATUS || status > LAST_GOOD_STATUS) return { kind: "failed", status };
-  const offer = parseServerOffer(parseJson(text), (id) => downloadFile(config, id, stopDownload(), fetchImpl));
+  const offer = parseServerOffer(parseJson(text), (id, kind) => downloadFile(config, id, kind, stopDownload(), fetchImpl));
   return offer ? { kind: "offer", offer } : { kind: "unavailable" };
 }

@@ -1,7 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RoomConfig } from "../src/config";
-import { DownloadStoppedError, MAX_SERVER_FILE_BYTES, OWN_PAGE_HEADER, SERVER_LIBRARY_PATH, SERVER_LIST_TIMEOUT_MS, fetchServerOffer, parseServerOffer, type ServerFetch, type ServerOffer } from "../src/addons/server";
+import { FILE_TYPES } from "../src/addons/format";
+import { DownloadStoppedError, OWN_PAGE_HEADER, SERVER_LIBRARY_PATH, SERVER_LIST_TIMEOUT_MS, fetchServerOffer, parseServerOffer, type ServerFetch, type ServerOffer } from "../src/addons/server";
 import { GLB_MAGIC, bytesWithMagic } from "./helpers/addon-files";
 
 const CONFIG: RoomConfig = { baseUrl: "https://brain.test", apiKey: "secret-key", accessHeaders: { "CF-Access-Client-Id": "id" }, vrmUrl: "x", model: "m" };
@@ -65,10 +66,16 @@ describe("the list of the server", () => {
   });
 
   it("says plainly that a file is over the limit of the page, and offers one that is exactly at it", () => {
-    const offer = parsed({ addons: [{ ...HAT, size: MAX_SERVER_FILE_BYTES + 1 }, { ...DANCE, size: MAX_SERVER_FILE_BYTES }] });
-    expect(offer.items).toEqual([]);
+    const sized = (entry: typeof HAT, id: string, size: number) => ({ ...entry, id, name: id, size });
+    const { item, animation } = FILE_TYPES;
+    const addons = [sized(HAT, "hat", item.maxBytes), sized(HAT, "big-hat", item.maxBytes + 1), sized(DANCE, "dance", animation.maxBytes), sized(DANCE, "big-dance", animation.maxBytes + 1)];
+    const offer = parsed({ addons });
+    expect(offer.items.map((entry) => entry.id)).toEqual(["hat"]);
     expect(offer.animations.map((entry) => entry.id)).toEqual(["dance"]);
-    expect(offer.skipped).toEqual([{ kind: "item", label: "Top hat", reason: "It is 65 MB, and this page loads at most 64 MB." }]);
+    expect(offer.skipped).toEqual([
+      { kind: "item", label: "big-hat", reason: "It is 33 MB, and this page loads at most 32 MB." },
+      { kind: "animation", label: "big-dance", reason: "It is 9 MB, and this page loads at most 8 MB." },
+    ]);
   });
 
   it.each([
@@ -153,7 +160,7 @@ describe("a file of the server", () => {
     ["is gone", () => new Response("", { status: 404 }), "The server no longer has this file."],
     ["is refused", () => new Response("", { status: 401 }), "The server did not accept the key."],
     ["fails", () => new Response("", { status: 502 }), "The server answered HTTP 502."],
-    ["is announced bigger than listed", () => new Response("x", { headers: { "content-length": String(90 * 1024 * 1024) } }), "It is 90 MB, and this page loads at most 64 MB."],
+    ["is announced bigger than listed", () => new Response("x", { headers: { "content-length": String(90 * 1024 * 1024) } }), "It is 90 MB, and this page loads at most 32 MB."],
   ])("that %s says so in a plain sentence", async (_case, file, message) => {
     const offer = await offerFrom(fakeServer(() => Response.json(LISTING), file));
     await expect(offer.items[0]!.file.blob()).rejects.toThrow(message);
