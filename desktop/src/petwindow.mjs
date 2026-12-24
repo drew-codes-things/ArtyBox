@@ -1,4 +1,4 @@
-import { CHAT_MOVE_WAIT_MS, withinTime } from "./chatmove.mjs";
+import { CHAT_MOVE_WAIT_MS, RECALL_WAIT_MS, withinTime } from "./chatmove.mjs";
 import { petArea, placePet, resizePet } from "./petplace.mjs";
 import { clicksPassThrough, petActivity, petOpacity, petWindowState } from "./petrules.mjs";
 import { startWalk, walkingBounds, walkOn, wasMoved } from "./petwalk.mjs";
@@ -80,6 +80,10 @@ export class PetWindow {
     return this.#resting ?? this.page.given();
   }
 
+  recall() {
+    return this.page.take();
+  }
+
   async discard() {
     this.destroy();
   }
@@ -136,7 +140,8 @@ export class PetWindow {
       await give(chat);
     } catch (error) {
       if (!chat.listens) throw error;
-      await give({ ...chat, listens: false });
+      this.#resting = await withinTime(() => this.recall(), RECALL_WAIT_MS, "").catch(() => chat);
+      await give({ ...this.#resting, listens: false });
     }
     this.#resting = null;
   }

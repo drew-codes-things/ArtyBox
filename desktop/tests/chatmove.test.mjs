@@ -6,11 +6,15 @@ const CHAT = { messages: [{ role: "user", content: "hello" }], listens: true, is
 const WAIT_MS = 20;
 const never = () => new Promise(() => undefined);
 
-function rig({ fullStop, fullStart, petStart, petStop } = {}) {
+function rig({ fullStop, fullStart, petStart, petStop, petRecall = async () => CHAT } = {}) {
   const events = [];
   const listening = new Set(["full"]);
   let mostListening = 1;
-  const place = (name, start, stop) => ({
+  const place = (name, start, stop, recall) => ({
+    recall: async () => {
+      events.push([`${name} is asked`]);
+      return recall();
+    },
     start: async (chat) => {
       events.push([`${name} starts`, chat]);
       listening.add(name);
@@ -26,7 +30,7 @@ function rig({ fullStop, fullStart, petStart, petStop } = {}) {
   });
   return {
     full: place("full", fullStart, fullStop),
-    pet: place("pet", petStart, petStop),
+    pet: place("pet", petStart, petStop, petRecall),
     names: () => events.map(([name]) => name),
     chats: () => events.filter(([, chat]) => chat !== undefined).map(([, chat]) => chat),
     listening,
@@ -49,9 +53,26 @@ test("the chat moves whole after the first window stopped", async () => {
 test("a failed move stops the new window before the chat is put back", async () => {
   const { full, pet, names, chats, mostListening } = rig({ petStart: refuses("no microphone") });
   assert.deepEqual(await new ChatMover().move(full, pet), { place: "restored", problems: ["no microphone"] });
-  assert.deepEqual(names(), ["full stops", "pet starts", "pet stops", "full starts"]);
+  assert.deepEqual(names(), ["full stops", "pet starts", "pet is asked", "pet stops", "full starts"]);
   assert.deepEqual(chats(), [CHAT, CHAT]);
   assert.equal(mostListening(), 1);
+});
+
+test("what was said while the new window failed to start goes back too, and the listening switch with it", async () => {
+  const messages = [...CHAT.messages, { role: "user", content: "are you there" }];
+  for (const petStart of [refuses("no microphone"), never]) {
+    const { full, pet, chats } = rig({ petStart, petRecall: async () => ({ ...CHAT, messages, listens: false }) });
+    assert.equal((await new ChatMover({ waitMs: WAIT_MS }).move(full, pet)).place, "restored");
+    assert.deepEqual(chats().at(-1), { ...CHAT, messages });
+  }
+});
+
+test("a new window that does not say what was said cannot keep the chat from going back", async () => {
+  for (const petRecall of [refuses("no chat here"), never]) {
+    const { full, pet, chats } = rig({ petStart: refuses("no microphone"), petRecall });
+    assert.equal((await new ChatMover({ waitMs: WAIT_MS }).move(full, pet)).place, "restored");
+    assert.deepEqual(chats().at(-1), CHAT);
+  }
 });
 
 test("a window that never answers counts as a failed move", async () => {
@@ -70,7 +91,7 @@ test("no window starts while the first may still be listening", async () => {
 test("the chat is not put back while the failed window may still be listening", async () => {
   const { full, pet, names } = rig({ petStart: refuses("no microphone"), petStop: refuses("stuck") });
   assert.deepEqual(await new ChatMover().move(full, pet), { place: "nowhere", problems: ["no microphone", "stuck"] });
-  assert.deepEqual(names(), ["full stops", "pet starts", "pet stops"]);
+  assert.deepEqual(names(), ["full stops", "pet starts", "pet is asked", "pet stops"]);
 });
 
 test("a chat that cannot be put back is reported as gone with both reasons", async () => {

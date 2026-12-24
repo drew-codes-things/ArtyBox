@@ -107,7 +107,7 @@ export function setupPet({ file, preload, connection, full, mayShow, isQuitting,
 
   const fullPage = new PageChat({ contents: full.window.webContents, microphone: full.microphone });
   const desk = new PetDesk({
-    full: { handOver: () => fullPage.handOver(), receive: (chat) => fullPage.receive(chat, full.isShown()), discard: () => fullPage.discard(), given: () => fullPage.given(), carryOn: () => fullPage.carryOn() },
+    full: { handOver: () => fullPage.handOver(), receive: (chat) => fullPage.receive(chat, full.isShown()), recall: () => fullPage.take(), discard: () => fullPage.discard(), given: () => fullPage.given(), carryOn: () => fullPage.carryOn() },
     openPet,
     isWanted: () => kept.isOpen,
     isQuitting,

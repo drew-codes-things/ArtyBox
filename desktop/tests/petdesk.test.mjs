@@ -20,6 +20,7 @@ function rig({ full = {}, pet = {}, openPet } = {}) {
     },
     receive: async (given) => void events.push([`${name} gets`, given]),
     discard: async () => void events.push(`${name} discarded`),
+    recall: refuses("no chat here"),
     given: () => null,
     ...changes,
   });
@@ -245,6 +246,49 @@ test("a pet lost while the app quits is left alone", async () => {
   state.isQuitting = true;
   await desk.petIsGone(petPlace);
   assert.deepEqual([names(), state.isWanted, problems], [["full gives", "pet gets"], true, []]);
+});
+
+test("words said to a window that then failed are not lost, wherever the chat ends up", async () => {
+  const latest = madeUpChat({ model: "latest", listens: false });
+  const broken = { receive: refuses("no microphone"), recall: async () => latest };
+  const back = rig({ pet: broken });
+  await back.desk.refresh();
+  assert.deepEqual(back.lastGiven(), { ...latest, listens: true });
+  const stranded = rig({ pet: { ...broken, discard: refuses("stuck") } });
+  await stranded.desk.refresh();
+  assert.deepEqual(stranded.lastGiven(), latest);
+  const closing = rig({ pet: { given: () => madeUpChat({ model: "older" }) }, full: { receive: async () => undefined } });
+  await closing.desk.refresh();
+  let isBroken = true;
+  const taken = [];
+  Object.assign(closing.desk.full, {
+    receive: async (chat) => {
+      if (isBroken) throw new Error("slow");
+      taken.push(chat);
+    },
+    recall: async () => latest,
+    discard: async () => {
+      isBroken = false;
+      throw new Error("stuck");
+    },
+  });
+  closing.state.isWanted = false;
+  await closing.desk.refresh();
+  assert.deepEqual(taken, [latest]);
+});
+
+test("a window asked what was said may not listen, and its answer counts only in time", async () => {
+  const late = Promise.withResolvers();
+  const seen = [];
+  const { desk, state, listeners, petPlace, lastGiven } = rig({ pet: { receive: refuses("no microphone"), recall: () => (seen.push(listeners()), late.promise) } });
+  await desk.refresh();
+  petPlace.receive = async () => undefined;
+  state.isWanted = true;
+  await desk.refresh();
+  late.resolve(madeUpChat({ model: "too late" }));
+  await settled();
+  await desk.petIsGone(petPlace);
+  assert.deepEqual([seen, lastGiven()], [[[]], madeUpChat({ listens: false })]);
 });
 
 test("a pet that failed may not listen while it is being closed", async () => {

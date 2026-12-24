@@ -98,7 +98,9 @@ export class PetDesk {
       return;
     }
     const areLastWordsLost = place === "unknown" && this.#pet.given() === null;
+    const latest = this.#chat;
     this.#dropPet();
+    if (place === "nowhere") this.#chat = latest;
     if (place === "moved") {
       this.#home = "full";
       this.#isStranded = false;
@@ -175,6 +177,14 @@ export class PetDesk {
   #taker(name, place) {
     return {
       start: this.#start(name, place),
+      recall: async () => {
+        this.#turn += 1;
+        const turn = this.#turn;
+        this.#listener = null;
+        const chat = await place.recall();
+        if (turn === this.#turn) this.#chat = chat;
+        return chat;
+      },
       stop: async () => {
         this.#turn += 1;
         this.#listener = null;

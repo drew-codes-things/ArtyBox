@@ -123,6 +123,23 @@ test("a pet that cannot listen closes, and the full window has the chat and the 
   assert.match(fullPage.settings.at(-1).problem, /microphone is blocked/);
 });
 
+test("words said to a pet whose microphone then fails come back to the full window", async () => {
+  const messages = [...HELLO, { role: "user", content: "are you there" }];
+  const { fullPage } = await start({ petAnswers: { give: () => ({ problem: "The microphone is blocked." }), take: () => ({ chat: madeUpChat({ messages, listens: false }) }) } });
+  await fullPage.call("pet:change", "isOpen", true);
+  await settled();
+  assert.deepEqual([petWindows().length, fullPage.chat], [0, madeUpChat({ messages })]);
+});
+
+test("words said to a full window that then fails go back to the pet", async () => {
+  const messages = [...HELLO, { role: "user", content: "are you there" }];
+  const { fullPage, pages } = await start({ pet: { isOpen: true } });
+  Object.assign(fullPage.answers, { give: () => ({ problem: "still loading" }), take: () => ({ chat: madeUpChat({ messages, listens: false }) }) });
+  await fullPage.call("pet:change", "isOpen", false);
+  await settled();
+  assert.deepEqual([petWindows().length, pages[0].chat], [1, madeUpChat({ messages })]);
+});
+
 test("a pet left open opens again at the next start, once the page is ready", async () => {
   const { fullPage } = await start({ pet: { isOpen: true, bounds: { x: 100, y: 200, width: 200, height: 300 } }, isReady: false });
   assert.equal(petWindows().length, 0);

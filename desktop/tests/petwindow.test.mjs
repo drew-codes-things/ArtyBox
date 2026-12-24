@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
-import { CHAT_MOVE_WAIT_MS } from "../src/chatmove.mjs";
+import { CHAT_MOVE_WAIT_MS, RECALL_WAIT_MS } from "../src/chatmove.mjs";
 import { NAP_AFTER_SECONDS, parsePetSwitches, petSupport } from "../src/petrules.mjs";
 import { MOVE_SETTLES_MS, NAP_TICK_MS, PET_LOOK, PetWindow, TICK_MS } from "../src/petwindow.mjs";
 import { madeUpChat } from "./helpers/petpage.mjs";
@@ -55,6 +55,7 @@ function rig({ habits = {}, support = petSupport({ platform: "win32" }), page = 
       handOver: async () => (state.events.push(`given back while ${window.visible ? "shown" : "hidden"}`), madeUpChat()),
       receive: async (chat) => void state.given.push(chat),
       given: () => null,
+      take: async () => madeUpChat(),
       ...page,
     },
     support,
@@ -152,6 +153,50 @@ test("a pet that wakes without its microphone keeps the chat", async () => {
   state.fullScreen = "no";
   await pet.follow();
   assert.deepEqual(given, [true, true, false]);
+});
+
+test("a pet whose microphone fails on waking keeps what was said to it meanwhile", async () => {
+  const latest = madeUpChat({ model: "latest", listens: false });
+  const given = [];
+  for (const [take, expected] of [[async () => latest, latest], [() => new Promise(() => undefined), madeUpChat({ listens: false })]]) {
+    given.length = 0;
+    const { pet, state } = await opened({
+      page: {
+        take,
+        receive: async (chat) => {
+          given.push(chat);
+          if (given.length > 1 && chat.listens) throw new Error("busy");
+        },
+      },
+    });
+    state.fullScreen = "yes";
+    await pet.follow();
+    state.fullScreen = "no";
+    const waking = pet.follow();
+    await settle();
+    mock.timers.tick(RECALL_WAIT_MS);
+    assert.equal(await waking, null);
+    assert.deepEqual(given.at(-1), expected);
+  }
+});
+
+test("a pet that could not wake at all names the latest words, so they go back", async () => {
+  const latest = madeUpChat({ model: "latest", listens: false });
+  let isBroken = false;
+  const { pet, state } = await opened({
+    page: {
+      take: async () => latest,
+      receive: async () => {
+        if (isBroken) throw new Error("busy");
+      },
+    },
+  });
+  state.fullScreen = "yes";
+  await pet.follow();
+  isBroken = true;
+  state.fullScreen = "no";
+  await assert.rejects(pet.follow(), /busy/);
+  assert.deepEqual(pet.given(), latest);
 });
 
 test("a pet the system hides rests too, and comes back with the system", async () => {
