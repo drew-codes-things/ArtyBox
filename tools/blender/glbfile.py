@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import secrets
 import stat
 import struct
 from dataclasses import dataclass
@@ -552,13 +553,47 @@ def new_file_problem(source, target, ending):
 
 
 def write_new_file(target, data):
+    target = Path(target)
+    part = target.with_name(f".artybox-{secrets.token_hex(8)}.part")
     try:
-        with open(target, "xb") as output:
-            try:
-                output.write(data)
-                output.flush()
-            except OSError:
-                os.unlink(target)
-                raise
+        try:
+            write_whole(part, data)
+            put_in_place(part, target)
+        finally:
+            part.unlink(missing_ok=True)
     except OSError as error:
         raise ModelFileError(f"The new file could not be written: {error.strerror or error}.") from error
+
+
+def write_whole(path, data):
+    with open(path, "xb") as output:
+        output.write(data)
+        output.flush()
+        os.fsync(output.fileno())
+    if not holds(path, memoryview(data)):
+        raise ModelFileError("The new file could not be written: the disk did not keep all of it.")
+
+
+def holds(path, data):
+    with open(path, "rb") as written:
+        same = all(written.read(BYTES_PER_MB) == data[start : start + BYTES_PER_MB] for start in range(0, len(data), BYTES_PER_MB))
+        return same and not written.read(1)
+
+
+def put_in_place(part, target):
+    try:
+        os.link(part, target)
+    except FileExistsError:
+        raise
+    except OSError:
+        put_in_place_without_links(part, target)
+
+
+def put_in_place_without_links(part, target):
+    with open(target, "xb"):
+        pass
+    try:
+        os.replace(part, target)
+    except BaseException:
+        os.unlink(target)
+        raise
