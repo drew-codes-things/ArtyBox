@@ -13,10 +13,10 @@ function library(): AddonLibrary {
       { id: "a", name: "A", file: FILE, thumbnail: null, defaultOutfitId: null },
       { id: "b", name: "B", file: FILE, thumbnail: null, defaultOutfitId: null },
     ],
-    items: [{ id: "hat", name: "Hat", file: FILE, thumbnail: null, attach: ATTACH }],
+    items: [{ id: "hat", name: "Hat", file: FILE, thumbnail: null, attach: ATTACH, change: null }],
     outfits: [
-      { id: "casual", name: "Casual", avatarId: "a", showMeshes: ["Tee"], hideMeshes: ["Coat"], showMaterials: [], hideMaterials: ["Trim"], itemIds: ["hat"] },
-      { id: "formal", name: "Formal", avatarId: "b", showMeshes: [], hideMeshes: [], showMaterials: [], hideMaterials: [], itemIds: [] },
+      { id: "casual", name: "Casual", avatarId: "a", showMeshes: ["Tee"], hideMeshes: ["Coat"], showMaterials: [], hideMaterials: ["Trim"], itemIds: ["hat"], change: null },
+      { id: "formal", name: "Formal", avatarId: "b", showMeshes: [], hideMeshes: [], showMaterials: [], hideMaterials: [], itemIds: [], change: null },
     ],
   };
 }

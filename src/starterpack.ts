@@ -40,6 +40,10 @@ export const STARTER_CLIPS: readonly StarterClip[] = [
   starterClip("dance-twist", "Twist dance", DANCE),
 ];
 
+export function isStarterId(id: string): boolean {
+  return STARTER_CLIPS.some((clip) => clip.id === id);
+}
+
 function nameKey(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }

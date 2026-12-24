@@ -4,6 +4,7 @@ export const ADDON_FORMAT = "artybox-addons";
 export const ADDON_FORMAT_VERSION = 2;
 export const DEFAULT_OUTFIT_VERSION = 2;
 export const NODE_NAME_MATCH_VERSION = 2;
+export const CHANGE_VERSION = 2;
 export const MANIFEST_FILE = "artybox-addons.json";
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -25,6 +26,7 @@ export const ADDON_LIMITS = {
 } as const;
 
 export const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+export const CHANGE_ANIMATION_PATTERN = /^(?:starter:)?[a-z0-9][a-z0-9._-]{0,63}$/;
 export const BONE_NAME_PATTERN = /^[A-Za-z]{1,32}$/;
 
 export type EntryKind = "avatar" | "animation" | "item" | "outfit" | "thumbnail" | "manifest" | "file" | "more";

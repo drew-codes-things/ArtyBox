@@ -1,4 +1,5 @@
 import type { AddonFile } from "./files";
+import type { OutfitChange } from "./change";
 import type { ItemAttach, ManifestOutfit, SkippedEntry } from "./manifest";
 
 export interface AddonAvatar {
@@ -21,6 +22,7 @@ export interface AddonItem {
   file: AddonFile;
   thumbnail: AddonFile | null;
   attach: ItemAttach;
+  change: OutfitChange | null;
 }
 
 export type AddonOutfit = ManifestOutfit;
