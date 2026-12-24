@@ -182,7 +182,6 @@ export class AddonBrowser {
     const avatar = this.hooks.avatar();
     if (!avatar) return;
     const ticket = this.outfitChoices.begin();
-    avatar.finishChange();
     const change = await this.readyChange(avatar, this.chosenChange(target));
     if (this.outfitChoices.isLatest(ticket)) avatar.playChange(change, swap);
   }
@@ -443,7 +442,6 @@ export class AddonBrowser {
     const avatar = this.hooks.avatar();
     const entry = this.library.items.find((item) => item.id === id);
     if (!avatar || !entry) return;
-    avatar.finishChange();
     if (on) this.wantedItems.add(id);
     else this.wantedItems.delete(id);
     const change = isAnimated ? this.chosenChange(itemTarget(entry)) : null;

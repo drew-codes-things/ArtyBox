@@ -163,6 +163,21 @@ describe("a change that is cut short ends in a whole outfit", () => {
     expect([worn(avatar), browser.outfitId]).toEqual([[true, ["scarf"]], "scarfed"]);
   });
 
+  it("by an outfit that is ready sooner than the one chosen before it", async () => {
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let reads = 0;
+    const slowHat = files.map((file) => (file.path === "Items/top-hat.glb" ? { ...file, blob: async () => ((reads += 1) === 1 ? undefined : await held, file.blob()) } : file));
+    const { avatar, browser } = await dressed(slowHat);
+    const slow = browser.chooseOutfit("hatted");
+    await browser.chooseOutfit("scarfed");
+    run(avatar, 2.5);
+    release();
+    await slow;
+    run(avatar, 2.5);
+    expect([worn(avatar), browser.outfitId]).toEqual([[true, ["scarf"]], "scarfed"]);
+  });
+
   it("by an item that is switched meanwhile, which stays as chosen", async () => {
     const { avatar, browser } = await dressed();
     await browser.chooseOutfit("full");
