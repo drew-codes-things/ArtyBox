@@ -15,7 +15,7 @@ import { SettleGate, streamAfterSettle } from "./session";
 import { setupContinue } from "./continue";
 import { SHELL_KEY_PROMPT, ServerNotAllowedError, ShellSession, shellBridge } from "./shell";
 import { SentenceAnnouncer } from "./announcer";
-import { showCaption } from "./captions";
+import { OpeningWords, showCaption } from "./captions";
 import {
   ConfigError,
   MissingBaseUrlError,
@@ -129,6 +129,7 @@ const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
 const CHAT_NOT_HERE = "This window does not have the chat.";
 const MEMORY_UNSAVED = "Memory has words or a change that is not saved yet. Save or cancel it there first, then open the pet.";
+const DRAFT_CUT = `The unsent message was too long to move, so only its first ${MAX_MOVED_DRAFT.toLocaleString("en")} characters are in the box.`;
 const PET_CANNOT_LISTEN = "The pet could not use the microphone.";
 const MICROPHONE_TOO_SLOW = "Hands-free is off, because the microphone did not start in time.";
 const HELD_FILM_NOTICE = "Not sent: the file was audible, so this may be its sound. Press Send or Drop beside that line.";
@@ -247,6 +248,7 @@ let isChatAway = IS_PET;
 let movedModel = "";
 let lastTakenChat: MovedChat | null = null;
 let timesTakenUp = 0;
+let isDraftSent = false;
 let petSettings: PetSettingsPanel | null = null;
 let cancelHold = (): void => undefined;
 let addons: AddonBrowser | null = null;
@@ -303,6 +305,7 @@ const photo = new PhotoMode(
 const reducedMotion = { value: storedFlag(REDUCED_MOTION_KEY, prefersReducedMotion()) };
 const portraitOnly = { value: storedFlag(PORTRAIT_KEY, false) };
 const petBody = new PetBody();
+const movedReply = new OpeningWords(dom.captions);
 const backgroundChoice: { value: BackgroundId } = { value: parseBackground(localStorage.getItem(BACKGROUND_KEY)) };
 
 const continuing = setupContinue({
@@ -814,7 +817,7 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
   await loadClips(active.avatar);
   if (!greeted) {
     greeted = true;
-    showCaption(dom.captions, greeting());
+    if (conversation.history.length === 0) showCaption(dom.captions, greeting());
     active.avatar.triggerGesture("wave");
   }
   return true;
@@ -1236,6 +1239,7 @@ function enterRoom(): void {
 
 function sendChatAway(): void {
   isChatAway = true;
+  isDraftSent = false;
   cancelHold();
   addons?.leaveRoom();
   quietDown();
@@ -1243,10 +1247,23 @@ function sendChatAway(): void {
   petSettings?.showAway(true);
 }
 
-function takeDraft(): string {
-  const draft = dom.message.value.slice(0, MAX_MOVED_DRAFT);
+function takeDraft(): Pick<MovedChat, "draft" | "isDraftCut"> {
+  const typed = dom.message.value;
   dom.message.value = "";
-  return draft;
+  return { draft: typed.slice(0, MAX_MOVED_DRAFT), isDraftCut: typed.length > MAX_MOVED_DRAFT };
+}
+
+function putBackDraft({ draft, isDraftCut }: MovedChat): void {
+  if (dom.message.value) return;
+  dom.message.value = draft;
+  if (isDraftCut) showNotice(DRAFT_CUT);
+}
+
+function sendTyped(): void {
+  submit(dom.message.value);
+  if (dom.message.value) return;
+  isDraftSent = true;
+  petReporter?.tell();
 }
 
 function takeChat(): MovedChat {
@@ -1260,7 +1277,7 @@ function takeChat(): MovedChat {
   }
   const listens = handsFree?.isOn() ?? false;
   sendChatAway();
-  lastTakenChat = { messages: [...conversation.history], listens, isMuted: audio.isMuted(), model: config?.model ?? "", key: shellSession?.unkeptKey() ?? null, draft: takeDraft() };
+  lastTakenChat = { messages: [...conversation.history], listens, isMuted: audio.isMuted(), model: config?.model ?? "", key: shellSession?.unkeptKey() ?? null, ...takeDraft() };
   return lastTakenChat;
 }
 
@@ -1287,11 +1304,12 @@ async function takeUpChat(chat: MovedChat, isShown: boolean): Promise<void> {
   useMovedKey(chat.key);
   movedModel = chat.model;
   useMovedModel();
-  dom.message.value ||= chat.draft;
+  putBackDraft(chat);
   setMuted(chat.isMuted);
   isChatAway = false;
   petSettings?.showAway(false);
   enterRoom();
+  if (IS_PET) movedReply.show(chat.messages.filter(({ role }) => role === "assistant").at(-1)?.content ?? "");
   audio.unlock();
   if (!chat.listens || !isShown) return;
   const isPageShown = await untilShown(document);
@@ -1387,7 +1405,7 @@ function wireControls(): void {
   dom.composer.addEventListener("submit", (event) => {
     event.preventDefault();
     if (presence.inRoom) audio.unlock();
-    submit(dom.message.value);
+    sendTyped();
   });
   dom.stop.addEventListener("click", presence.whenPresent(() => stopReply("stop")));
   window.addEventListener("keydown", (event) => {
@@ -1654,6 +1672,7 @@ const petReporter =
     ? new PetReporter(PET_BRIDGE, () => ({
         isTalking: presence.inRoom && (document.body.dataset.state !== "listening" || dom.handsFree.dataset.state === "hearing"),
         isMotionReduced: reducedMotion.value,
+        isDraftSent,
         solid: solidBoxes(petParts),
       }))
     : null;
@@ -1666,7 +1685,10 @@ function becomeThePet(): void {
     if (wasNapping && !isNapping()) startLoops();
     for (const picture of [dom.canvas, dom.portrait]) picture.style.opacity = String(look.opacity);
   });
-  const layout = new ResizeObserver(() => petReporter?.tell());
+  const layout = new ResizeObserver(() => {
+    movedReply.fit();
+    petReporter?.tell();
+  });
   for (const part of petParts) layout.observe(part);
 }
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PetDesk } from "../src/petdesk.mjs";
+import { checkedChat } from "../src/checks.mjs";
+import { EMPTY_CHAT, PetDesk } from "../src/petdesk.mjs";
 import { madeUpChat } from "./helpers/petpage.mjs";
 
 const WAIT_MS = 20;
@@ -296,4 +297,38 @@ test("a pet that failed may not listen while it is being closed", async () => {
   const { desk, listeners } = rig({ pet: { receive: refuses("no microphone"), discard: async () => void seen.push(listeners()) } });
   await desk.refresh();
   assert.deepEqual(seen, [[]]);
+});
+
+test("a draft that was not sent comes back to the full window after the pet is lost", async () => {
+  const { desk, petPlace, lastGiven } = rig({ full: { handOver: async () => madeUpChat({ draft: "and then" }) } });
+  await desk.refresh();
+  await desk.petIsGone(petPlace);
+  assert.equal(lastGiven().draft, "and then");
+});
+
+test("a draft that the pet sent does not come back, and the chat does", async () => {
+  const { desk, petPlace, lastGiven } = rig({ full: { handOver: async () => madeUpChat({ draft: "and then", isDraftCut: true }) } });
+  await desk.refresh();
+  desk.draftIsSent();
+  await desk.petIsGone(petPlace);
+  assert.deepEqual(lastGiven(), madeUpChat({ listens: false }));
+});
+
+test("a draft sent while the pet still started does not come back when the start fails", async () => {
+  const all = rig({
+    full: { handOver: async () => madeUpChat({ draft: "and then" }) },
+    pet: {
+      receive: async () => {
+        all.desk.draftIsSent();
+        throw new Error("no microphone");
+      },
+    },
+  });
+  await all.desk.refresh();
+  assert.deepEqual(all.lastGiven(), madeUpChat());
+});
+
+test("the chat before any chat is one the app takes, with nothing in it", () => {
+  assert.deepEqual(checkedChat(EMPTY_CHAT), { messages: [], listens: false, isMuted: false, model: "", key: null, draft: "", isDraftCut: false });
+  assert.doesNotThrow(() => rig().desk.draftIsSent());
 });

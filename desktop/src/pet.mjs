@@ -81,7 +81,11 @@ export function setupPet({ file, preload, connection, full, mayShow, isQuitting,
     opened.microphone = microphone;
     window.webContents.setAudioMuted(isMuted());
     connectBridge(window.webContents, petConnection(connection));
-    connectPetPage(window.webContents, { page, stored, hear: (report) => opened.hear(report) });
+    const hear = (report) => {
+      opened.hear(report);
+      if (report.isDraftSent) desk.draftIsSent();
+    };
+    connectPetPage(window.webContents, { page, stored, hear });
     window.on("close", (event) => {
       opened.keepPlace();
       if (isQuitting()) return;

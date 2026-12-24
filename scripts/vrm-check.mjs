@@ -3,7 +3,7 @@ import { FILE_TYPES } from "../src/addons/format.ts";
 import { LARGE_MODEL_LIMITS, modelFileProblem } from "../src/addons/modelguard.ts";
 import { DESKTOP_VRM_BYTES } from "../src/vrmfile.ts";
 import { readAccessor, readGlb } from "./glb-read.mjs";
-import { TooMuchToDrawError, VIEWS, drawPicture, drawablesOf, shareSeen, worldMatrices } from "./vrm-picture.mjs";
+import { TooMuchToDrawError, VIEWS, drawPicture, drawablesOf, localMatrix, shareSeen, worldMatrices } from "./vrm-picture.mjs";
 
 const BYTES_PER_MB = 1024 * 1024;
 const SMALLEST_SHARE_OF_MODEL = 0.01;
@@ -13,9 +13,12 @@ const SHORTEST_CHARACTER = 0.3;
 const TALLEST_CHARACTER = 4;
 const LONGEST_QUOTE = 120;
 const MOST_FINDINGS_OF_A_KIND = 40;
-const TRANSFORM_SIZES = { translation: 3, rotation: 4, scale: 3, matrix: 16 };
+const PLACE_FIELDS = ["translation", "rotation", "scale"];
+const OLDEST_GLTF_VERSION = 2;
+const DRAWING_MODES = [0, 1, 2, 3, 4, 5, 6];
 const VRM1_LICENCE = "https://vrm.dev/licenses/1.0/";
 const READ_VRM_VERSIONS = ["1.0", "1.0-beta"];
+const READ_MOVEMENT_VERSIONS = ["1.0", "1.0-draft"];
 const ADDRESS = /(?:https?|ftp|file|wss?):\/\/[^\s"']*/i;
 const NETWORK_PATH = /^\/\/[^/]/;
 const KIND_BY_EXTENSION = { ".vrm": "avatar", ".vrma": "animation", ".glb": "item" };
@@ -175,6 +178,15 @@ function versionFindings(json) {
   return newPartFaults(json).map((fault) => (opensAsOldVrm ? note("structure", `${fault} It uses the older VRM part of the file instead.`) : problem("structure", `${fault} Export it again as VRM 1.0.`)));
 }
 
+function firstPersonFindings(json) {
+  const vrm1 = recordAt(json, "extensions", "VRMC_vrm");
+  const readsNewPart = Object.keys(vrm1).length > 0 && newPartFaults(json).length === 0;
+  const { meshAnnotations } = recordAt(readsNewPart ? vrm1 : recordAt(json, "extensions", "VRM"), "firstPerson");
+  const isLeftOut = readsNewPart ? meshAnnotations === undefined || meshAnnotations === null : !meshAnnotations;
+  if (isLeftOut || (Array.isArray(meshAnnotations) && !meshAnnotations.includes(null))) return [];
+  return [problem("structure", "The settings for the first person view (meshAnnotations) are not a full list, so the app cannot open the file. Export the model again.")];
+}
+
 function boneNodes(json) {
   const { isOld, part } = partRead(json, "humanoid");
   const entries = isOld ? listAt(part, "humanBones").map((entry) => [entry?.bone, entry?.node]) : Object.entries(recordAt(part, "humanBones")).map(([bone, entry]) => [bone, entry?.node]);
@@ -185,10 +197,19 @@ function isNodeOf(json, index) {
   return Number.isInteger(index) && isRecord(json.nodes?.[index]);
 }
 
-function lostBones(json) {
+function isLeftOutByOldVrm(entry) {
+  return entry !== null && (entry.bone == null || entry.node == null || entry.node < 0);
+}
+
+function lostOldBones(json, entries) {
+  const isFound = (node) => typeof node !== "object" && isRecord(json.nodes?.[node]);
+  return entries.map((entry, index) => ({ entry, bone: entry?.bone ?? `number ${index + 1}` })).filter(({ entry }) => !isLeftOutByOldVrm(entry) && !isFound(entry?.node)).map(({ bone }) => bone);
+}
+
+function lostBones(json, missing) {
   const { isOld, part } = partRead(json, "humanoid");
-  if (isOld) return [];
-  return Object.entries(recordAt(part, "humanBones")).filter(([bone, entry]) => !Object.hasOwn(BONE_WORDS, bone) && !isNodeOf(json, entry?.node)).map(([bone]) => bone);
+  const lost = isOld ? lostOldBones(json, listAt(part, "humanBones")) : Object.entries(recordAt(part, "humanBones")).filter(([, entry]) => !isNodeOf(json, entry?.node)).map(([bone]) => bone);
+  return lost.filter((bone) => !missing.includes(bone));
 }
 
 function parentsOf(json) {
@@ -225,7 +246,7 @@ function boneFindings(json, isSound, facing) {
   const bones = boneNodes(json);
   const missing = Object.keys(BONE_WORDS).filter((bone) => !bones.has(bone));
   const findings = missing.map((bone) => problem("bones", `The character has no ${BONE_WORDS[bone]} bone. Assign it in the humanoid settings and export again.`));
-  for (const bone of lostBones(json)) findings.push(problem("bones", `The bone ${plainText(bone)} points to nothing in the model. Assign it again, or leave it out.`));
+  for (const bone of lostBones(json, missing)) findings.push(problem("bones", `The bone ${plainText(bone)} points to nothing in the model. Assign it again, or leave it out.`));
   const boneByNode = new Map();
   for (const [bone, node] of bones) {
     if (boneByNode.has(node)) findings.push(problem("bones", `The same bone is used as ${plainText(BONE_WORDS[bone] ?? bone)} and as ${plainText(BONE_WORDS[boneByNode.get(node)] ?? boneByNode.get(node))}. Each needs its own.`));
@@ -260,18 +281,44 @@ function primitivesOf(mesh) {
 }
 
 function isPlaced(node) {
-  return Object.entries(TRANSFORM_SIZES).every(([field, size]) => node[field] === undefined || (Array.isArray(node[field]) && node[field].length === size && node[field].every(Number.isFinite)));
+  const given = (node.matrix === undefined ? PLACE_FIELDS : ["matrix"]).filter((field) => node[field] !== undefined);
+  if (given.some((field) => node[field] === null)) return false;
+  const meant = localMatrix(Object.fromEntries(given.map((field) => [field, Array.from(node[field], Number)]))).elements;
+  return localMatrix(node).elements.every((value, index) => Number.isFinite(value) && value === meant[index]);
+}
+
+function gltfVersionFindings(json) {
+  const version = json.asset?.version;
+  if (version === undefined || version === null) return [problem("structure", "The file does not say which glTF version it is made for (asset.version), so the app cannot open it. Export the model again.")];
+  if (version[0] < OLDEST_GLTF_VERSION) return [problem("structure", `The file is made for glTF version "${plainText(version)}", and the app reads only 2.0 and newer. Export the model again.`)];
+  return [];
+}
+
+function nameFindings(kind, list, isRead = () => true) {
+  return list.flatMap((entry, index) => {
+    if (!entry.name || typeof entry.name === "string" || !isRead(entry)) return [];
+    return [problem("structure", `The name of ${kind} number ${index + 1} is not text, so the app cannot open the file. Name it again and export the model again.`)];
+  });
+}
+
+function surfaceFindings(mesh) {
+  if (!Array.isArray(mesh.primitives)) return [problem("structure", `The mesh ${nameInWords(mesh)} has no list of surfaces. Export the model again.`)];
+  if (!mesh.primitives.every(isRecord)) return [problem("structure", `The mesh ${nameInWords(mesh)} has an empty place in its list of surfaces. Export the model again.`)];
+  const unknown = mesh.primitives.find(({ mode }) => mode !== undefined && !DRAWING_MODES.includes(mode));
+  return unknown ? [problem("structure", `The mesh ${nameInWords(mesh)} is drawn in a way the app does not know (mode ${plainText(unknown.mode)}). Export the model again.`)] : [];
 }
 
 function partFindings(json) {
   const nodes = listAt(json, "nodes");
-  const findings = nodes.filter((node) => !isPlaced(node)).map((node) => problem("structure", `The place, turn or size of the part ${nameInWords(node)} is not given as numbers. Export the model again.`));
   const meshes = new Set(nodes.filter((node) => node.mesh !== undefined).map((node) => json.meshes[node.mesh]));
-  for (const mesh of meshes) {
-    if (!Array.isArray(mesh.primitives)) findings.push(problem("structure", `The mesh ${nameInWords(mesh)} has no list of surfaces. Export the model again.`));
-    else if (!mesh.primitives.every(isRecord)) findings.push(problem("structure", `The mesh ${nameInWords(mesh)} has an empty place in its list of surfaces. Export the model again.`));
-  }
-  return findings;
+  return [
+    ...gltfVersionFindings(json),
+    ...nameFindings("part", nodes),
+    ...nameFindings("mesh", listAt(json, "meshes"), (mesh) => meshes.has(mesh)),
+    ...nameFindings("scene", listAt(json, "scenes")),
+    ...nodes.filter((node) => !isPlaced(node)).map((node) => problem("structure", `The place, turn or size of the part ${nameInWords(node)} is not given as numbers. Export the model again.`)),
+    ...[...meshes].flatMap(surfaceFindings),
+  ];
 }
 
 function nameInWords({ name }) {
@@ -465,6 +512,11 @@ function animationFindings(json) {
   const animation = recordAt(json, "extensions", "VRMC_vrm_animation");
   if (Object.keys(animation).length === 0) return [problem("structure", "The file holds no VRM movement. Export it as a VRM animation.")];
   const findings = [];
+  const { specVersion } = animation;
+  if (!listAt(json, "extensionsUsed").includes("VRMC_vrm_animation")) findings.push(problem("structure", "The file's list of used extras (extensionsUsed) leaves out its VRM movement, so the app does not see it. Export it again as a VRM animation."));
+  if (specVersion !== undefined && specVersion !== null && !READ_MOVEMENT_VERSIONS.includes(specVersion)) {
+    findings.push(problem("structure", `The VRM movement gives its version (specVersion) as "${plainText(specVersion)}", and the app reads only ${READ_MOVEMENT_VERSIONS[0]}. Export it again as a VRM animation.`));
+  }
   if (recordAt(animation, "humanoid", "humanBones", "hips").node === undefined) findings.push(problem("bones", "The movement does not say which bone is the hips."));
   if (listAt(json, "animations").length === 0) findings.push(problem("structure", "The file holds bones, but no movement for them."));
   return findings;
@@ -476,7 +528,7 @@ function characterFindings(json, isSound) {
   if (Object.keys(vrm1).length === 0 && Object.keys(vrm0).length === 0) return [problem("structure", "This is a plain 3D model, not a VRM character: it has no bones or licence set up for VRM. Export it with a VRM exporter.")];
   const { isOld, part: meta } = partRead(json, "meta");
   const licence = isOld ? vrm0LicenceFindings(meta) : vrm1LicenceFindings(meta);
-  return [...versionFindings(json), ...boneFindings(json, isSound, isOld ? -1 : 1), ...licence];
+  return [...versionFindings(json), ...firstPersonFindings(json), ...boneFindings(json, isSound, isOld ? -1 : 1), ...licence];
 }
 
 function checkedSafely(check) {

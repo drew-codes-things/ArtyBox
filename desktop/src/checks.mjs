@@ -69,6 +69,7 @@ export function checkedChat(chat) {
     model: boundedText(chat.model, MAX_MODEL, "The model"),
     key: chat.key === null ? null : checkedKey(chat.key),
     draft: boundedText(chat.draft, MAX_DRAFT, "The unsent text"),
+    isDraftCut: checkedFlag(chat.isDraftCut, "Cut text"),
   };
 }
 
@@ -82,6 +83,7 @@ export function checkedPetReport(report) {
   return {
     isTalking: checkedFlag(report?.isTalking, "Talking"),
     isMotionReduced: checkedFlag(report.isMotionReduced, "Reduced motion"),
+    isDraftSent: checkedFlag(report.isDraftSent, "Sent text"),
     solid: checkedList(report.solid, MAX_SOLID_BOXES, "The solid parts").map(checkedBox),
   };
 }

@@ -1,7 +1,10 @@
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../src/mirror/settings";
+import { giveRoomOnABusyMachine } from "./helpers/busy-machine";
 import { installFakeDom } from "./helpers/fake-dom";
+
+giveRoomOnABusyMachine();
 
 const seen = vi.hoisted(() => ({ sizes: 0, fill: 0, camera: 0, rules: [] as unknown[], lights: "", pose: "", items: "", loads: 0 }));
 

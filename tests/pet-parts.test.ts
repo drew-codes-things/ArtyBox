@@ -10,7 +10,7 @@ import { MAX_HEADING } from "../src/walk";
 import { FakeElement, FakeTarget, installFakeDom } from "./helpers/fake-dom";
 import { adoptFake, fakeVrm } from "./helpers/fake-vrm";
 
-const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }], listens: true, isMuted: false, model: "arty", key: null, draft: "" };
+const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }], listens: true, isMuted: false, model: "arty", key: null, draft: "", isDraftCut: false };
 const BRIDGE_NAMES = ["isChatHere", "ready", "answer", "report", "read", "change", "onChat", "onLook", "onSettings"];
 
 function fullBridge(): PetBridge {
@@ -163,7 +163,7 @@ describe("the pet's report", () => {
 
   it("is sent only when something changed", () => {
     const report = vi.fn(async () => undefined);
-    const now = { isTalking: false, isMotionReduced: false, solid: [] };
+    const now = { isTalking: false, isMotionReduced: false, isDraftSent: false, solid: [] };
     const reporter = new PetReporter({ report }, () => ({ ...now }));
     reporter.tell();
     reporter.tell();

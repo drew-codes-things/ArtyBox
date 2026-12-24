@@ -37,6 +37,15 @@ export interface MadeFile {
   part?: string;
 }
 
+export interface Drawable {
+  owner: number;
+  look: { factor: number[]; texture: null; alphaMode: string; cutoff: number; doubleSided: boolean };
+  points: Float64Array;
+  coordinates: null;
+  indices: Uint32Array;
+  isMirrored: boolean;
+}
+
 interface CheckOptions {
   figureBytes?: Uint8Array;
   attach?: Attach;
@@ -51,6 +60,7 @@ export const { readGlb, readAccessor, imageBytes } = (await import(`${SCRIPTS}/g
   imageBytes(model: { json: Json; binary: Uint8Array }, index: number): Uint8Array;
 };
 export const { decodePng, encodePng } = (await import(`${SCRIPTS}/png.mjs`)) as { decodePng(bytes: Uint8Array): PixelImage; encodePng(image: PixelImage): Uint8Array };
+export const { drawPicture } = (await import(`${SCRIPTS}/vrm-picture.mjs`)) as { drawPicture(drawables: Drawable[]): { image: PixelImage } };
 export const { ACCESSORIES, buildAccessoryGlb } = (await import(`${SCRIPTS}/accessories.mjs`)) as { ACCESSORIES: Accessory[]; buildAccessoryGlb(id: string, options?: { seed?: number }): Uint8Array };
 export const { buildTestFigureVrm, testFigureFolder, writeTestFigureFolder } = (await import(`${SCRIPTS}/make-test-figure.mjs`)) as {
   buildTestFigureVrm(options?: { seed?: number }): Uint8Array;

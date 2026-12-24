@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { giveRoomOnABusyMachine } from "./helpers/busy-machine";
 import type { Colour } from "./helpers/fake-frame";
 import { flashesTooMuch } from "./helpers/flash-judge";
 import { BLACK, RATE, WHITE, blink, draw, grey, play, whole, type Picture } from "./helpers/flash-play";
+
+giveRoomOnABusyMachine();
 
 const FAST_RATE = 60;
 const SECONDS = 2;

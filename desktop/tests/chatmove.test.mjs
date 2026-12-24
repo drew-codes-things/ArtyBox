@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { ChatMover, RECALL_WAIT_MS } from "../src/chatmove.mjs";
 
-const CHAT = { messages: [{ role: "user", content: "hello" }], listens: true, isMuted: false, model: "arty", key: null, draft: "" };
+const CHAT = { messages: [{ role: "user", content: "hello" }], listens: true, isMuted: false, model: "arty", key: null, draft: "", isDraftCut: false };
 const WAIT_MS = 20;
 const never = () => new Promise(() => undefined);
 

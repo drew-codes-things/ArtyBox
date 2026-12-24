@@ -1,6 +1,6 @@
 import { CHAT_MOVE_WAIT_MS, ChatMover, withinTime } from "./chatmove.mjs";
 
-const EMPTY_CHAT = Object.freeze({ messages: [], listens: false, isMuted: false, model: "", key: null, draft: "" });
+export const EMPTY_CHAT = Object.freeze({ messages: [], listens: false, isMuted: false, model: "", key: null, draft: "", isDraftCut: false });
 
 export class PetDesk {
   #home = "full";
@@ -34,6 +34,10 @@ export class PetDesk {
   refresh() {
     this.#work = this.#work.then(() => this.#settle()).catch((error) => this.tellProblem(error.message));
     return this.#work;
+  }
+
+  draftIsSent() {
+    if (this.#chat.draft !== "") Object.assign(this.#chat, { draft: "", isDraftCut: false });
   }
 
   petIsGone(pet) {

@@ -11,7 +11,7 @@ const AREA = { x: 0, y: 0, width: 1920, height: 1040 };
 const PLACE = { x: 600, y: 620, width: 280, height: 420 };
 const FAR = { x: 1900, y: 10 };
 const LIGHT = { x: 240, y: 10, width: 30, height: 30 };
-const QUIET = { isTalking: false, isMotionReduced: false, solid: [LIGHT] };
+const QUIET = { isTalking: false, isMotionReduced: false, isDraftSent: false, solid: [LIGHT] };
 
 beforeEach(() => mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"] }));
 afterEach(() => mock.timers.reset());

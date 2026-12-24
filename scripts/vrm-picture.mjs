@@ -29,12 +29,12 @@ function listOf(value) {
   return Array.isArray(value) ? value : [];
 }
 
-function localMatrix(node) {
-  if (node.matrix) return new THREE.Matrix4().fromArray(node.matrix);
+export function localMatrix(node) {
+  if (node.matrix) return new THREE.Matrix4().multiply(new THREE.Matrix4().fromArray(node.matrix));
   return new THREE.Matrix4().compose(
-    new THREE.Vector3(...(node.translation ?? [0, 0, 0])),
-    new THREE.Quaternion(...(node.rotation ?? [0, 0, 0, 1])),
-    new THREE.Vector3(...(node.scale ?? [1, 1, 1])),
+    new THREE.Vector3().fromArray(node.translation ?? [0, 0, 0]),
+    new THREE.Quaternion().fromArray(node.rotation ?? [0, 0, 0, 1]),
+    new THREE.Vector3().fromArray(node.scale ?? [1, 1, 1]),
   );
 }
 

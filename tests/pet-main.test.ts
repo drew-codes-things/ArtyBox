@@ -17,6 +17,8 @@ const seen = vi.hoisted(() => ({
   avatars: [] as { isNapping: boolean }[],
   requests: [] as { model: string; messages: { content: string }[]; key: string | null }[],
   memoryCalls: [] as string[],
+  modelWait: null as Promise<void> | null,
+  layouts: [] as (() => void)[],
 }));
 
 vi.mock("../src/micinput", async (original) => ({
@@ -74,7 +76,10 @@ vi.mock("../src/avatar", async () => {
       }
       reserveLoad = () => 1;
       isCurrentLoad = () => true;
-      loadFromUrl = async () => (this.hasModel = true);
+      loadFromUrl = async () => {
+        await seen.modelWait;
+        return (this.hasModel = true);
+      };
       isWaving = () => false;
       headHeight = () => 1.4;
       bodyHeight = () => 1.6;
@@ -119,6 +124,7 @@ const CHECKS_MODULE = pathToFileURL(join(import.meta.dirname, "..", "desktop", "
 class FakeRecognition {
   static latest: FakeRecognition | null = null;
   onresult: ((event: object) => void) | null = null;
+  onend: (() => void) | null = null;
   constructor() {
     FakeRecognition.latest = this;
   }
@@ -141,7 +147,7 @@ const MEMORY_ANSWERS: Record<string, object> = {
   "/v1/artybox/memory": { session: "owner", can: ["edit", "forget"] },
   "/v1/artybox/memory/facts": { facts: [{ id: "f1", text: "Prefers tea", version: "1" }] },
 };
-const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "hi there" }], listens: true, isMuted: false, model: "", key: null, draft: "" };
+const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "hi there" }], listens: true, isMuted: false, model: "", key: null, draft: "", isDraftCut: false };
 const FRAMES_MS = 200;
 const REPLY_MS = 2000;
 
@@ -151,13 +157,18 @@ beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers();
   dom = installFakeDom();
-  Object.assign(seen, { mics: [], micFailure: null, micWait: null, drawn: 0, looks: new Set(), frames: 0, backdrops: [], cameras: [], sceneries: 0, avatars: [], requests: [], memoryCalls: [] });
+  Object.assign(seen, { mics: [], micFailure: null, micWait: null, drawn: 0, looks: new Set(), frames: 0, backdrops: [], cameras: [], sceneries: 0, avatars: [], requests: [], memoryCalls: [], modelWait: null, layouts: [] });
   Object.assign(direction, { ticks: 0, commands: [] });
   for (const id of ["exited", "pet-away", "pet-panel", "pet-toggle"]) dom.element(id).hidden = true;
   localStorage.setItem("artybox.base-url", SERVER);
   localStorage.setItem("artybox.status-badge", "0");
   vi.stubGlobal("AudioContext", FakeAudioContext);
-  vi.stubGlobal("ResizeObserver", class { observe(): void {} });
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(changed: () => void) {
+      seen.layouts.push(changed);
+    }
+    observe(): void {}
+  });
   vi.stubGlobal("requestAnimationFrame", (callback: (now: number) => void) => {
     seen.frames += 1;
     return setTimeout(() => callback(performance.now()), 16);
@@ -184,7 +195,13 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function boot({ view = "", isChatHere = true, keepsKeys = true }: { view?: string; isChatHere?: boolean; keepsKeys?: boolean } = {}) {
+async function boot(options?: Parameters<typeof startPage>[0]) {
+  const page = await startPage(options);
+  expect(dom.document.body.dataset.ready).toBe("true");
+  return page;
+}
+
+async function startPage({ view = "", isChatHere = true, keepsKeys = true }: { view?: string; isChatHere?: boolean; keepsKeys?: boolean } = {}) {
   const events: string[] = [];
   const reports: PetReport[] = [];
   const answers: { chat?: MovedChat; problem?: string }[] = [];
@@ -211,7 +228,6 @@ async function boot({ view = "", isChatHere = true, keepsKeys = true }: { view?:
   });
   await import("../src/main");
   await vi.advanceTimersByTimeAsync(1000);
-  expect(dom.document.body.dataset.ready).toBe("true");
   const tell = async (given: ChatCommand): Promise<{ chat?: MovedChat; problem?: string } | undefined> => {
     answers.length = 0;
     command(given);
@@ -359,6 +375,32 @@ describe("the full window beside the pet", () => {
     expect((await page.tell({ kind: "take", id: 1 }))?.chat?.draft).toHaveLength(MAX_DRAFT);
   });
 
+  it("says in the window that gets the chat that a long unsent text was cut", async () => {
+    const { MAX_DRAFT } = (await import(CHECKS_MODULE)) as { MAX_DRAFT: number };
+    const CUT = "The unsent message was too long to move, so only its first 20,000 characters are in the box.";
+    const page = await boot();
+    dom.element("message").value = "d".repeat(MAX_DRAFT);
+    const whole = (await page.tell({ kind: "take", id: 1 }))!.chat!;
+    await page.tell({ kind: "carry-on" });
+    expect([whole.isDraftCut, dom.element("notice").textContent]).toEqual([false, ""]);
+    dom.element("message").value = "d".repeat(MAX_DRAFT + 1);
+    const cut = (await page.tell({ kind: "take", id: 2 }))!.chat!;
+    expect(cut.isDraftCut).toBe(true);
+    vi.resetModules();
+    dom.element("message").value = "";
+    const pet = await boot({ view: "?view=pet", isChatHere: false });
+    await pet.tell({ kind: "give", id: 1, chat: { ...cut, listens: false }, isShown: true });
+    expect([dom.element("notice").textContent, dom.element("notice").hidden]).toEqual([CUT, false]);
+    expect((await pet.tell({ kind: "take", id: 2 }))!.chat!.isDraftCut).toBe(false);
+  });
+
+  it("does not speak of a cut text when newer words stay in the box", async () => {
+    const page = await boot({ isChatHere: false });
+    dom.element("message").value = "newer words";
+    await page.tell({ kind: "give", id: 1, chat: { ...CHAT, listens: false, draft: "older", isDraftCut: true }, isShown: true });
+    expect([dom.element("message").value, dom.element("notice").textContent]).toEqual(["newer words", ""]);
+  });
+
   it("asks nothing while the chat is elsewhere", async () => {
     const away = await boot({ isChatHere: false });
     expect(away.ask).not.toHaveBeenCalled();
@@ -421,6 +463,50 @@ describe("the pet's own page", () => {
     expect([await page.isDrawing(), openMics()]).toEqual([true, 1]);
     expect([seen.backdrops, seen.cameras, seen.sceneries, direction.ticks]).toEqual([["clear"], ["edge"], 0, 0]);
     expect(page.ask).not.toHaveBeenCalled();
+  });
+
+  describe("shows in its bubble", () => {
+    const quiet = { ...CHAT, listens: false };
+    const bubble = () => dom.element("captions").textContent;
+    const giveBefore = async (chat: MovedChat) => {
+      let finish = (): void => undefined;
+      seen.modelWait = new Promise((done) => (finish = done));
+      const page = await startPage(PET);
+      await page.tell({ kind: "give", id: 1, chat, isShown: true });
+      const early = bubble();
+      finish();
+      await vi.advanceTimersByTimeAsync(FRAMES_MS);
+      expect(dom.document.body.dataset.ready).toBe("true");
+      return { page, early };
+    };
+
+    it("the last reply of the chat it got, not the greeting", async () => {
+      const page = await boot(PET);
+      await page.tell({ kind: "give", id: 1, chat: { ...quiet, messages: [...CHAT.messages, { role: "user", content: "and you" }] }, isShown: true });
+      expect(bubble()).toBe("hi there");
+    });
+
+    it("that reply also when the character is ready only after the chat came", async () => {
+      const { early } = await giveBefore(quiet);
+      expect([early, bubble()]).toEqual(["hi there", "hi there"]);
+    });
+
+    it("the greeting for a chat without words", async () => {
+      await giveBefore({ ...quiet, messages: [] });
+      expect(bubble()).toMatch(/^Hello, I'm Arty/);
+    });
+
+    it("no more of the reply than fits once it opens", async () => {
+      const page = await boot(PET);
+      const captions = dom.element("captions");
+      Object.defineProperty(captions, "clientHeight", { get: () => 1, configurable: true });
+      Object.defineProperty(captions, "scrollHeight", { get: () => (captions.textContent.length > 6 ? 2 : 1), configurable: true });
+      await page.tell({ kind: "give", id: 1, chat: quiet, isShown: true });
+      expect(bubble()).toBe("hi th\u2026");
+      Object.defineProperty(captions, "scrollHeight", { get: () => 1, configurable: true });
+      for (const layoutChanged of seen.layouts) layoutChanged();
+      expect(bubble()).toBe("hi there");
+    });
   });
 
   it("refuses the chat when it cannot listen, and closes the microphone", async () => {
@@ -507,6 +593,25 @@ describe("the pet's own page", () => {
     await page.tell({ kind: "give", id: 2, chat: { ...CHAT, listens: false, draft: "and then" }, isShown: true });
     expect((await page.tell({ kind: "take", id: 3 }))?.chat?.draft).toBe("and then what");
     expect(dom.element("message").value).toBe("");
+  });
+
+  it("tells the app that a draft was sent, not that other words were, and forgets that with the chat", async () => {
+    const page = await boot(PET);
+    const isDraftSent = () => page.reports.at(-1)!.isDraftSent;
+    const chat = { ...CHAT, listens: false, draft: "and then" };
+    await page.tell({ kind: "give", id: 1, chat, isShown: true });
+    dom.element("ptt").dispatch("pointerdown", { pointerId: 1, preventDefault: () => undefined });
+    FakeRecognition.latest!.onresult?.({ results: [{ 0: { transcript: "see you" }, isFinal: true }] });
+    dom.element("ptt").dispatch("pointerup", { pointerId: 1 });
+    FakeRecognition.latest!.onend?.();
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+    expect([seen.requests.length, dom.element("message").value, isDraftSent()]).toEqual([1, "and then", false]);
+    dom.element("composer").dispatch("submit");
+    expect([dom.element("message").value, isDraftSent()]).toEqual(["", true]);
+    await page.tell({ kind: "take", id: 2 });
+    expect(isDraftSent()).toBe(false);
+    await page.tell({ kind: "give", id: 3, chat, isShown: true });
+    expect(isDraftSent()).toBe(false);
   });
 
   it("gives back words it heard and did not send", async () => {

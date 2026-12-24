@@ -8,7 +8,7 @@ export const NAP_TICK_MS = 500;
 export const MOVE_SETTLES_MS = 1500;
 const HIDE_WAIT_MS = 300;
 const MS_PER_SECOND = 1000;
-const QUIET_REPORT = Object.freeze({ isTalking: false, isMotionReduced: false, solid: [] });
+const QUIET_REPORT = Object.freeze({ isTalking: false, isMotionReduced: false, isDraftSent: false, solid: [] });
 
 export const PET_LOOK = Object.freeze({
   frame: false,

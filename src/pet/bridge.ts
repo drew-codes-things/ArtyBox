@@ -12,6 +12,7 @@ export interface MovedChat {
   model: string;
   key: string | null;
   draft: string;
+  isDraftCut: boolean;
 }
 
 export type ChatCommand = { kind: "take"; id: number } | { kind: "give"; id: number; chat: MovedChat; isShown: boolean } | { kind: "carry-on" };
@@ -32,6 +33,7 @@ export interface SolidBox {
 export interface PetReport {
   isTalking: boolean;
   isMotionReduced: boolean;
+  isDraftSent: boolean;
   solid: SolidBox[];
 }
 

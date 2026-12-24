@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { FlashGuard } from "../src/flashguard";
 import { seededRandom } from "../src/scenes/kit";
+import { giveRoomOnABusyMachine } from "./helpers/busy-machine";
 import { PICTURE, paint } from "./helpers/fake-frame";
 import { VIEW, flashesTooMuch } from "./helpers/flash-judge";
 import { BLACK, RATE, RED, SECONDS, WHITE, blink, draw, grey, isOn, play, whole, type Picture } from "./helpers/flash-play";
+
+giveRoomOnABusyMachine();
 
 const { columns: COLUMNS, rows: ROWS } = PICTURE;
 
