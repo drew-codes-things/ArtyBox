@@ -92,6 +92,16 @@ describe("add-ons panel", () => {
     expect(panel).toMatch(/<button type="button" id="addons-close"/);
     expect(ruleBody(".addons-head")).toMatch(/position:\s*sticky/);
   });
+
+  it("keeps what loads and what failed in view, wherever the list is scrolled to", () => {
+    const head = /<div class="addons-head">[\s\S]*?<\/div>/.exec(/<section id="addons"[\s\S]*?<\/section>/.exec(HTML)![0])![0];
+    expect(head).toMatch(/<p id="addons-status" class="addons-status" role="status" aria-live="polite">/);
+    expect(ruleBody(".addons-head")).toMatch(/flex-wrap:\s*wrap/);
+    const status = ruleBody(".addons-head .addons-status");
+    expect(status).toMatch(/flex-basis:\s*100%/);
+    expect(status).toMatch(/max-height:[^;]+;[\s\S]*overflow-y:\s*auto/);
+    expect(status).not.toMatch(/display:\s*none/);
+  });
 });
 
 describe("feelings setting", () => {
