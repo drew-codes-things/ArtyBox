@@ -29,7 +29,7 @@ async function arrive(rig: SlowWardrobe, ...ids: string[]): Promise<void> {
 }
 
 function expectNothingLeft({ avatar, browser, open, scenes }: SlowWardrobe): void {
-  expect([open(), browser.itemLoads.size, browser.nextOutfit]).toEqual([[], 0, null]);
+  expect([open(), browser.itemLoads.size, browser.keptItems.size, browser.nextOutfit]).toEqual([[], 0, 0, null]);
   expect(scenes.loaded - scenes.freed).toBe(avatar.attachedItemIds().length);
   expect(shown().items).toEqual(avatar.attachedItemIds().sort());
 }
@@ -342,6 +342,47 @@ describe("the server changed during an outfit", () => {
     expectNothingLeft(rig);
   });
 
+  it("takes the item of the new server off again when it is unticked before the next outfit is there", async () => {
+    const rig = await wearing("royal");
+    void rig.browser.chooseOutfit("scarfed");
+    await settle();
+    rig.state.server = AWAY;
+    rig.browser.connectionChanged();
+    await settle();
+    void rig.browser.toggleItem("crown", true);
+    await arrive(rig, "crown");
+    run(rig.avatar, 2.5);
+    await rig.browser.toggleItem("crown", false);
+    run(rig.avatar, 2.5);
+    expect(worn(rig.avatar)).toEqual([false, ["top-hat"]]);
+  });
+
+  it("leaves an outfit on when the owner had taken the old server's item off it before", async () => {
+    const rig = await wearing("royal");
+    await rig.browser.toggleItem("crown", false);
+    run(rig.avatar, 2.5);
+    void rig.browser.chooseOutfit("scarfed");
+    await settle();
+    rig.state.server = AWAY;
+    rig.browser.connectionChanged();
+    await settle();
+    rig.file("scarf").fail();
+    await settle();
+    expect([worn(rig.avatar), rig.browser.outfitId]).toEqual([[false, ["top-hat"]], "royal"]);
+    expectNothingLeft(rig);
+  });
+
+  it("keeps nothing for the next character", async () => {
+    const rig = await wearing("royal");
+    void rig.browser.chooseOutfit("scarfed");
+    await settle();
+    rig.browser.connectionChanged();
+    await loadOtherCharacter(rig);
+    await settle();
+    expect(worn(rig.avatar)).toEqual([true, []]);
+    expect([rig.browser.itemLoads.size, rig.browser.keptItems.size]).toEqual([0, 0]);
+  });
+
   it("does not stay in the old server's item when the next outfit fails after the new list came", async () => {
     const rig = await wearing("royal");
     void rig.browser.chooseOutfit("scarfed");
@@ -556,6 +597,39 @@ describe("what is said and shown while items load", () => {
     const scarf = rig.file("scarf");
     await loadOtherCharacter(rig);
     expect([scarf.isStopped(), rig.browser.itemLoads.size]).toEqual([true, 0]);
+  });
+});
+
+describe("a character chosen from the folder while items load", () => {
+  it("stops them, of the folder and of the server", async () => {
+    const rig = await wearing(null);
+    void rig.browser.toggleItem("scarf", true);
+    void rig.browser.toggleItem("crown", true);
+    await settle();
+    const loads = [rig.file("scarf"), rig.file("crown")];
+    await rig.browser.useAvatar("pal");
+    expect(loads.map((file) => file.isStopped())).toEqual([true, true]);
+    for (const file of loads) file.arrive();
+    await settle();
+    run(rig.avatar, 2.5);
+    expect(worn(rig.avatar)).toEqual([true, []]);
+    expectNothingLeft(rig);
+  });
+
+  it("wears its default outfit, also when the page tells of the character only later", async () => {
+    const avatars = [{ ...WARDROBE.avatars[0], defaultOutfit: "hatted" }];
+    const rig = await slowWardrobe({ ...WARDROBE, avatars });
+    void rig.browser.toggleItem("scarf", true);
+    await settle();
+    const scarf = rig.file("scarf");
+    const tell = rig.avatar.onReadyChange;
+    rig.avatar.onReadyChange = () => undefined;
+    const arriving = rig.browser.useAvatar("pal");
+    await vi.waitFor(() => rig.file("top-hat").arrive());
+    await arriving;
+    tell();
+    expect([scarf.isStopped(), worn(rig.avatar), shown()]).toEqual([true, [true, ["top-hat"]], { outfit: "hatted", items: ["top-hat"] }]);
+    expectNothingLeft(rig);
   });
 });
 

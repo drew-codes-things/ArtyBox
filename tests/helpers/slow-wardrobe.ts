@@ -49,6 +49,7 @@ export interface ChangingBrowser extends BrowserInternals {
   wearableOutfit(id: string): WearableOutfit | null;
   nextOutfit: object | null;
   itemLoads: Map<string, unknown>;
+  keptItems: Set<string>;
   hooks: { chosenChange?(target: ChangeTarget): OutfitChange | null; wardrobeChanged?(): void };
 }
 
