@@ -346,6 +346,32 @@ describe("the add-ons of the server in the page", () => {
     expect(addonCalls).toEqual(["http://127.0.0.1:9/v1/artybox/addons null", "http://127.0.0.1:8/v1/artybox/addons Bearer new-key"]);
   });
 
+  async function sendMessage(): Promise<void> {
+    dom.element("message").value = "hello";
+    dom.element("composer").dispatch("submit");
+    await vi.advanceTimersByTimeAsync(1000);
+  }
+
+  it("go away when Arty refuses the key and no other is typed", async () => {
+    await boot();
+    await openAddons();
+    wantedKey = "made-up-key";
+    Object.assign(dom.window, { prompt: () => null });
+    await sendMessage();
+    expect(dom.element("addons-list").textContent).not.toContain("Crown");
+    expect(served()).toBe("The server did not accept the key for its items and animations.");
+  });
+
+  it("are asked for with the new key once it was typed", async () => {
+    await boot();
+    await openAddons();
+    wantedKey = "made-up-key";
+    Object.assign(dom.window, { prompt: () => "made-up-key" });
+    await sendMessage();
+    expect(addonCalls.at(-1)).toBe("http://127.0.0.1:9/v1/artybox/addons Bearer made-up-key");
+    expect(served()).toBe("On the server: 1 item, 0 animations.");
+  });
+
   it("go away when the connection is forgotten", async () => {
     await boot();
     await openAddons();

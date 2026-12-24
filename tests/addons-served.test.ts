@@ -382,6 +382,60 @@ describe("another connection", () => {
     expect(attach.mock.calls.map(([id, scene]) => [id, scene === reading[1]!.scene])).toEqual([["crown", true]]);
   });
 
+  it("takes back an item that was wanted of the old server and still being read", async () => {
+    const rig = await opened();
+    const reading = heldReading(rig.avatar);
+    const old = rig.browser.toggleItem("crown", true);
+    await settled();
+    rig.state.server = null;
+    rig.browser.connectionChanged();
+    reading[0]!.finish();
+    await old;
+    expect(rig.avatar.attachedItemIds()).toEqual([]);
+  });
+
+  it("does not get an animation of the old server that comes late", async () => {
+    const rig = await opened();
+    const { avatar } = rig;
+    const checked = avatar as unknown as { loadCheckedBlob(blob: Blob): Promise<unknown> };
+    const parse = checked.loadCheckedBlob;
+    let release = (): void => undefined;
+    checked.loadCheckedBlob = async (blob) => {
+      await new Promise<void>((resolve) => (release = resolve));
+      return parse(blob);
+    };
+    const play = vi.spyOn(avatar, "playUserClip");
+    const playing = rig.browser.playAnimation("spin");
+    await settled();
+    rig.state.server = null;
+    rig.browser.connectionChanged();
+    release();
+    await playing;
+    expect([avatar.hasUserClip("spin"), play.mock.calls]).toEqual([false, []]);
+  });
+
+  it("is not asked for the old server's list when the old one was only found after the change", async () => {
+    const rig = makeRig();
+    let found = (_server: RoomConfig): void => undefined;
+    Object.assign(rig.state, { server: new Promise<RoomConfig>((resolve) => (found = resolve)) });
+    rig.elements.toggle.click();
+    rig.state.server = null;
+    rig.browser.connectionChanged();
+    found(HOME);
+    await settled();
+    expect([calls, itemIds()]).toEqual([[], []]);
+  });
+
+  it("stops the question for the old server's list", async () => {
+    const held = heldBack(hat);
+    answers[LIST] = held.answer;
+    const rig = await opened();
+    expect(held.stopped()).toBe(false);
+    rig.state.server = null;
+    rig.browser.connectionChanged();
+    expect(held.stopped()).toBe(true);
+  });
+
   it("takes the old server's things off, and sends each key only to its own server", async () => {
     const rig = await opened();
     await rig.browser.readFiles(folder);

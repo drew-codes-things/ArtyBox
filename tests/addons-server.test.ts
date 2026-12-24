@@ -119,6 +119,13 @@ describe("the list of the server", () => {
     expect(parsed({ addons: odd.slice(0, 2000) }).skipped[0]!.label).toBe("odd");
   });
 
+  it("cuts long texts by whole characters", () => {
+    const long = (count: number) => "\u{1f3a9}".repeat(count);
+    const offer = parsed({ addons: [{ ...HAT, name: long(81), licence: long(121), author: long(121) }], skipped: [{ name: long(241), reason: long(201) }] });
+    expect([offer.items[0]!.name, offer.items[0]!.credit]).toEqual([long(80), `Licence: ${long(120)}, by ${long(120)}`]);
+    expect(offer.skipped).toEqual([{ kind: "file", label: long(240), reason: long(200) }]);
+  });
+
   it("is read up to 1 MB and stopped there, however long it is", async () => {
     const full = JSON.stringify(LISTING);
     const listing = (size: number) => fakeServer(() => new Response(full.padEnd(size)));
