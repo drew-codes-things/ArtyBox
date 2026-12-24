@@ -77,7 +77,7 @@ import type { VisibilityRules } from "./addons/outfit";
 import { setupStream } from "./mirror/controls";
 import type { Move } from "./moves/format";
 import { setupMoves } from "./moves/panel";
-import { setupMemory } from "./memory/panel";
+import { NO_MEMORY, setupMemory } from "./memory/panel";
 import type { ChatMessage } from "./brain";
 import { sampleLights } from "./mirror/lights";
 import { MixedReality } from "./mixed/session";
@@ -419,15 +419,17 @@ const streamOutput = setupStream(
   },
 );
 
-const memory = setupMemory(
-  { toggle: element<HTMLButtonElement>("memory-toggle"), panel: element("memory-panel") },
-  {
-    config: () => config && { ...config, via: APP_NAME },
-    settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS),
-    closedBecause: () => whyMemoryStaysClosed({ inRoom: presence.inRoom, photoActive: photo.active, streaming: streamOutput.isOn() }),
-    notify: showNotice,
-  },
-);
+const memory = IS_PET
+  ? NO_MEMORY
+  : setupMemory(
+      { toggle: element<HTMLButtonElement>("memory-toggle"), panel: element("memory-panel") },
+      {
+        config: () => config && { ...config, via: APP_NAME },
+        settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS),
+        closedBecause: () => whyMemoryStaysClosed({ inRoom: presence.inRoom, photoActive: photo.active, streaming: streamOutput.isOn() }),
+        notify: showNotice,
+      },
+    );
 
 function sendQuietly(messages: ChatMessage[], signal: AbortSignal, outfitIds?: readonly string[]) {
   return recoverFromRefusedKey(streamAfterSettle(serverGate, () => config && { ...config, toolsOff: true, unremembered: true, outfitIds }, messages, signal, SERVER_CHECK_WAIT_MS));

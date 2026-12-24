@@ -10,6 +10,7 @@ const IP_ADDRESS = /^(\[[0-9a-f:.]+\]|[0-9.]+)$/;
 const HOST_LABEL = /^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?$/;
 const COUNTRY_LABEL = /^([a-z]{2}|xn--.*)$/;
 const LABELS_AT_THE_END = 2;
+const MEMORY_PATH = /\/v1\/artybox\/memory(\/|$)/;
 const NGROK_REGION = String.raw`(?:(?:ap|au|eu|in|jp|sa|us)\.)?`;
 const AMAZON_SERVICE = String.raw`(?:(?:s3[a-z0-9-]*|dualstack|execute-api|lambda-url|elb|compute(?:-\d)?|[a-z]{2}(?:-gov)?-[a-z]+-\d)\.)*`;
 export const SHARED_HOSTING = {
@@ -120,6 +121,21 @@ export function mayRequest(address, chosenOrigin) {
   if (PAGE_LOCAL_PROTOCOLS.includes(url.protocol)) return true;
   if (isShellPage(address, APP_HOST) || isShellPage(address, ASK_HOST)) return true;
   return chosenOrigin !== null && serverOrigin(address) === chosenOrigin;
+}
+
+function decodedPath(path) {
+  try {
+    return decodeURIComponent(path).replace(/\/+/g, "/");
+  } catch {
+    return null;
+  }
+}
+
+export function isMemoryRoute(address) {
+  const url = parseWeb(address);
+  if (url === null) return false;
+  const path = decodedPath(url.pathname);
+  return path === null || MEMORY_PATH.test(path);
 }
 
 export function mayAskForPermission(permission, details) {

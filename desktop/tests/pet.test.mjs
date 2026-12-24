@@ -291,6 +291,20 @@ test("the pet has a session, and so a process, of its own behind the same locks"
   assert.equal(await fullPage.call("pet:is-chat-here"), false);
 });
 
+test("the pet's session is refused the memory routes, and the full window's is not", async () => {
+  const { full, fullPage } = await start({ pet: { isOpen: true } });
+  writeFileSync(join(electron.app.folder, "settings.json"), JSON.stringify({ servers: [SERVER] }));
+  await fullPage.call("shell:open-server", SERVER);
+  const isCancelled = (window, path) => {
+    let answer;
+    sessionOf(window).beforeRequest({ id: 1, url: `${SERVER}${path}`, method: "GET" }, ({ cancel }) => (answer = cancel));
+    return answer;
+  };
+  const [pet] = petWindows();
+  for (const path of ["/v1/artybox/memory", "/v1/artybox/memory/facts", "/arty/v1/artybox/memory/undo"]) assert.deepEqual([isCancelled(pet, path), isCancelled(full, path)], [true, false], path);
+  assert.equal(isCancelled(pet, "/v1/chat/completions"), false);
+});
+
 const storedIn = (window) => {
   const { webContents } = window;
   const event = { senderFrame: webContents.mainFrame };

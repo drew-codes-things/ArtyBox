@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holdsPermission, hostEnd, isShellPage, mayAskForPermission, mayRequest, outsideLink, serverOrigin, SHARED_HOSTING, staysInWindow } from "../src/rules.mjs";
+import { holdsPermission, hostEnd, isMemoryRoute, isShellPage, mayAskForPermission, mayRequest, outsideLink, serverOrigin, SHARED_HOSTING, staysInWindow } from "../src/rules.mjs";
 
 const PAGE = "artybox://app/";
 const SERVER = "https://brain.example:8443";
@@ -182,4 +182,11 @@ test("the permission check gives the same answer as the request", () => {
   assert.equal(holdsPermission("media", PAGE, { ...details, isMainFrame: false }), false);
   assert.equal(holdsPermission("media", "https://example.com/", details), false);
   assert.equal(holdsPermission("fileSystem", PAGE, details), false);
+});
+
+test("a memory route is known by its path, however it is written", () => {
+  const server = "https://brain.example";
+  for (const path of ["/v1/artybox/memory", "/v1/artybox/memory?x=1", "/v1/artybox/memory/facts/f1", "/arty/v1/artybox/memory/undo", "/v1/artybox/%6Demory/facts", "/v1//artybox/memory", "/v1/artybox%2Fmemory", "/v1/artybox/x/../memory", "/%"]) assert.equal(isMemoryRoute(server + path), true, path);
+  for (const path of ["/", "/v1/chat/completions", "/v1/artybox/jobs", "/v1/artybox/memoryless", "/v1/models?of=/v1/artybox/memory"]) assert.equal(isMemoryRoute(server + path), false, path);
+  assert.equal(isMemoryRoute("blob:artybox://app/1"), false);
 });

@@ -12,6 +12,7 @@ const seen = vi.hoisted(() => ({
   sceneries: 0,
   avatars: [] as { isNapping: boolean }[],
   requests: [] as { model: string; messages: { content: string }[]; key: string | null }[],
+  memoryCalls: [] as string[],
 }));
 
 vi.mock("../src/micinput", async (original) => ({
@@ -100,7 +101,7 @@ vi.mock("../src/together/panel", () => ({
   }),
 }));
 vi.mock("../src/mirror/controls", () => ({
-  setupStream: () => ({ tick: vi.fn(), spoke: vi.fn(), replyStarted: vi.fn(), clearCaption: vi.fn(), characterHidden: vi.fn(), switchOff: vi.fn(), closePanel: vi.fn() }),
+  setupStream: () => ({ isOn: () => false, tick: vi.fn(), spoke: vi.fn(), replyStarted: vi.fn(), clearCaption: vi.fn(), characterHidden: vi.fn(), switchOff: vi.fn(), closePanel: vi.fn() }),
 }));
 
 class FakeRecognition {
@@ -119,6 +120,10 @@ class FakeAudioContext {
 }
 
 const SERVER = "https://brain.example";
+const MEMORY_ANSWERS: Record<string, object> = {
+  "/v1/artybox/memory": { session: "owner", can: ["edit", "forget"] },
+  "/v1/artybox/memory/facts": { facts: [{ id: "f1", text: "Prefers tea" }] },
+};
 const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "hi there" }], listens: true, isMuted: false, model: "", key: null };
 const FRAMES_MS = 200;
 
@@ -128,7 +133,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers();
   dom = installFakeDom();
-  Object.assign(seen, { mics: [], micFailure: null, drawn: 0, frames: 0, backdrops: [], cameras: [], sceneries: 0, avatars: [], requests: [] });
+  Object.assign(seen, { mics: [], micFailure: null, drawn: 0, frames: 0, backdrops: [], cameras: [], sceneries: 0, avatars: [], requests: [], memoryCalls: [] });
   Object.assign(direction, { ticks: 0, commands: [] });
   for (const id of ["exited", "pet-away", "pet-panel", "pet-toggle"]) dom.element(id).hidden = true;
   localStorage.setItem("artybox.base-url", SERVER);
@@ -141,7 +146,13 @@ beforeEach(() => {
   });
   vi.stubGlobal("cancelAnimationFrame", (handle: ReturnType<typeof setTimeout>) => clearTimeout(handle));
   vi.stubGlobal("fetch", async (url: unknown, init?: RequestInit) => {
-    if (!String(url).endsWith("/chat/completions")) return new Response("{}", { status: 404 });
+    const { pathname } = new URL(String(url), SERVER);
+    if (MEMORY_ANSWERS[pathname]) {
+      seen.memoryCalls.push(pathname);
+      return Response.json(MEMORY_ANSWERS[pathname]);
+    }
+    if (pathname === "/v1/models") return Response.json({ auto: { id: "auto" }, data: [{ id: "arty" }] });
+    if (!pathname.endsWith("/chat/completions")) return new Response("{}", { status: 404 });
     const body = JSON.parse(String(init?.body)) as { model: string; messages: { content: string }[] };
     const headers = init?.headers as Record<string, string>;
     seen.requests.push({ model: body.model, messages: body.messages, key: headers.Authorization ?? null });
@@ -387,6 +398,27 @@ describe("the pet's own page", () => {
     dom.element("message").value = "hello";
     dom.element("composer").dispatch("submit");
     expect(page.reports.at(-1)?.isTalking).toBe(true);
+  });
+
+  it("never reaches the memory and never lists a fact, while the full window does", async () => {
+    const openMemory = async (): Promise<string> => {
+      dom.element("tools-toggle").click();
+      dom.element("memory-toggle").click();
+      await vi.advanceTimersByTimeAsync(FRAMES_MS);
+      return dom.element("memory-panel").textContent;
+    };
+    dom.element("memory-toggle").hidden = true;
+    const pet = await boot(PET);
+    await pet.tell({ kind: "give", id: 1, chat: { ...CHAT, listens: false, key: "made-up-key" }, isShown: true });
+    dom.window.dispatch("storage", { key: null });
+    expect(await openMemory()).not.toContain("Prefers tea");
+    expect([seen.memoryCalls, dom.element("memory-toggle").hidden]).toEqual([[], true]);
+    vi.resetModules();
+    const full = await boot();
+    await full.tell({ kind: "take", id: 1 });
+    await full.tell({ kind: "carry-on" });
+    expect(await openMemory()).toContain("Prefers tea");
+    expect(seen.memoryCalls).toContain("/v1/artybox/memory/facts");
   });
 
   it("sends words that would move the character in the full window to the brain", async () => {

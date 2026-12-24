@@ -42,12 +42,12 @@ beforeEach(() => {
   closed.length = 0;
 });
 
-async function guarded(gate) {
+async function guarded(gate, mayPass) {
   const listeners = {};
   const carriers = {};
   const proxies = [];
   const webRequest = Object.fromEntries(["onBeforeRequest", "onCompleted", "onErrorOccurred"].map((name) => [name, (run) => (listeners[name] = run)]));
-  await gate.guard({ webRequest, protocol: { handle: (scheme, run) => (carriers[scheme] = run) }, setProxy: async (config) => void proxies.push(config) });
+  await gate.guard({ webRequest, protocol: { handle: (scheme, run) => (carriers[scheme] = run) }, setProxy: async (config) => void proxies.push(config) }, mayPass);
   let lastId = 0;
   const begin = (url, method = "GET") => {
     let answer;
@@ -99,6 +99,16 @@ test("traffic that passes no request guard has no way out, whatever proxy the co
     const { proxies } = await openGate(findProxy);
     assert.deepEqual(proxies, [{ mode: "fixed_servers", proxyRules: "http://127.0.0.1:1", proxyBypassRules: "<-loopback>" }]);
   }
+});
+
+test("a session with fewer rights is refused an address before it is asked and when it is carried", async () => {
+  const gate = new ServerGate(DIRECT);
+  const { begin, ask } = await guarded(gate, (url) => !url.endsWith("/private"));
+  await gate.open(address);
+  assert.deepEqual([begin(`${address}/private`).cancel, begin(`${address}/plain`).cancel], [true, false]);
+  assert.deepEqual(outcome(await ask(`${address}/private`)), FAILED);
+  assert.equal((await ask(`${address}/plain`)).status, 404);
+  assert.deepEqual(seen.map(({ url }) => url), ["/plain"]);
 });
 
 test("two servers opened at once end with the later one", async () => {

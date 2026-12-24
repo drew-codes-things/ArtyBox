@@ -10,7 +10,7 @@ import { Microphone } from "./microphone.mjs";
 import { ServerGate, switchOffNameLookups } from "./network.mjs";
 import { PET_SESSION, setupPet } from "./pet.mjs";
 import { MIN_SIZE, placeWindow } from "./place.mjs";
-import { APP_HOST, ASK_HOST, holdsPermission, mayAskForPermission, SCHEME, shellPage } from "./rules.mjs";
+import { APP_HOST, ASK_HOST, holdsPermission, isMemoryRoute, mayAskForPermission, SCHEME, shellPage } from "./rules.mjs";
 import { allowServer, readSettings, saveBounds } from "./settings.mjs";
 import { createTray } from "./tray.mjs";
 import { createShellWindow } from "./window.mjs";
@@ -24,7 +24,7 @@ const SYSTEM_PROXY_SESSION = "system-proxy";
 const QUIT_WAIT_MS = 3000;
 const MAC_MENU = [{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }];
 
-function guardSession(target, { gate, microphoneOf, webRoot }) {
+function guardSession(target, { gate, microphoneOf, webRoot, mayPass }) {
   const roots = { [APP_HOST]: webRoot, [ASK_HOST]: ASK_ROOT };
   target.protocol.handle(SCHEME, (request) => answerFile(request, roots));
   target.setPermissionRequestHandler((contents, permission, done, details) => {
@@ -34,7 +34,7 @@ function guardSession(target, { gate, microphoneOf, webRoot }) {
     done(isAllowed);
   });
   target.setPermissionCheckHandler((contents, permission, origin, details) => holdsPermission(permission, origin, details) && microphoneOf(contents)?.mayStart() === true);
-  return gate.guard(target);
+  return gate.guard(target, mayPass);
 }
 
 function destroyWindows() {
@@ -64,7 +64,8 @@ async function openShell({ webRoot, mayShow }) {
   const openLink = createLinkOpener({ pass, holdsKey: (link) => keys.appearsIn(link), confirm: (message, address) => unlessQuitting(questions.confirmLink(message, address)), open: (link) => system.openExternal(link) });
 
   Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate(MAC_MENU) : null);
-  for (const target of [session.defaultSession, session.fromPartition(PET_SESSION)]) await guardSession(target, { gate, microphoneOf, webRoot });
+  await guardSession(session.defaultSession, { gate, microphoneOf, webRoot });
+  await guardSession(session.fromPartition(PET_SESSION), { gate, microphoneOf, webRoot, mayPass: (address) => !isMemoryRoute(address) });
 
   const place = placeWindow(settings.bounds, screen.getAllDisplays().map((display) => display.workArea));
   const { window, loaded } = createShellWindow({

@@ -54,8 +54,8 @@ export class ServerGate {
     return entry.stopper.signal;
   }
 
-  async #answer(request) {
-    if (!this.isServer(request.url)) return Response.error();
+  async #answer(request, mayPass) {
+    if (!this.isServer(request.url) || !mayPass(request.url)) return Response.error();
     const signal = this.#signalFor(request);
     try {
       return await carry(request, { agent: this.#agent, signal });
@@ -65,15 +65,15 @@ export class ServerGate {
     }
   }
 
-  guard(session) {
+  guard(session, mayPass = () => true) {
     session.webRequest.onBeforeRequest((details, done) => {
-      const isAllowed = this.allows(details.url);
+      const isAllowed = this.allows(details.url) && mayPass(details.url);
       if (isAllowed && this.isServer(details.url)) this.#begin(details);
       done({ cancel: !isAllowed });
     });
     session.webRequest.onCompleted(({ id }) => this.#end(id, false));
     session.webRequest.onErrorOccurred(({ id }) => this.#end(id, true));
-    for (const scheme of CARRIED_SCHEMES) session.protocol.handle(scheme, (request) => this.#answer(request));
+    for (const scheme of CARRIED_SCHEMES) session.protocol.handle(scheme, (request) => this.#answer(request, mayPass));
     return session.setProxy({ mode: "fixed_servers", proxyRules: DEAD_END, proxyBypassRules: NO_LOOPBACK_EXCEPTION });
   }
 }

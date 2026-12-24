@@ -41,6 +41,8 @@ export interface MemoryControls {
   closePanel(): void;
 }
 
+export const NO_MEMORY: MemoryControls = { connectionChanged: () => undefined, lookAgain: () => undefined, closePanel: () => undefined };
+
 type Step = "typing" | "confirming edit" | "confirming forget" | "keeping draft";
 type ChangeableFact = Fact & { version: string };
 
