@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installProgressEvent, type PanelCapture } from "./helpers/addon-rig";
-import { WARDROBE, run, settle, shownIn, slowWardrobe, worn, type SlowWardrobe } from "./helpers/slow-wardrobe";
+import { AWAY, WARDROBE, loadOtherCharacter, run, settle, shownIn, slowWardrobe, worn, type SlowWardrobe } from "./helpers/slow-wardrobe";
 
 const captured = vi.hoisted((): PanelCapture => ({ view: null, actions: null }));
 vi.mock("../src/addons/panel", async (original) => ({
@@ -8,7 +8,9 @@ vi.mock("../src/addons/panel", async (original) => ({
   renderLibrary: (_container: unknown, view: PanelCapture["view"], actions: PanelCapture["actions"]) => void Object.assign(captured, { view, actions }),
 }));
 
+const ROYAL_KEPT_OFF = "royal was not put on, so nothing is missing from what is worn.";
 const shown = () => shownIn(captured.view);
+const downloadsOf = (rig: SlowWardrobe, id: string): number => rig.held.filter((file) => file.id === id).length;
 
 async function wearing(outfit: string | null): Promise<SlowWardrobe> {
   const rig = await slowWardrobe();
@@ -42,7 +44,227 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("an outfit chosen while one of its items is downloaded by a tick", () => {
+  it("shares the download and changes when everything is there", async () => {
+    const rig = await wearing(null);
+    void rig.browser.toggleItem("crown", true);
+    await settle();
+    void rig.browser.chooseOutfit("royal");
+    await settle();
+    expect([downloadsOf(rig, "crown"), shown()]).toEqual([1, { outfit: "royal", items: ["crown", "top-hat"] }]);
+    await arrive(rig, "crown");
+    expect([worn(rig.avatar), rig.avatar.isChanging]).toEqual([[true, []], false]);
+    await arrive(rig, "top-hat");
+    expect([worn(rig.avatar), rig.avatar.isChanging]).toEqual([[true, []], true]);
+    run(rig.avatar, 2.5);
+    expect(worn(rig.avatar)).toEqual([false, ["crown", "top-hat"]]);
+    expectNothingLeft(rig);
+  });
+
+  it("shows no change of its own for the ticked item", async () => {
+    const rig = await wearing(null);
+    void rig.browser.toggleItem("scarf", true);
+    void rig.browser.chooseOutfit("full");
+    await arrive(rig, "scarf");
+    expect(rig.avatar.isChanging).toBe(false);
+    await arrive(rig, "top-hat");
+    expect(rig.avatar.isChanging).toBe(true);
+    run(rig.avatar, 2.5);
+    expect(worn(rig.avatar)).toEqual([false, ["scarf", "top-hat"]]);
+    expectNothingLeft(rig);
+  });
+
+  it("does not put the item on ahead of the outfit when another item is switched meanwhile", async () => {
+    const rig = await wearing("scarfed");
+    void rig.browser.toggleItem("crown", true);
+    void rig.browser.chooseOutfit("royal");
+    await arrive(rig, "crown");
+    await rig.browser.toggleItem("scarf", false);
+    run(rig.avatar, 2.5);
+    expect(worn(rig.avatar)).toEqual([true, []]);
+  });
+
+  it("leaves the ticked item on its way when the outfit is not put on", async () => {
+    const rig = await wearing("scarfed");
+    void rig.browser.toggleItem("crown", true);
+    void rig.browser.chooseOutfit("royal");
+    await settle();
+    rig.file("top-hat").fail();
+    await settle();
+    expect([shown(), rig.file("crown").isStopped()]).toEqual([{ outfit: "scarfed", items: ["crown", "scarf"] }, false]);
+    await arrive(rig, "crown");
+    run(rig.avatar, 2.5);
+    expect(worn(rig.avatar)).toEqual([true, ["crown", "scarf"]]);
+    expectNothingLeft(rig);
+  });
+
+  it("puts the ticked item on when it was there before the outfit failed", async () => {
+    const rig = await wearing("scarfed");
+    void rig.browser.toggleItem("crown", true);
+    void rig.browser.chooseOutfit("royal");
+    await arrive(rig, "crown");
+    rig.file("top-hat").fail();
+    await settle();
+    expect(worn(rig.avatar)).toEqual([true, ["crown", "scarf"]]);
+    expectNothingLeft(rig);
+  });
+
+  it("asks once more for a file whose earlier download fails, and no more than once", async () => {
+    const rig = await wearing("scarfed");
+    void rig.browser.toggleItem("crown", true);
+    void rig.browser.chooseOutfit("royal");
+    await settle();
+    rig.file("crown").fail();
+    await settle();
+    expect([downloadsOf(rig, "crown"), shown().outfit]).toEqual([2, "royal"]);
+    rig.file("crown").fail();
+    await settle();
+    expect([downloadsOf(rig, "crown"), worn(rig.avatar)]).toEqual([2, [true, ["scarf"]]]);
+    expect(rig.elements.status.textContent).toMatch(new RegExp(`^${ROYAL_KEPT_OFF} Could not attach Crown: `));
+    expectNothingLeft(rig);
+  });
+});
+
+describe("a tick taken back while the outfit loads", () => {
+  it.each(["crown", "top-hat"])("stops %s, and the outfit comes without it as soon as the rest is there", async (id) => {
+    const rig = await wearing(null);
+    void rig.browser.chooseOutfit("royal");
+    await settle();
+    const taken = rig.file(id);
+    const rest = id === "crown" ? "top-hat" : "crown";
+    await arrive(rig, rest);
+    void rig.browser.toggleItem(id, false);
+    await settle();
+    expect([taken.isStopped(), rig.avatar.isChanging]).toEqual([true, true]);
+    run(rig.avatar, 2.5);
+    expect([worn(rig.avatar), shown()]).toEqual([[false, [rest]], { outfit: "royal", items: [rest] }]);
+    taken.arrive();
+    await settle();
+    expectNothingLeft(rig);
+  });
+
+  it("and given again makes the outfit wait for the new download", async () => {
+    const rig = await wearing(null);
+    void rig.browser.chooseOutfit("royal");
+    await arrive(rig, "top-hat");
+    void rig.browser.toggleItem("crown", false);
+    void rig.browser.toggleItem("crown", true);
+    await settle();
+    expect([rig.avatar.isChanging, downloadsOf(rig, "crown")]).toEqual([false, 2]);
+    await arrive(rig, "crown");
+    run(rig.avatar, 2.5);
+    expect(worn(rig.avatar)).toEqual([false, ["crown", "top-hat"]]);
+    expectNothingLeft(rig);
+  });
+
+  it("does not come back when the outfit fails", async () => {
+    const rig = await wearing("hatted");
+    void rig.browser.chooseOutfit("full");
+    await rig.browser.toggleItem("top-hat", false);
+    run(rig.avatar, 2.5);
+    rig.file("scarf").fail();
+    await settle();
+    expect(worn(rig.avatar)).toEqual([true, []]);
+    expectNothingLeft(rig);
+  });
+});
+
+describe("the animation of a change", () => {
+  it("is read when the items of the outfit are there, not before", async () => {
+    const rig = await wearing(null);
+    rig.avatar.clearUserClips();
+    void rig.browser.chooseOutfit("hatted");
+    await settle();
+    expect(rig.open().map(({ id }) => id)).toEqual(["top-hat"]);
+    await arrive(rig, "top-hat");
+    expect(rig.open().map(({ id }) => id)).toEqual(["wave"]);
+  });
+
+  it("does not play for an item that was unticked while it was read", async () => {
+    const rig = await wearing(null);
+    rig.avatar.clearUserClips();
+    void rig.browser.toggleItem("scarf", true);
+    await arrive(rig, "scarf");
+    await rig.browser.toggleItem("scarf", false);
+    rig.file("wave").arrive();
+    await vi.waitFor(() => expect(rig.browser.itemLoads.size).toBe(0));
+    expect(rig.avatar.isChanging).toBe(false);
+    expectNothingLeft(rig);
+  });
+
+  it("does not start while an item ticked during its download is missing", async () => {
+    const rig = await wearing(null);
+    rig.avatar.clearUserClips();
+    void rig.browser.chooseOutfit("full");
+    await rig.browser.toggleItem("scarf", false);
+    await arrive(rig, "top-hat");
+    void rig.browser.toggleItem("scarf", true);
+    rig.file("wave").arrive();
+    await vi.waitFor(() => expect(rig.avatar.hasUserClip("wave")).toBe(true));
+    await settle();
+    expect(rig.avatar.isChanging).toBe(false);
+    await arrive(rig, "scarf");
+    run(rig.avatar, 2.5);
+    expect(worn(rig.avatar)).toEqual([false, ["scarf", "top-hat"]]);
+    expectNothingLeft(rig);
+  });
+});
+
 describe("the server changed during an outfit", () => {
+  it("keeps the old outfit whole, stops the downloads and says why", async () => {
+    const rig = await wearing("scarfed");
+    void rig.browser.chooseOutfit("royal");
+    await arrive(rig, "crown");
+    rig.state.server = AWAY;
+    rig.browser.connectionChanged();
+    expect(rig.open()).toEqual([]);
+    expect(rig.elements.status.textContent).toBe(`${ROYAL_KEPT_OFF} The connection to the server was changed.`);
+    await settle();
+    run(rig.avatar, 2.5);
+    expect([worn(rig.avatar), shown()]).toEqual([[true, ["scarf"]], { outfit: "scarfed", items: ["scarf"] }]);
+    expect(rig.attached.map(({ id }) => id)).toEqual(["scarf"]);
+    expectNothingLeft(rig);
+  });
+
+  it("keeps the old outfit whole during the veil", async () => {
+    const rig = await wearing("scarfed");
+    void rig.browser.chooseOutfit("royal");
+    await arrive(rig, "crown", "top-hat");
+    run(rig.avatar, 0.3);
+    expect(rig.avatar.isChanging).toBe(true);
+    rig.state.server = AWAY;
+    rig.browser.connectionChanged();
+    run(rig.avatar, 2.5);
+    expect([worn(rig.avatar), rig.browser.outfitId]).toEqual([[true, ["scarf"]], "scarfed"]);
+    expect(rig.attached.map(({ id }) => id)).toEqual(["scarf"]);
+    expectNothingLeft(rig);
+  });
+
+  it("does not disturb an outfit that needs nothing of the server", async () => {
+    const rig = await wearing(null);
+    void rig.browser.chooseOutfit("full");
+    await arrive(rig, "scarf");
+    rig.browser.connectionChanged();
+    await arrive(rig, "top-hat");
+    run(rig.avatar, 2.5);
+    expect([worn(rig.avatar), rig.browser.outfitId]).toEqual([[false, ["scarf", "top-hat"]], "full"]);
+    expectNothingLeft(rig);
+  });
+
+  it("wears the outfit with the items of the new server when it is chosen again", async () => {
+    const rig = await wearing(null);
+    void rig.browser.chooseOutfit("royal");
+    await settle();
+    rig.state.server = AWAY;
+    rig.browser.connectionChanged();
+    await settle();
+    void rig.browser.chooseOutfit("royal");
+    await arrive(rig, "crown", "top-hat");
+    run(rig.avatar, 2.5);
+    expect(rig.attached.map(({ id, host }) => `${id} ${host}`).sort()).toEqual(["crown away.test", "top-hat folder"]);
+    expectNothingLeft(rig);
+  });
+
   it("takes a worn outfit off as a whole when an item of it came from the old server", async () => {
     const rig = await wearing("royal");
     rig.state.server = null;
@@ -63,6 +285,170 @@ describe("the server changed during an outfit", () => {
     await settle();
     expect([worn(rig.avatar), rig.browser.outfitId]).toEqual([[true, []], null]);
     expectNothingLeft(rig);
+  });
+});
+
+describe("two outfits quickly after each other with a slow server", () => {
+  it("stops what only the first one needs and keeps the shared download", async () => {
+    const rig = await wearing(null);
+    void rig.browser.chooseOutfit("royal");
+    await settle();
+    const [hat, crown] = [rig.file("top-hat"), rig.file("crown")];
+    void rig.browser.chooseOutfit("regal");
+    await settle();
+    expect([hat.isStopped(), crown.isStopped(), downloadsOf(rig, "crown")]).toEqual([true, false, 1]);
+    await arrive(rig, "crown", "cape");
+    hat.arrive();
+    await settle();
+    run(rig.avatar, 2.5);
+    expect([worn(rig.avatar), rig.browser.outfitId]).toEqual([[true, ["cape", "crown"]], "regal"]);
+    expectNothingLeft(rig);
+  });
+
+  it("frees an item of the first one that was already there", async () => {
+    const rig = await wearing(null);
+    void rig.browser.chooseOutfit("full");
+    await arrive(rig, "scarf");
+    void rig.browser.chooseOutfit("hatted");
+    await settle();
+    expect(rig.scenes).toEqual({ loaded: 1, freed: 1 });
+    await arrive(rig, "top-hat");
+    run(rig.avatar, 2.5);
+    expect(worn(rig.avatar)).toEqual([true, ["top-hat"]]);
+    expectNothingLeft(rig);
+  });
+
+  it("does not load an item again that is already worn", async () => {
+    const rig = await wearing("hatted");
+    void rig.browser.chooseOutfit("royal");
+    await settle();
+    expect(rig.open().map(({ id }) => id)).toEqual(["crown"]);
+    await arrive(rig, "crown");
+    run(rig.avatar, 2.5);
+    expect(worn(rig.avatar)).toEqual([false, ["crown", "top-hat"]]);
+    expectNothingLeft(rig);
+  });
+
+  it("drops a ticked item that the outfit does not have", async () => {
+    const rig = await wearing(null);
+    void rig.browser.toggleItem("cape", true);
+    await settle();
+    const cape = rig.file("cape");
+    void rig.browser.chooseOutfit("hatted");
+    expect([cape.isStopped(), shown().items]).toEqual([true, ["top-hat"]]);
+    await arrive(rig, "top-hat");
+    run(rig.avatar, 2.5);
+    expectNothingLeft(rig);
+  });
+});
+
+describe("a stop during the veil", () => {
+  async function veiled(): Promise<SlowWardrobe> {
+    const rig = await wearing("scarfed");
+    void rig.browser.chooseOutfit("royal");
+    await arrive(rig, "crown", "top-hat");
+    run(rig.avatar, 0.3);
+    expect([rig.avatar.isChanging, worn(rig.avatar)]).toEqual([true, [true, ["scarf"]]]);
+    return rig;
+  }
+
+  it("ends in the whole new outfit", async () => {
+    const rig = await veiled();
+    rig.avatar.stopMove();
+    expect([worn(rig.avatar), rig.browser.outfitId]).toEqual([[false, ["crown", "top-hat"]], "royal"]);
+    expectNothingLeft(rig);
+  });
+
+  it("by unticking an item leaves it off and frees it", async () => {
+    const rig = await veiled();
+    await rig.browser.toggleItem("crown", false);
+    run(rig.avatar, 2.5);
+    expect(worn(rig.avatar)).toEqual([false, ["top-hat"]]);
+    expectNothingLeft(rig);
+  });
+
+  it("and ticking it again uses the file that is already there", async () => {
+    const rig = await veiled();
+    await rig.browser.toggleItem("crown", false);
+    void rig.browser.toggleItem("crown", true);
+    await settle();
+    run(rig.avatar, 2.5);
+    expect([worn(rig.avatar), downloadsOf(rig, "crown")]).toEqual([[false, ["crown", "top-hat"]], 1]);
+    expectNothingLeft(rig);
+  });
+});
+
+describe("an outfit that cannot be finished", () => {
+  it("stops its other downloads at the first file that fails", async () => {
+    const rig = await wearing("scarfed");
+    void rig.browser.chooseOutfit("royal");
+    await settle();
+    const crown = rig.file("crown");
+    rig.file("top-hat").fail();
+    await settle();
+    expect([crown.isStopped(), worn(rig.avatar), shown().outfit]).toEqual([true, [true, ["scarf"]], "scarfed"]);
+    expect(rig.elements.status.textContent).toBe(`${ROYAL_KEPT_OFF} Could not attach Top hat: the file is gone`);
+    expectNothingLeft(rig);
+  });
+
+  it("starts no more downloads when the character has no bone for the first item", async () => {
+    const rig = await wearing("notorso");
+    vi.spyOn(rig.avatar, "hasBone").mockImplementation((bone) => bone !== "head");
+    await rig.browser.chooseOutfit("full");
+    expect([worn(rig.avatar), shown().outfit]).toEqual([[false, []], "notorso"]);
+    expectNothingLeft(rig);
+  });
+
+  it("is given up without a word when the owner leaves", async () => {
+    const rig = await wearing("scarfed");
+    rig.elements.status.textContent = "";
+    void rig.browser.chooseOutfit("royal");
+    await settle();
+    rig.browser.leaveRoom();
+    await settle();
+    expect([worn(rig.avatar), shown().outfit, rig.elements.status.textContent]).toEqual([[true, ["scarf"]], "scarfed", ""]);
+    expectNothingLeft(rig);
+  });
+
+  it("frees an item that the character does not take", async () => {
+    const rig = await wearing(null);
+    vi.mocked(rig.avatar.attachItem).mockReturnValue(false);
+    void rig.browser.toggleItem("crown", true);
+    await arrive(rig, "crown");
+    run(rig.avatar, 2.5);
+    expectNothingLeft(rig);
+  });
+});
+
+describe("what is said and shown while items load", () => {
+  it("names a download that still runs when another one is done", async () => {
+    const rig = await wearing(null);
+    void rig.browser.chooseOutfit("regal");
+    await settle();
+    expect(rig.elements.status.textContent).toBe("Loading Cape from the server.");
+    await arrive(rig, "cape");
+    expect(rig.elements.status.textContent).toBe("Loading Crown from the server.");
+    await arrive(rig, "crown");
+    expect(rig.elements.status.textContent).toBe("");
+  });
+
+  it("plays one change for an item that was ticked again and again", async () => {
+    const rig = await wearing(null);
+    const play = vi.spyOn(rig.avatar, "playChange");
+    for (let tick = 0; tick < 3; tick += 1) void rig.browser.toggleItem("scarf", true);
+    await arrive(rig, "scarf");
+    run(rig.avatar, 2.5);
+    expect([play.mock.calls.length, worn(rig.avatar)]).toEqual([1, [true, ["scarf"]]]);
+  });
+
+  it("stops a file of the folder too when another character comes while the panel is closed", async () => {
+    const rig = await wearing(null);
+    rig.browser.close();
+    void rig.browser.toggleItem("scarf", true);
+    await settle();
+    const scarf = rig.file("scarf");
+    await loadOtherCharacter(rig);
+    expect([scarf.isStopped(), rig.browser.itemLoads.size]).toEqual([true, 0]);
   });
 });
 
