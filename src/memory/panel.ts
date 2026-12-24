@@ -10,6 +10,9 @@ const NO_TEXT = "Type what it should say, or use Forget.";
 const TOO_LONG = `That is too long. Use at most ${MAX_TEXT_LENGTH} characters.`;
 const UNREAD = "The list could not be read. Close this and open it again.";
 const NOT_YOURS = "Memory cannot be opened in a shared or guest session.";
+const NO_LONGER_YOURS = "Memory was closed, because this is a shared or guest session now.";
+const CHANGE_UNSENT = "Your change was not sent.";
+const DRAFT_LOST = "The words you typed were not saved.";
 const REFUSED = "Arty refused to show its memory, so it was closed.";
 const NOT_OFFERED = "Arty no longer offers its memory.";
 const UNSEEN_FAILURE = "A change to Arty's memory may not have been made. Open Memory to check.";
@@ -66,7 +69,8 @@ interface Opened {
   handling: Handling | null;
   undo: Undo | null;
   returns: number;
-  isChanging: boolean;
+  changing: { kind: MemoryChange["kind"]; isSent: boolean } | null;
+  isShut: boolean;
 }
 
 function button(text: string, onClick: () => void): HTMLButtonElement {
@@ -104,6 +108,16 @@ function handlingAfter(handling: Handling, list: FactList): Handling | null {
   if (handling.step === "confirming forget") return isSame ? handling : null;
   if (!isChangeable(now)) return { ...handling, step: "keeping draft" };
   return isSame && handling.step !== "keeping draft" ? handling : { ...handling, fact: now, step: "typing", isOvertaken: true };
+}
+
+function losesDraft({ handling, changing }: Opened): boolean {
+  if (!handling || handling.step === "confirming forget" || (changing?.isSent && changing.kind === "edit")) return false;
+  return handling.draft !== handling.fact.text;
+}
+
+function whatIsLost(session: Opened): string[] {
+  const isUnsent = session.changing?.isSent === false;
+  return [...(isUnsent ? [CHANGE_UNSENT] : []), ...(losesDraft(session) ? [DRAFT_LOST] : [])];
 }
 
 function maySend(change: MemoryChange, offer: MemoryOffer): boolean {
@@ -180,7 +194,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
   }
 
   function handle(session: Opened, handling: Handling | null): void {
-    if (session.isChanging) return;
+    if (session.changing) return;
     const left = session.handling;
     session.handling = handling;
     const focused = show(session);
@@ -314,8 +328,10 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
   }
 
   function shut(reason: string): void {
+    const lost = opened ? whatIsLost(opened) : [];
+    if (opened) opened.isShut = true;
     closePanel();
-    host.notify(reason);
+    host.notify([reason, ...lost].join(" "));
   }
 
   function withdraw(): void {
@@ -328,7 +344,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     if (opened !== session) return "left";
     if (answer.kind === "failed" || answer.kind === "silent") return "unclear";
     if (answer.kind !== "offer") withdraw();
-    else if (!answer.offer.isOwners) shut(NOT_YOURS);
+    else if (!answer.offer.isOwners) shut(session.offer ? NO_LONGER_YOURS : NOT_YOURS);
     else {
       session.offer = answer.offer;
       return "owner";
@@ -346,16 +362,17 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
   }
 
   async function change(session: Opened, asked: MemoryChange, before: Fact): Promise<void> {
-    if (session.isChanging) return;
-    session.isChanging = true;
+    if (session.changing) return;
+    session.changing = { kind: asked.kind, isSent: false };
     say(CHANGING);
     const whose = await confirmOwner(session);
+    if (whose === "closed" || session.isShut) return;
     if (whose === "left") return host.notify(UNSEEN_FAILURE);
-    if (whose === "closed") return;
     if (whose === "unclear" || !session.offer || !maySend(asked, session.offer)) {
-      session.isChanging = false;
+      session.changing = null;
       return say(whose === "unclear" ? UNSENT : UNOFFERED);
     }
+    session.changing = { kind: asked.kind, isSent: true };
     const answer = await sendChange(session.config, asked);
     if (opened !== session) {
       if (answer.kind !== "changed") host.notify(UNSEEN_FAILURE);
@@ -368,7 +385,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
   async function settleChange(session: Opened, asked: MemoryChange, before: Fact, answer: SettledAnswer): Promise<void> {
     const read = await readFacts(session);
     if (read === "closed") return;
-    session.isChanging = false;
+    session.changing = null;
     if (read === "unread") {
       keepUndo(session, answer, before, asked.kind !== "undo" && answer.kind === "changed" ? "renewed" : "kept");
       redraw(session, before.id);
@@ -394,7 +411,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     if (reason) return host.notify(reason);
     const config = host.config();
     if (!config || config.plain) return;
-    const session: Opened = { config, reading: new AbortController(), offer: null, list: null, handling: null, undo: null, returns: 0, isChanging: false };
+    const session: Opened = { config, reading: new AbortController(), offer: null, list: null, handling: null, undo: null, returns: 0, changing: null, isShut: false };
     opened = session;
     elements.panel.hidden = false;
     elements.toggle.setAttribute("aria-expanded", "true");

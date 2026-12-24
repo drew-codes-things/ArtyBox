@@ -815,6 +815,58 @@ describe("a session that changes while the list is open", () => {
     }
   });
 
+  it("names a draft that is lost when it closes, without showing its words, and only when there is one", async () => {
+    const closings = [
+      [() => (override = (call) => (call === OFFER ? new Response("", { status: 502 }) : null)), "Memory was closed, because Arty did not say whose session this is now."],
+      [() => rebuild({ session: "guest" }), "Memory was closed, because this is a shared or guest session now."],
+    ] as const;
+    const beginnings = [
+      [() => undefined, ""],
+      [() => press("Edit", rows()[0]), ""],
+      [() => press("Forget", rows()[0]), ""],
+      [() => (press("Edit", rows()[0]), type("Prefers cocoa")), " The words you typed were not saved."],
+      [() => (press("Edit", rows()[0]), type("Prefers cocoa"), press("Save")), " The words you typed were not saved."],
+    ] as const;
+    for (const [turn, reason] of closings) {
+      for (const [begin, lost] of beginnings) {
+        override = null;
+        await rebuild();
+        await open();
+        begin();
+        await turn();
+        await cameBack(page.window, "focus");
+        expect([panel().hidden, notices.at(-1)]).toEqual([true, reason + lost]);
+      }
+    }
+  });
+
+  it("keeps the words about a guest when the window finds one before a change was sent", async () => {
+    await open();
+    const held = heldBack(OFFER);
+    override = held.override;
+    await forget(0);
+    override = null;
+    await rebuild({ session: "guest" });
+    await cameBack(page.window, "focus");
+    held.answer(200, { session: "other", can: [] });
+    await settle();
+    expect(sentChanges()).toEqual([]);
+    expect(notices).toEqual(["Memory was closed, because this is a shared or guest session now. Your change was not sent."]);
+  });
+
+  it("says nothing sure about words that were sent and not answered yet", async () => {
+    await open();
+    const held = heldBack("PATCH /v1/artybox/memory/facts/f1");
+    override = held.override;
+    await edit(0, "Prefers cocoa");
+    await rebuild({ session: "guest" });
+    await cameBack(page.window, "focus");
+    expect(notices).toEqual(["Memory was closed, because this is a shared or guest session now."]);
+    held.answer(504);
+    await settle();
+    expect(notices.at(-1)).toContain("may not have been made");
+  });
+
   it("closes when the window comes back and the key is refused or nobody answers", async () => {
     for (const code of [401, 403, 502]) {
       override = null;
@@ -869,6 +921,7 @@ describe("a session that changes while the list is open", () => {
     await forget(0);
     expect([panel().hidden, sentChanges()]).toEqual([true, []]);
     expect(notices.at(-1)).toContain("shared or guest");
+    expect(notices.at(-1)).toContain("Your change was not sent.");
   });
 
   it("sends nothing while it is unknown or the change is no longer offered, and keeps the draft", async () => {
