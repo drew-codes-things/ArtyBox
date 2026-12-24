@@ -74,8 +74,6 @@ def scaled_picture(data, size):
     try:
         picture.pack(data=bytes(data), data_len=len(data))
         picture.source = "FILE"
-        picture.colorspace_settings.is_data = True
-        picture.alpha_mode = "CHANNEL_PACKED"
         if tuple(picture.size) != tuple(before):
             raise PictureError("it is damaged")
         picture.scale(*size)

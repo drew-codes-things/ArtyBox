@@ -91,7 +91,7 @@ def credit_line(document):
     version, meta = licence_parts(document)[0]
     makers = meta.get("authors") if version == 1 else meta.get("author")
     name = meta.get("name") if version == 1 else meta.get("title")
-    return f"From {plain_text(name or 'a character without a name')} by {plain_text(makers or 'an unnamed maker')}. {licence_in_words(document)}."
+    return f"From {plain_text(name or 'a character without a name')} by {plain_text(makers or 'an unnamed maker').rstrip('.')}. {licence_in_words(document)}."
 
 
 def human_bones(document):
