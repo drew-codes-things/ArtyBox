@@ -1,6 +1,7 @@
 import argparse
 import os
 import sys
+import traceback
 from pathlib import Path
 
 from glbfile import ModelFileError
@@ -52,8 +53,16 @@ def outcome(parser, work, arguments):
         return ["The file needs more memory than this computer has free.", "Nothing was written."], REFUSED
 
 
+def outcome_or_mistake(parser, work, arguments):
+    try:
+        return outcome(parser, work, arguments)
+    except Exception:
+        traceback.print_exc()
+        return ["The tool stopped because of a mistake in it."], REFUSED
+
+
 def run_tool(parser, work, typed, script):
-    lines, code = outcome(parser, work, given_arguments(typed, script))
+    lines, code = outcome_or_mistake(parser, work, given_arguments(typed, script))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
     print("\n".join(lines))
