@@ -12,18 +12,18 @@ It says in plain words what is wrong and what to do about it. A **problem** need
 
 It looks at:
 
-- structure: the file is whole and the app's model guard lets it in
+- structure: the file is whole, the app's model guard lets it in and the app reads its VRM version
 - bones: all fifteen needed bones are there, joined up, the right way round, and every point of the clothes follows one
 - materials: textures have a place on the model, and colour and surface pictures are not mixed up
 - licence: the name, the maker, the licence and what it allows
 - cost: size, textures, parts, hair and cloth movement
 - addresses: nothing points outside the file
-- picture: it draws the model from the front and the side and checks that something shows
+- picture: it draws the model from the front and the side and checks that something shows. It stops at a model that takes too long to draw, and says so under cost
 
 It reads `.vrm`, `.glb` (items) and `.vrma` (movements, which have no picture). An item is tried on the test figure, on the bone its folder's `artybox-addons.json` names, or on the head, and must be seen from both sides.
 
 - `--part Jacket` also checks that one part of a character is seen. Use the name from your modelling tool.
-- `--pictures <folder>` saves the pictures as PNG files. It never replaces a file.
+- `--pictures <folder>` saves the pictures as PNG files. It never replaces a file. A second file with the same name gets `-2` in the names of its pictures.
 - `--made` also checks every file the scripts make. With no file at all it checks only those.
 
 The pictures are simple: plain light, no outlines, no JPEG or 16-bit textures (those parts are drawn in their plain colour). They show whether something is there, not how it will look in the app. The licence check reads what the file says. It cannot know whether that is true.

@@ -46,10 +46,20 @@ function givenFile(file, part) {
   return { name: file, bytes: new Uint8Array(readFileSync(file)), attach: attachFor(file), part: extname(file).toLowerCase() === ".vrm" ? part : undefined };
 }
 
+function pictureNamer() {
+  const uses = new Map();
+  return (file) => {
+    const name = basename(file);
+    const count = (uses.get(name.toLowerCase()) ?? 0) + 1;
+    uses.set(name.toLowerCase(), count);
+    return count === 1 ? name : `${name}-${count}`;
+  };
+}
+
 function savePictures(folder, name, pictures) {
   mkdirSync(folder, { recursive: true });
   return Object.entries(pictures).map(([view, image]) => {
-    const target = join(folder, `${basename(name)}-${view}.png`);
+    const target = join(folder, `${name}-${view}.png`);
     writeFileSync(target, encodePng(image), { flag: "wx" });
     return `  picture: ${plainText(target)}`;
   });
@@ -75,17 +85,21 @@ export function runCheck(args) {
   const figureBytes = buildTestFigureVrm();
   const made = options.made || options.files.length === 0 ? madeFiles() : [];
   const lines = [];
+  const pictureName = pictureNamer();
   let hasProblem = false;
+  let isPictureUnsaved = false;
   for (const file of [...made, ...options.files.map((path) => readableFile(path, options.part))]) {
     const { findings, pictures = {} } = file.findings ? file : checkModel(file.name, file.bytes, { ...file, figureBytes });
     lines.push(...reportLines(file.name, findings));
     hasProblem ||= findings.some((finding) => finding.level === "problem");
     if (!options.pictures) continue;
     try {
-      lines.push(...savePictures(options.pictures, file.name, pictures));
+      lines.push(...savePictures(options.pictures, pictureName(file.name), pictures));
     } catch (error) {
-      return { lines: [...lines, `The pictures could not be saved: ${plainText(error.message)}`], exitCode: WRONG_USE };
+      lines.push(`The pictures could not be saved: ${plainText(error.message)}`);
+      isPictureUnsaved = true;
     }
   }
+  if (isPictureUnsaved) return { lines, exitCode: WRONG_USE };
   return { lines, exitCode: hasProblem ? FOUND_PROBLEMS : 0 };
 }

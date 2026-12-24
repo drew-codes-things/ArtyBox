@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -112,6 +112,24 @@ describe("npm run check:vrm", () => {
     expect(again.exitCode).toBe(2);
     expect(again.lines.join("\n")).toMatch(/could not be saved/);
     expect(readFileSync(front, "utf8")).toBe("mine");
+  });
+
+  it("gives each of two files with the same name its own pictures", () => {
+    const pictures = join(folder, "same-name");
+    mkdirSync(join(folder, "other"));
+    const other = join(folder, "other", "GOOD.vrm");
+    writeFileSync(other, buildTestFigureVrm());
+    expect(runCheck(["--pictures", pictures, good, other]).exitCode).toBe(0);
+    expect(readdirSync(pictures).sort()).toEqual(["GOOD.vrm-2-front.png", "GOOD.vrm-2-side.png", "good.vrm-front.png", "good.vrm-side.png"]);
+  });
+
+  it("goes on to the next file when a picture cannot be saved", () => {
+    const taken = join(folder, "taken");
+    mkdirSync(taken);
+    writeFileSync(join(taken, "good.vrm-front.png"), "mine");
+    const { lines, exitCode } = runCheck(["--pictures", taken, good, bad]);
+    expect(exitCode).toBe(2);
+    expect(lines.join("\n")).toMatch(/could not be saved[^]*bad\.vrm: 1 problem/);
   });
 });
 
