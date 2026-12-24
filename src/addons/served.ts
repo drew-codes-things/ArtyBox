@@ -22,7 +22,17 @@ export function unclaimedBy(library: AddonLibrary, offer: ServerOffer): ServerOf
 
 export function withServed(library: AddonLibrary, offer: ServerOffer): AddonLibrary {
   const free = unclaimedBy(library, offer);
-  return { ...library, animations: [...library.animations, ...free.animations], items: [...library.items, ...free.items] };
+  const items = [...library.items, ...free.items];
+  const itemIds = new Set(items.map((item) => item.id));
+  const completed = library.outfitsWithoutItems.filter(({ outfit }) => outfit.itemIds.every((id) => itemIds.has(id)));
+  const settledNotes = new Set(completed.map(({ note }) => note));
+  return {
+    ...library,
+    animations: [...library.animations, ...free.animations],
+    items,
+    outfits: [...library.outfits, ...completed.map(({ outfit }) => outfit)],
+    skipped: library.skipped.filter((entry) => !settledNotes.has(entry)),
+  };
 }
 
 function counted(count: number, noun: string): string {

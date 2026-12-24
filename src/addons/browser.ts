@@ -71,6 +71,7 @@ export interface AddonOptions {
 const NATIVE_SETUP_NOTE = "Saving and loading a setup is not available in the Arty app. Use ArtyBox in a web browser for that.";
 const EMPTY_FOLDER_STATUS = "Nothing usable was found in that folder.";
 const SERVER_CHANGED = "The connection to the server was changed.";
+const OUTFIT_LOST = "The outfit was taken off: an item of it came from the server that is no longer connected.";
 const SETUP_FILE_NAME = "artybox-setup.json";
 const LONGEST_CLIP_WAIT_MS = 3000;
 const NO_CHARACTER_TO_PREVIEW = "Load a character first.";
@@ -187,7 +188,15 @@ export class AddonBrowser {
   connectionChanged(): void {
     this.releaseServed();
     this.served.forget();
+    this.takeOffLostOutfit();
     if (!this.elements.panel.hidden) void this.served.ask();
+  }
+
+  private takeOffLostOutfit(): void {
+    const { outfitId } = this;
+    if (outfitId === null || this.nextOutfit || this.offeredOutfits().some((outfit) => outfit.id === outfitId)) return;
+    this.say(OUTFIT_LOST);
+    void this.chooseOutfit(null, WORN_ON_ARRIVAL);
   }
 
   private releaseServed(): void {
@@ -210,6 +219,10 @@ export class AddonBrowser {
 
   private offered(): AddonLibrary {
     return withServed(this.library, this.served.offer);
+  }
+
+  private offeredOutfits(): AddonOutfit[] {
+    return outfitsFor(this.offered(), this.avatarId);
   }
 
   private listedAnimations(): AddonAnimation[] {
@@ -238,7 +251,7 @@ export class AddonBrowser {
 
   wearableOutfit(id: string): WearableOutfit | null {
     this.forgetStaleCharacter();
-    const outfit = outfitsFor(this.library, this.avatarId).find((entry) => entry.id === id);
+    const outfit = this.offeredOutfits().find((entry) => entry.id === id);
     const staysWorn = id === this.outfitId && id === this.shownOutfitId();
     const isBeingPutOn = this.hooks.avatar()?.isChanging && id === this.nextOutfit?.outfit?.id;
     if (!outfit || staysWorn || isBeingPutOn) return null;
@@ -248,7 +261,7 @@ export class AddonBrowser {
   changeTargets(): ChangeTarget[] {
     this.forgetStaleCharacter();
     if (!this.hooks.avatar()?.hasModel) return [];
-    return [...outfitsFor(this.library, this.avatarId).map(outfitTarget), ...this.offered().items.map(itemTarget)];
+    return [...this.offeredOutfits().map(outfitTarget), ...this.offered().items.map(itemTarget)];
   }
 
   changeAnimations(): AddonAnimation[] {
@@ -573,7 +586,9 @@ export class AddonBrowser {
       if (!this.isWanted(entry.id)) this.stopItemLoad(entry.id);
       else if (scene && !this.isLeftToOutfit(entry.id)) {
         this.itemLoads.delete(entry.id);
-        if (!avatar.attachItem(entry.id, scene, entry.attach)) avatar.discardItemScene(scene);
+        if (avatar.attachItem(entry.id, scene, entry.attach)) continue;
+        this.wantedItems.delete(entry.id);
+        avatar.discardItemScene(scene);
       }
     }
     this.render();
@@ -654,7 +669,7 @@ export class AddonBrowser {
     const avatar = this.hooks.avatar();
     if (!avatar) return false;
     avatar.finishChange();
-    const outfit = (id === null ? defaultOutfitFor(this.library, this.avatarId) : outfitsFor(this.library, this.avatarId).find((entry) => entry.id === id)) ?? null;
+    const outfit = (id === null ? defaultOutfitFor(this.library, this.avatarId) : this.offeredOutfits().find((entry) => entry.id === id)) ?? null;
     const next: NextOutfit = { outfit, itemIds: new Set(outfit?.itemIds), joinedLoads: new Set(this.itemLoads.values()), isFirst, isLoading: true, problems: [] };
     this.nextOutfit = next;
     this.loadOutfitItems(avatar, next);
@@ -702,6 +717,7 @@ export class AddonBrowser {
     this.nextOutfit = null;
     if (problems.length > 0) this.say(`${outfit!.name} was not put on, so nothing is missing from what is worn. ${problems.join(" ")}`);
     this.dress(avatar);
+    this.takeOffLostOutfit();
   }
 
   private async applyPlannedOutfit(id: string | null, notes: string[]): Promise<void> {

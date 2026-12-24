@@ -139,9 +139,9 @@ async function loadFromManifest(manifestFile: AddonFile, files: AddonFile[]): Pr
     attach: entry.attach,
     change: entry.change,
   }));
-  const library: AddonLibrary = { source: "manifest", version: parsed.version, avatars, animations, items, outfits: [], skipped };
+  const library: AddonLibrary = { source: "manifest", version: parsed.version, avatars, animations, items, outfits: [], outfitsWithoutItems: [], skipped };
   await addConventionFiles(library, files, parsed.referencedPaths);
-  library.outfits = keepOutfitsWithKnownTargets(parsed.outfits, library.avatars, library.items, library.skipped);
+  library.outfits = keepOutfitsWithKnownTargets(parsed.outfits, library.avatars, library.items, library.skipped, library.outfitsWithoutItems);
   dropUnusableDefaultOutfits(library, parsed.outfits);
   dropMissingChangeAnimations(library);
   return library;
@@ -174,7 +174,7 @@ function dropMissingChangeAnimations(library: AddonLibrary): void {
     noteSkipped(library.skipped, { kind: "animation", label: `${kind} ${entry.id}`, reason: `The change animation ${entry.change.animationId} is not available, so the change plays without it.` });
     entry.change = usable;
   };
-  for (const outfit of library.outfits) dropFrom("outfit", outfit);
+  for (const outfit of [...library.outfits, ...library.outfitsWithoutItems.map((entry) => entry.outfit)]) dropFrom("outfit", outfit);
   for (const item of library.items) dropFrom("item", item);
 }
 

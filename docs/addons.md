@@ -64,7 +64,7 @@ Every entry needs `id`, `name` and `file` (outfits need `id`, `name` and `avatar
 - `file`: path relative to the folder, using `/`. `.vrm` for avatars, `.vrma` for animations, `.glb` for items.
 - `thumbnail` (avatars and items, optional): a `.png`, `.jpg` or `.jpeg` path.
 - `attach` (items, optional): `bone` is a humanoid bone name such as `head` (default `head`), `position` is metres from the bone (each within 5), `rotation` is radians (each within 2 pi), `scale` is from 0.01 to 10.
-- Outfits: `avatar` is an avatar id. `showMeshes`, `hideMeshes`, `showMaterials` and `hideMaterials` list the names of that avatar's meshes or materials to show or hide. `items` lists item ids to attach. All lists are optional. An outfit is dropped if its avatar or any of its items is not available.
+- Outfits: `avatar` is an avatar id. `showMeshes`, `hideMeshes`, `showMaterials` and `hideMaterials` list the names of that avatar's meshes or materials to show or hide. `items` lists item ids to attach. All lists are optional. An outfit is dropped if its avatar or any of its items is not available. An item that is missing in the folder may come from the server, see [On the server](#on-the-server).
 - `defaultOutfit` (avatars, optional, version 2): the id of an outfit of that avatar. It is worn the moment the character is chosen, so a file that holds every outfit never shows them stacked. A character with a default outfit has no No outfit choice, and a saved setup that names no outfit brings the default back. A default that names no outfit of that avatar is ignored and listed under Skipped as not an outfit of the character; a default whose outfit needs an item that is missing is ignored and listed under Skipped as missing an item. A default that is not a valid id at all (a number, an empty string, or an id with forbidden characters) skips the whole character, like any other malformed field. A version 1 manifest cannot use it.
 
 ### Outfit names
@@ -88,7 +88,7 @@ An outfit or an item in a version 2 manifest may have a `change`: how changing i
 
 A `change` with a wrong value skips its outfit or item, like any other malformed field. Unknown fields in it are ignored, except inside `move`, which follows the rules for moves.
 
-All files of an outfit are read before anything changes, and its clothes and items are swapped together, so you never see half an outfit. If an item of it cannot be read or attached, the old outfit stays on and the panel says why. Only a character that arrives in such an outfit wears what there is. An animation that takes over 3 seconds to load is left out.
+All files of an outfit are read before anything changes, and its clothes and items are swapped together, so you never see half an outfit. If an item of it cannot be read or attached, the old outfit stays on, the other files are not waited for and the panel says why. Only a character that arrives in such an outfit wears what there is. An animation that takes over 3 seconds to load is left out.
 
 A change ends at once, in the new outfit, when the character starts to speak, on Stop, Escape or Exit, when the tab is hidden, on portrait mode, in photo mode, or when you make another change. While the character speaks, and with reduced motion, outfits switch at once with no movement and no cover. The outfit a character arrives in and the ones in a saved setup are not animated.
 
@@ -170,7 +170,9 @@ What ArtyBox does:
 - It fetches a file only when you choose it, and does not keep it: choosing an item again fetches it again. The file goes through the same checks as one from a folder (see Rules for files).
 - It loads at most 32 MB for an item and at most 8 MB for an animation, as from a folder. A bigger file is listed as skipped with its size. A file is read in pieces: one that turns out bigger, or that takes longer than 10 minutes, is stopped.
 - It reads the first 2000 entries of the list, and says how many more there were.
-- A download stops when you untick the item, change the character, press Exit, change the connection or choose another folder.
+- A download stops when you untick the item, choose an outfit without it, change the character, press Exit, change the connection or choose another folder.
+- An outfit of your folder may name an item that only the server has. The outfit is offered once the server's list is there, and Skipped names it until then. A default outfit needs all its items in the folder. When the connection changes, such an outfit is taken off as a whole, or not put on if it was still loading.
+- An item is downloaded once at a time, also when you tick it and choose an outfit with it. The outfit changes when all its files are there.
 - The key goes only to the server it belongs to. A redirect is refused, and a change of connection takes off what came from the old server.
 - When your folder and the server have an item with the same id, or an animation with the same id, the one from the folder is used and the panel names it.
 - An older server answers 404, and the panel says that a newer version of Arty is needed. A missing file, a refused key and a lost connection each get a sentence too.

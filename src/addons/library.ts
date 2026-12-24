@@ -1,6 +1,6 @@
 import type { AddonFile } from "./files";
 import type { OutfitChange } from "./change";
-import type { ItemAttach, ManifestOutfit, SkippedEntry } from "./manifest";
+import type { ItemAttach, ManifestOutfit, OutfitWithoutItems, SkippedEntry } from "./manifest";
 
 export interface AddonAvatar {
   id: string;
@@ -36,11 +36,12 @@ export interface AddonLibrary {
   animations: AddonAnimation[];
   items: AddonItem[];
   outfits: AddonOutfit[];
+  outfitsWithoutItems: OutfitWithoutItems[];
   skipped: SkippedEntry[];
 }
 
 export function emptyLibrary(): AddonLibrary {
-  return { source: "folders", version: null, avatars: [], animations: [], items: [], outfits: [], skipped: [] };
+  return { source: "folders", version: null, avatars: [], animations: [], items: [], outfits: [], outfitsWithoutItems: [], skipped: [] };
 }
 
 export function libraryIsEmpty(library: AddonLibrary): boolean {

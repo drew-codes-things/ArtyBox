@@ -296,14 +296,28 @@ function readVersion(raw: Raw): number {
   return version;
 }
 
-export function keepOutfitsWithKnownTargets(outfits: ManifestOutfit[], avatars: { id: string }[], items: { id: string }[], skipped: SkippedEntry[]): ManifestOutfit[] {
+export interface OutfitWithoutItems {
+  outfit: ManifestOutfit;
+  note: SkippedEntry;
+}
+
+export function keepOutfitsWithKnownTargets(
+  outfits: ManifestOutfit[],
+  avatars: { id: string }[],
+  items: { id: string }[],
+  skipped: SkippedEntry[],
+  withoutItems: OutfitWithoutItems[] = [],
+): ManifestOutfit[] {
   const avatarIds = new Set(avatars.map((entry) => entry.id));
   const itemIds = new Set(items.map((entry) => entry.id));
   return outfits.filter((outfit) => {
     const unknownItem = outfit.itemIds.find((id) => !itemIds.has(id));
     const reason = !avatarIds.has(outfit.avatarId) ? `No avatar with id ${outfit.avatarId} is available.` : unknownItem ? `No item with id ${unknownItem} is available.` : null;
-    if (reason) noteSkipped(skipped, { kind: "outfit", label: outfit.id, reason });
-    return reason === null;
+    if (reason === null) return true;
+    const note: SkippedEntry = { kind: "outfit", label: outfit.id, reason };
+    noteSkipped(skipped, note);
+    if (avatarIds.has(outfit.avatarId)) withoutItems.push({ outfit, note });
+    return false;
   });
 }
 
