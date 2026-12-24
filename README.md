@@ -151,6 +151,12 @@ While background jobs or agents run, a small second character appears above the 
 
 It needs a server that sends the job list described in [docs/jobs.md](docs/jobs.md). The Arty brain sends it; one from before 22 December 2026 does not, so with it nothing is shown. Plain chat servers are never asked.
 
+### Memory
+
+**Memory** in the menu lists what Arty remembers about you, with a search box and, when Arty says so, when and from what each fact was learned. **Edit** and **Forget** ask before anything is sent, and **Undo** appears when Arty offers it. The list is read from Arty each time you open it and nothing is kept on the device after you close it. It cannot be opened in a shared or guest session, while stream output is on or in photo mode.
+
+The button is only there when the connected server offers the routes in [docs/memory.md](docs/memory.md). Those routes are a proposal and have been tried with the fake brain only. Plain chat servers are never asked.
+
 ### Status light
 
 The light next to the title is green when everything needed works. Otherwise it shows "!", and pressing it says what is wrong and what to do: no brain address, the brain cannot be reached, signed out (key refused), the microphone blocked, missing, muted or disconnected, speech recognition not working, the voice service not answering or not set up, or the browser blocking sound. The brain is checked with `GET /v1/models` (`GET /v1/artybox/characters` inside the Arty apps, which add the key only on some paths) when the page connects, every 30 s while it is visible, after a failed reply and when you press the light. Microphone and voice problems are noticed when you use them.

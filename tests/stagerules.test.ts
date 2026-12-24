@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mayTouch, photoStageFor } from "../src/stagerules";
+import { mayTouch, photoStageFor, whyMemoryStaysClosed } from "../src/stagerules";
 
 describe("who may be touched or photographed", () => {
   it("allows touch only in the room, outside photo mode and with the 3D view", () => {
@@ -14,5 +14,15 @@ describe("who may be touched or photographed", () => {
     const stage = {};
     expect(photoStageFor(false, stage)).toBe(stage);
     expect(photoStageFor(true, stage)).toBeNull();
+  });
+});
+
+describe("when memory may be opened", () => {
+  it("is only in the room, outside photo mode and off stream", () => {
+    const allowed = { inRoom: true, photoActive: false, streaming: false };
+    expect(whyMemoryStaysClosed(allowed)).toBeNull();
+    expect(whyMemoryStaysClosed({ ...allowed, inRoom: false })).toContain("Exit");
+    expect(whyMemoryStaysClosed({ ...allowed, photoActive: true })).toContain("photo mode");
+    expect(whyMemoryStaysClosed({ ...allowed, streaming: true })).toContain("stream");
   });
 });

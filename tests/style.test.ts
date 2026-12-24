@@ -100,6 +100,24 @@ describe("feelings setting", () => {
   });
 });
 
+describe("memory", () => {
+  it("has a button in the menu that is hidden until a brain offers its memory", () => {
+    const menu = HTML.slice(HTML.indexOf('id="tools-more"'), HTML.indexOf('id="status"'));
+    expect(menu).toMatch(/<button type="button" id="memory-toggle"[^>]*aria-controls="memory-panel"[^>]* hidden>/);
+    expect(HTML).toMatch(/<section id="memory-panel" class="addons"[^>]* hidden>/);
+  });
+
+  it("is told by the page whenever the connection changes and when the menu opens", () => {
+    const main = readFileSync(join(import.meta.dirname, "..", "src", "main.ts"), "utf8");
+    expect(main.match(/jobHelper\?\.connectionChanged\(\);\n\s*memory\.connectionChanged\(\);/g)).toHaveLength(4);
+    expect(main).toMatch(/continuing\.menuOpened\(\);\n\s*memory\.lookAgain\(\);/);
+  });
+
+  it("keeps the line breaks of a fact and breaks long words", () => {
+    expect(ruleBody(".memory-text")).toMatch(/white-space: pre-wrap;\s*overflow-wrap: anywhere/);
+  });
+});
+
 describe("camera buttons", () => {
   it("sit in the bottom stack above the caption, so a caption of any length cannot cover them", () => {
     const stack = /<main class="bottom"[\s\S]*?<\/main>/.exec(HTML)![0];

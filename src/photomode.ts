@@ -32,6 +32,7 @@ export interface PhotoDeps {
   stage(): PhotoStage | null;
   restoreOrbit(orbit: OrbitState): void;
   notice(message: string): void;
+  entering?(): void;
 }
 
 interface Session {
@@ -82,6 +83,7 @@ export class PhotoMode {
       this.deps.notice(NEEDS_CHARACTER);
       return;
     }
+    this.deps.entering?.();
     this.session = { stage, orbit: stage.room.orbitState(), focus: document.activeElement };
     this.elements.pose.value = "current";
     this.elements.expression.value = "current";

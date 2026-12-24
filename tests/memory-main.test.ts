@@ -1,0 +1,230 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installFakeDom } from "./helpers/fake-dom";
+import { fakeRelay } from "./helpers/fake-relay";
+
+vi.mock("../src/room", async () => {
+  const { Group } = await vi.importActual<typeof import("three")>("three");
+  return {
+    Room: class {
+      scene = new Group();
+      appliedBackground = { id: "starry", clearColor: 0, failure: null, defaultAlsoFailed: false };
+      setScenery(): void {}
+      setAmbience(): void {}
+      setMood(): void {}
+      setWaving(): void {}
+      mode(): string {
+        return "close";
+      }
+      resize(): void {}
+      frame(): void {}
+      render(): void {}
+      setPhotoBackdrop(): void {}
+      setOrbit(): void {}
+      orbitState(): object {
+        return {};
+      }
+    },
+  };
+});
+
+vi.mock("../src/avatar", async () => {
+  const { Group } = await vi.importActual<typeof import("three")>("three");
+  return {
+    Avatar: class {
+      root = new Group();
+      vrm: unknown = null;
+      modelSource: Blob | null = null;
+      visibilityRules = null;
+      get hasModel(): boolean {
+        return this.vrm !== null;
+      }
+      reserveLoad = () => 1;
+      isCurrentLoad = () => true;
+      loadFromUrl = async () => {
+        this.vrm = { humanoid: { getNormalizedBoneNode: () => null }, expressionManager: null };
+        this.modelSource = new Blob(["model"]);
+        return true;
+      };
+      attachedLooks = () => [];
+      isWaving = () => false;
+      headHeight = () => 1.4;
+      bodyHeight = () => 1.6;
+      verticalExtent = () => ({ bottom: 0, top: 1.7 });
+      hasClip = () => false;
+      loadClip = async () => undefined;
+      triggerGesture = () => true;
+      setState = () => undefined;
+      setMouth = () => undefined;
+      setFeeling = () => undefined;
+      playCuedGesture = () => true;
+      setSpeech = () => undefined;
+      stopSpeechMotion = () => undefined;
+      stopMove = () => undefined;
+      settleInIdle = () => undefined;
+      update = () => undefined;
+      holdForPhoto = () => undefined;
+      releasePhoto = () => undefined;
+    },
+  };
+});
+
+vi.mock("../src/directorpanel", () => ({
+  wireDirection: () => ({
+    tick: vi.fn(), halt: vi.fn(), command: () => false, figureLoaded: vi.fn(), viewChanged: vi.fn(), motionChanged: vi.fn(), cameraTouched: vi.fn(),
+  }),
+}));
+vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
+vi.mock("../src/together/panel", () => ({
+  setupTogether: () => ({
+    filmAudible: () => false, holdFilm: () => ({ release: vi.fn() }), personSaid: vi.fn(), interrupt: vi.fn(), followSpeech: vi.fn(), animate: vi.fn(), close: vi.fn(),
+  }),
+}));
+
+vi.setConfig({ testTimeout: 30000 });
+
+class FakeWorker {
+  onmessage: (() => void) | null = null;
+  terminate(): void {}
+}
+
+class FakeAudioContext {
+  state = "running";
+  destination = {};
+  resume = async () => undefined;
+  close = async () => undefined;
+  createAnalyser = () => ({ fftSize: 0, connect: () => undefined, getFloatTimeDomainData: () => undefined });
+  createGain = () => ({ gain: { value: 1 }, connect: () => undefined });
+}
+
+let dom: ReturnType<typeof installFakeDom>;
+let relay: ReturnType<typeof fakeRelay>;
+let asked: string[];
+let isPlain: boolean;
+
+const BRAIN_ANSWERS: Record<string, object> = {
+  "/v1/artybox/memory": { session: "owner", can: ["edit", "forget"] },
+  "/v1/artybox/memory/facts": { facts: [{ id: "f1", text: "Prefers tea" }] },
+};
+
+function answer(url: string, init?: RequestInit): Response | Promise<Response> {
+  if (url.includes("__stream/")) return relay.fetch(url, init);
+  const { pathname } = new URL(url, "http://127.0.0.1:5173");
+  if (pathname.startsWith("/v1/artybox/memory")) asked.push(pathname);
+  if (pathname === "/v1/models") return Response.json(isPlain ? { data: [{ id: "arty" }] } : { auto: { id: "auto" }, data: [{ id: "arty" }] });
+  const body = BRAIN_ANSWERS[pathname];
+  return body ? Response.json(body) : new Response("{}", { status: 404 });
+}
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.useFakeTimers();
+  dom = installFakeDom();
+  relay = fakeRelay();
+  localStorage.setItem("artybox.base-url", "http://127.0.0.1:9");
+  for (const id of ["stream-panel", "gestures-panel", "photo-panel"]) dom.element(id).hidden = true;
+  asked = [];
+  isPlain = false;
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  vi.stubGlobal("fetch", async (url: unknown, init?: RequestInit) => answer(String(url), init));
+  vi.stubGlobal("Worker", FakeWorker);
+  vi.stubGlobal("requestAnimationFrame", (callback: (now: number) => void) => setTimeout(() => callback(performance.now()), 16));
+  vi.stubGlobal("cancelAnimationFrame", (handle: ReturnType<typeof setTimeout>) => clearTimeout(handle));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function boot(): Promise<void> {
+  await import("../src/main");
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(dom.document.body.dataset.ready).toBe("true");
+}
+
+const toggle = () => dom.element("memory-toggle");
+const panel = () => dom.element("memory-panel");
+
+async function openMemory(): Promise<void> {
+  toggle().click();
+  await vi.advanceTimersByTimeAsync(100);
+}
+
+async function switchStreamOn(): Promise<void> {
+  dom.element("stream-toggle").click();
+  dom.element("stream-panel").descendants().find((made) => made.textContent.startsWith("Switch stream output"))!.click();
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(dom.element("stream-pause").hidden).toBe(false);
+}
+
+function expectClosed(): void {
+  expect(panel().hidden).toBe(true);
+  expect(panel().textContent).not.toContain("Prefers tea");
+}
+
+describe("memory in the page", () => {
+  it("is offered with an Arty that has it and opens on the facts", async () => {
+    await boot();
+    expect(toggle().hidden).toBe(false);
+    expect(asked).toEqual(["/v1/artybox/memory"]);
+    await openMemory();
+    expect(panel().hidden).toBe(false);
+    expect(panel().textContent).toContain("Prefers tea");
+  });
+
+  it("is absent with a plain chat server, which is not asked", async () => {
+    isPlain = true;
+    await boot();
+    expect([toggle().hidden, asked]).toEqual([true, []]);
+  });
+
+  it("closes when a stream starts and stays closed while it is on, hidden or not", async () => {
+    await boot();
+    await openMemory();
+    await switchStreamOn();
+    expectClosed();
+    asked = [];
+    await openMemory();
+    dom.element("stream-pause").click();
+    await openMemory();
+    expectClosed();
+    expect(asked).toEqual([]);
+    expect(dom.element("notice").textContent).toContain("stream output is on");
+  });
+
+  it("closes for photo mode and stays closed in it", async () => {
+    await boot();
+    await openMemory();
+    dom.element("photo-open").click();
+    expect(dom.document.body.dataset.photo).toBe("on");
+    expectClosed();
+    await openMemory();
+    expectClosed();
+    expect(dom.element("notice").textContent).toContain("photo mode");
+  });
+
+  it("closes on Exit and with the menu", async () => {
+    await boot();
+    await openMemory();
+    dom.element("exit").click();
+    expectClosed();
+    await openMemory();
+    expectClosed();
+    dom.element("reenter").click();
+    dom.element("tools-toggle").click();
+    await openMemory();
+    expect(panel().hidden).toBe(false);
+    dom.element("tools-toggle").click();
+    expectClosed();
+  });
+
+  it("goes away when the connection is forgotten", async () => {
+    await boot();
+    await openMemory();
+    Object.assign(dom.window, { prompt: () => "" });
+    dom.element("connection").click();
+    await vi.advanceTimersByTimeAsync(100);
+    expectClosed();
+    expect(toggle().hidden).toBe(true);
+  });
+});

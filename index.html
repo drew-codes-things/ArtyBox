@@ -44,6 +44,7 @@
         <span class="badge" id="room-secure" hidden></span>
         <label class="check"><input type="checkbox" id="face-guess" checked /> Guess feelings</label>
         <label class="check"><input type="checkbox" id="auto-camera" aria-label="Camera director" /> Director</label>
+        <button type="button" id="memory-toggle" aria-expanded="false" aria-controls="memory-panel" hidden>Memory</button>
         <span class="moves" id="moves" role="group" aria-label="Move the character" aria-describedby="moves-note" hidden>
           <span class="sr-only" id="moves-note"></span>
           <button type="button" id="move-closer" aria-describedby="moves-note">Step closer</button>
@@ -82,6 +83,7 @@
     <div id="status-badge" class="status-badge" aria-hidden="true" hidden></div>
     <section id="stream-panel" class="addons" role="region" aria-label="Stream output" hidden></section>
     <section id="gestures-panel" class="addons" role="region" aria-label="Moves" hidden></section>
+    <section id="memory-panel" class="addons" role="region" aria-label="Memory" hidden></section>
 
     <main class="bottom" id="bottom">
       <p id="notice" class="notice" role="alert" hidden></p>

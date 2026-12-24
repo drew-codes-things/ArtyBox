@@ -64,7 +64,7 @@ import { ActivityTracker, watchActivity, watchOffline } from "./activity";
 import { StatusBadge } from "./statusbadge";
 import { wireTouch } from "./touch";
 import { PhotoMode } from "./photomode";
-import { mayTouch, photoStageFor } from "./stagerules";
+import { mayTouch, photoStageFor, whyMemoryStaysClosed } from "./stagerules";
 import { initialOrbit, rotateByStep, zoomByStep, type OrbitState } from "./orbit";
 import { AddonBrowser } from "./addons/browser";
 import { HeardLine, heardInFilm } from "./together/heardline";
@@ -75,6 +75,7 @@ import type { VisibilityRules } from "./addons/outfit";
 import { setupStream } from "./mirror/controls";
 import type { Move } from "./moves/format";
 import { setupMoves } from "./moves/panel";
+import { setupMemory } from "./memory/panel";
 import type { ChatMessage } from "./brain";
 import { sampleLights } from "./mirror/lights";
 import { MixedReality } from "./mixed/session";
@@ -267,6 +268,7 @@ const photo = new PhotoMode(
     stage: () => photoStageFor(portraitOnly.value || mixed.active, stage),
     restoreOrbit: (orbit) => stage?.room.setOrbit(orbit),
     notice: showNotice,
+    entering: () => memory.closePanel(),
   },
 );
 const reducedMotion = { value: storedFlag(REDUCED_MOTION_KEY, prefersReducedMotion()) };
@@ -318,6 +320,7 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
       forgetKey(sessionKeys);
       if (config) config = { ...config, apiKey: "" };
       jobHelper?.connectionChanged();
+      memory.connectionChanged();
       window.setTimeout(() => {
         if (promptForKey()) showNotice(KEY_SAVED_NOTICE);
       }, 0);
@@ -387,6 +390,17 @@ const streamOutput = setupStream(
     lights: () => (stage && !mixed.active ? sampleLights(stage.room.scene) : undefined),
     hidesFacing: () => mixed.active,
     advanceUnseen: () => advance(performance.now(), false),
+    notify: showNotice,
+    switchedOn: () => memory.closePanel(),
+  },
+);
+
+const memory = setupMemory(
+  { toggle: element<HTMLButtonElement>("memory-toggle"), panel: element("memory-panel") },
+  {
+    config: () => config,
+    settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS),
+    closedBecause: () => whyMemoryStaysClosed({ inRoom: presence.inRoom, photoActive: photo.active, streaming: streamOutput.isOn() }),
     notify: showNotice,
   },
 );
@@ -1112,6 +1126,7 @@ function leaveRoom(): void {
   streamOutput.switchOff();
   streamOutput.closePanel();
   moves.closePanel();
+  memory.closePanel();
   together?.close();
   handsFree?.off();
   stopReply("exit");
@@ -1237,6 +1252,7 @@ function wireControls(): void {
     dom.toolsToggle.setAttribute("aria-expanded", String(open));
     if (!open) return;
     continuing.menuOpened();
+    memory.lookAgain();
     void fillModelChoices();
   });
   dom.reduced.addEventListener("change", () => setReducedMotion(dom.reduced.checked));
@@ -1306,6 +1322,7 @@ function wireControls(): void {
       browser.close();
       streamOutput.closePanel();
       moves.closePanel();
+      memory.closePanel();
     }
   });
   dom.exit.addEventListener("click", () => browser.leaveRoom());
@@ -1331,6 +1348,7 @@ function promptForKey(): boolean {
   saveKey(sessionKeys, apiKey);
   if (config) config = { ...config, apiKey };
   jobHelper?.connectionChanged();
+  memory.connectionChanged();
   void light.check();
   return true;
 }
@@ -1430,6 +1448,7 @@ async function connect(): Promise<void> {
     void light.check();
   }
   jobHelper?.connectionChanged();
+  memory.connectionChanged();
 }
 
 async function changeConnection(): Promise<void> {
@@ -1443,6 +1462,7 @@ async function changeConnection(): Promise<void> {
     dom.aiModel.disabled = true;
     showNotice(FORGOTTEN_NOTICE);
     jobHelper?.connectionChanged();
+    memory.connectionChanged();
     void light.check();
     return;
   }
