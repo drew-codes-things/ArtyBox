@@ -1,5 +1,7 @@
 import * as THREE from "three";
+import { CHANGE_DEFAULTS, COVER_EFFECTS } from "../../src/addons/change";
 import { Avatar } from "../../src/avatar";
+import type { VisibilityRules } from "../../src/addons/outfit";
 import { BACKGROUNDS, type BackgroundId } from "../../src/backgrounds";
 import { showCaption } from "../../src/captions";
 import { EMOTIONS } from "../../src/cues/protocol";
@@ -145,6 +147,10 @@ function materialNames(): string[] {
   return [...names];
 }
 
+function withoutClothes(): VisibilityRules {
+  return { showMeshes: [], hideMeshes: [], showMaterials: [], hideMaterials: materialNames().filter((name) => !/face|eye|mouth|skin|hair/i.test(name)), matchNodeNames: false };
+}
+
 type Scenario = () => Promise<Measured>;
 
 const scenarios: Record<string, Scenario> = {};
@@ -188,8 +194,7 @@ for (const rate of [10, 4]) {
   };
   scenarios[`outfit changing over beach ${label}`] = async () => {
     await settle("beach", "off");
-    const names = materialNames();
-    const rules = { showMeshes: [], hideMeshes: [], showMaterials: [], hideMaterials: names.filter((name) => !/face|eye|mouth|skin|hair/i.test(name)), matchNodeNames: false };
+    const rules = withoutClothes();
     const report = await measure(6, every(frames, (turn) => avatar.applyVisibilityRules(turn % 2 === 0 ? rules : null)));
     avatar.applyVisibilityRules(null);
     return report;
@@ -210,6 +215,20 @@ for (const rate of [10, 4]) {
     avatar.detachItem("top-hat");
     return report;
   };
+}
+
+for (const cover of COVER_EFFECTS) {
+  for (const [label, rate] of [["one after the other", 0.4], ["4 a second", 4]] as const) {
+    scenarios[`outfit change with cover ${cover} ${label} on beach`] = async () => {
+      await settle("beach", "off", "full");
+      const rules = withoutClothes();
+      const change = { animationId: null, move: null, ...CHANGE_DEFAULTS, cover };
+      const report = await measure(6, every(Math.round(FRAMES_PER_SECOND / rate), (turn) => void avatar.playChange(change, () => avatar.applyVisibilityRules(turn % 2 === 0 ? rules : null))));
+      avatar.finishChange();
+      avatar.applyVisibilityRules(null);
+      return report;
+    };
+  }
 }
 
 for (const id of BRIGHT_AND_DARK) {
