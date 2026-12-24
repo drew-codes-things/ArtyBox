@@ -7,7 +7,9 @@ Three scripts in `tools/blender` help to get a VRM character ready for ArtyBox. 
 - Nothing is sent anywhere, and a link inside a file is never opened.
 - Everything in the file that a tool does not know stays as it is.
 
-Exit codes: 0 when it worked, 1 when a file was refused, 2 when the tool was called wrongly.
+While a file is written it has a hidden name such as `.artybox-1a2b.part` beside the new one, and it gets its own name only when it is whole. Such a file may stay behind when the computer stops in the middle, and can be deleted.
+
+Exit codes: 0 when it worked, 1 when a file was refused or something went wrong, 2 when the tool was called wrongly.
 
 ## Check a character
 
@@ -23,7 +25,7 @@ It says the size, faces, textures and their sizes, materials, missing bones, mis
 blender --background --python tools/blender/lighter.py -- my-character.vrm lighter.vrm
 ```
 
-Textures over 1024 pixels are made smaller. Shapes no expression uses, and materials and textures nothing uses, are left out. Faces stay as they are unless you ask.
+Textures over 1024 pixels are made smaller. Blender saves them in the temporary folder first, so there has to be room in it. Shapes no expression uses, and materials and textures nothing uses, are left out. Faces stay as they are unless you ask.
 
 - `--largest-texture 512` sets another limit, from 16 to 8192.
 - `--keep-textures` leaves the textures alone.
@@ -46,7 +48,7 @@ The first line lists the clothes and hair with a number, a name and the bone the
 - An item in ArtyBox follows one bone. That suits hair, hats and glasses. A shirt or trousers become stiff, and the tool says how much of a part followed other bones. Clothes that have to bend stay in the character's own file, where an outfit shows and hides them with `showMaterials` and `hideMaterials`.
 - Swinging hair, face shapes and the toon look of VRM 0.x are not carried over. The toon look of VRM 1.0 is.
 - The item fits the character it came from. For a character of the other VRM version it needs a half turn, which the tool prints.
-- The name, maker and licence of the character are written into the item.
+- Everything the character's file says about its name, makers, copyright, licence and conditions is written into the item in full.
 
 ## In Blender's text editor
 

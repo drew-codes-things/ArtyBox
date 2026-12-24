@@ -1,7 +1,9 @@
+import json
 import re
+import textwrap
 import unicodedata
 
-from glbfile import expressions_of, is_count, list_at, record_at, records_at
+from glbfile import ModelFileError, expressions_of, is_count, list_at, record_at, records_at
 
 LONGEST_QUOTE = 120
 READ_VRM1_VERSIONS = ("1.0", "1.0-beta")
@@ -25,6 +27,13 @@ VRM0_CHANGES = {
     "CC_BY_NC_ND": FORBIDDEN,
 }
 PICTURE_FIELDS = ("texture", "thumbnailImage")
+TECHNICAL_FIELDS = ("version", "minVersion", "generator")
+RIGHTS_NOTES = "KHR_xmp_json_ld"
+LINE_WIDTH = 100
+
+
+def on_one_line(text):
+    return "".join(" " if unicodedata.category(letter)[0] == "C" or unicodedata.category(letter) in ("Zl", "Zp") else letter for letter in text).strip()
 
 
 def plain_text(value):
@@ -34,8 +43,29 @@ def plain_text(value):
         value = ", ".join("a list" if isinstance(entry, list) else plain_text(entry) for entry in value[:LONGEST_QUOTE])
     if isinstance(value, bool):
         value = "yes" if value else "no"
-    text = "".join(" " if unicodedata.category(letter)[0] == "C" or unicodedata.category(letter) in ("Zl", "Zp") else letter for letter in str(value)[: 2 * LONGEST_QUOTE]).strip()
+    text = on_one_line(str(value)[: 2 * LONGEST_QUOTE])
     return f"{text[:LONGEST_QUOTE]}..." if len(text) > LONGEST_QUOTE else text
+
+
+def whole_text(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, list):
+        return ", ".join(entry if isinstance(entry, str) else as_json(entry) for entry in value)
+    return as_json(value)
+
+
+def as_json(value):
+    try:
+        return json.dumps(value, ensure_ascii=False)
+    except RecursionError as error:
+        raise ModelFileError("Its licence is nested too deep to be shown in full.") from error
+
+
+def wrapped(text, indent=""):
+    return textwrap.wrap(text, LINE_WIDTH, subsequent_indent=indent, break_long_words=False, break_on_hyphens=False)
 
 
 def vrm1_of(document):
@@ -60,11 +90,15 @@ def licence_parts(document):
     return [(version, record_at(part, "meta")) for version, part in ((1, vrm1_of(document)), (0, vrm0_of(document))) if part]
 
 
-def licence_fields(document):
-    fields = [("copyright", record_at(document, "asset").get("copyright"))]
-    for _, meta in licence_parts(document):
-        fields += [(name, value) for name, value in meta.items() if name not in PICTURE_FIELDS]
-    return [(plain_text(name), plain_text(value)) for name, value in fields if value not in (None, "", [])]
+def given_fields(record, left_out):
+    return [(name, whole_text(value)) for name, value in record.items() if name not in left_out and value not in (None, "", [], {})]
+
+
+def licence_fields(document, already_told=()):
+    fields = given_fields(record_at(document, "asset"), TECHNICAL_FIELDS) + given_fields(record_at(document, "extensions", RIGHTS_NOTES), ())
+    for position, (_, meta) in enumerate(licence_parts(document)):
+        fields += given_fields(meta, (*PICTURE_FIELDS, *(already_told if position == 0 else ())))
+    return fields
 
 
 def text_or_none(value):
@@ -84,14 +118,16 @@ def changes_allowed(document):
 
 def licence_in_words(document):
     names = {1: "modification", 0: "licenseName"}
-    return ", ".join(f"{names[version]}: {plain_text(meta.get(names[version], 'not given'))}" for version, meta in licence_parts(document))
+    return ", ".join(f"{names[version]}: {on_one_line(whole_text(meta.get(names[version], 'not given')))}" for version, meta in licence_parts(document))
 
 
 def credit_line(document):
     version, meta = licence_parts(document)[0]
-    makers = meta.get("authors") if version == 1 else meta.get("author")
-    name = meta.get("name") if version == 1 else meta.get("title")
-    return f"From {plain_text(name or 'a character without a name')} by {plain_text(makers or 'an unnamed maker').rstrip('.')}. {licence_in_words(document)}."
+    name_field, makers_field = ("name", "authors") if version == 1 else ("title", "author")
+    name = whole_text(meta.get(name_field) or "a character without a name")
+    makers = whole_text(meta.get(makers_field) or "an unnamed maker")
+    terms = "; ".join(f"{field}: {text}" for field, text in licence_fields(document, already_told=(name_field, makers_field)))
+    return f"From {name} by {makers}{'' if makers.endswith('.') else '.'} {terms}".rstrip()
 
 
 def human_bones(document):

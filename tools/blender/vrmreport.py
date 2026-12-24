@@ -11,10 +11,12 @@ from vrmfacts import (
     expression_count,
     licence_fields,
     missing_bones,
+    on_one_line,
     plain_text,
     spring_counts,
     vrm_version,
     working_expressions,
+    wrapped,
 )
 from vrmparts import CLOTHES, HAIR, face_count, parts_of
 from vrmshapes import unused_shape_count
@@ -22,6 +24,7 @@ from vrmshapes import unused_shape_count
 BYTES_PER_KB = 1024
 BROWSER, DESKTOP = "browser", "desktop"
 LARGEST_TEXTURE_SIDE = 8192
+CONTINUED = " " * 6
 LIMITS = {
     "file bytes": (64 * BYTES_PER_MB, 256 * BYTES_PER_MB),
     "description bytes": (4 * BYTES_PER_MB, 16 * BYTES_PER_MB),
@@ -167,7 +170,7 @@ def content_lines(model, byte_count, pictures):
 
 def licence_lines(document):
     lines = ["Licence, as the file gives it:"]
-    lines += [f"  {name}: {value}" for name, value in licence_fields(document)] or ["  nothing is given"]
+    lines += [line for name, value in licence_fields(document) for line in wrapped(f"  {on_one_line(name)}: {on_one_line(value)}", CONTINUED)] or ["  nothing is given"]
     return [*lines, f"  In short: it {CHANGE_WORDS.get(changes_allowed(document), UNCLEAR_WORDS)}."]
 
 

@@ -122,7 +122,9 @@ describe.skipIf(!python)("a written part", () => {
     expect(model.json.materials.map((material: Json) => material.name)).toEqual(["Tops_01_CLOTH"]);
     expect(model.json.images.map((image: Json) => image.name)).toEqual(["Tops_01"]);
     expect(model.json.extensionsUsed).toEqual(["KHR_materials_unlit", "VRMC_materials_mtoon"]);
-    expect(model.json.asset.copyright).toBe("From VRM1_Constraint_Twist_Sample by pixiv Inc. modification: allowModificationRedistribution.");
+    expect(model.json.asset.copyright).toBe(
+      "From VRM1_Constraint_Twist_Sample by pixiv Inc. allowAntisocialOrHateUsage: no; allowExcessivelySexualUsage: yes; allowExcessivelyViolentUsage: yes; allowPoliticalOrReligiousUsage: yes; allowRedistribution: yes; avatarPermission: everyone; commercialUsage: corporation; copyrightInformation: (c) 2022 pixiv Inc.; creditNotation: unnecessary; licenseUrl: https://vrm.dev/licenses/1.0/; modification: allowModificationRedistribution; version: v1.0.1",
+    );
     expect(model.json).not.toHaveProperty("skins");
     expect(model.json).not.toHaveProperty("extensions");
   });

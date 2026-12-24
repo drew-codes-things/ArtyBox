@@ -67,8 +67,16 @@ export class WorkFolder {
     return this.at(name);
   }
 
+  bytes(name: string): Uint8Array {
+    return new Uint8Array(readFileSync(this.at(name)));
+  }
+
   model(name: string): { json: Json; binary: Uint8Array } {
-    return readGlb(new Uint8Array(readFileSync(this.at(name))));
+    return readGlb(this.bytes(name));
+  }
+
+  removeFile(name: string): void {
+    rmSync(this.at(name));
   }
 
   remove(): void {
