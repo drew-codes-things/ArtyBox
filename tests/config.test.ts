@@ -15,6 +15,7 @@ import {
   type FetchLike,
   type KeyValueStore,
 } from "../src/config";
+import { needsKeyPrompt } from "../src/connection";
 
 function memoryStore(): KeyValueStore & { entries: Map<string, string> } {
   const entries = new Map<string, string>();
@@ -48,6 +49,14 @@ describe("parseConfig", () => {
       model: DEFAULT_MODEL,
       vrmUrl: DEFAULT_VRM_URL,
     });
+  });
+
+  it.each(["http://host:1/v1", "http://host:1/v1/", " http://host:1//v1// "])("takes the address with /v1 at the end: %s", (baseUrl) => {
+    expect(parseConfig({ baseUrl }).baseUrl).toBe("http://host:1");
+  });
+
+  it("leaves a path that only looks like /v1", () => {
+    expect(parseConfig({ baseUrl: "http://host:1/api/v10" }).baseUrl).toBe("http://host:1/api/v10");
   });
 
   it("ignores non-string values", () => {
@@ -146,6 +155,12 @@ describe("stored connection", () => {
     expect([...persistent.entries.values()]).toEqual(["https://arty.example"]);
     expect([...session.entries.values()]).toEqual(["typed-key"]);
     expect(readStoredConnection(persistent, session)).toEqual({ baseUrl: "https://arty.example", apiKey: "typed-key" });
+  });
+
+  it.each(["http://host:1/", "http://host:1/v1"])("saves %s as the address the config has, so the key is asked for again", (baseUrl) => {
+    const persistent = memoryStore();
+    saveConnection(persistent, memoryStore(), { baseUrl, apiKey: "" });
+    expect(needsKeyPrompt(parseConfig({ baseUrl }), persistent, memoryStore())).toBe(true);
   });
 
   it("reads empty values from empty stores", () => {

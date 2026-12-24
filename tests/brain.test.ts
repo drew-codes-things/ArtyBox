@@ -81,6 +81,16 @@ describe("streamChat", () => {
     expect(events).toEqual([{ type: "text", text: "Hi" }]);
   });
 
+  it("says what to check when the server cannot be reached", async () => {
+    const run = async (failure: Error) => {
+      const fetchImpl = async () => Promise.reject(failure);
+      for await (const event of streamChat(config, [], new AbortController().signal, fetchImpl as unknown as typeof fetch)) void event;
+    };
+    await expect(run(new TypeError("Failed to fetch"))).rejects.toThrow(/cannot be reached.*address.*CORS/);
+    await expect(run(new TypeError("Failed to fetch"))).rejects.toThrow(BrainError);
+    await expect(run(new DOMException("stopped", "AbortError"))).rejects.toThrow("stopped");
+  });
+
   it("throws a BrainError with a readable message on HTTP failure", async () => {
     const fetchImpl = async () => new Response("nope", { status: 401 });
     const run = async () => {

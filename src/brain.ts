@@ -50,6 +50,8 @@ export function chatRequest(config: RoomConfig, messages: ChatMessage[], signal:
   return [config.baseUrl + CHAT_PATH, { method: "POST", headers, body, signal, cache: "no-store", redirect: "error" }];
 }
 
+const UNREACHABLE = "The server cannot be reached. Check its address and that it is running. A server at another address must also allow this page (CORS, see the README).";
+
 function describePlainFailure(status: number): string {
   if (status === 401 || status === 403) return "The server refused the key. Use the Connection button to enter it again.";
   if (status === 503) return "The server is busy with other chats. Try again in a moment.";
@@ -80,7 +82,9 @@ export async function* streamChat(
   fetchImpl: typeof fetch = (...args) => fetch(...args),
 ): AsyncGenerator<StreamEvent> {
   const [url, init] = chatRequest(config, messages, signal);
-  const response = await fetchImpl(url, init);
+  const response = await fetchImpl(url, init).catch((error: unknown) => {
+    throw error instanceof TypeError ? new BrainError(0, UNREACHABLE) : error;
+  });
   if (!response.ok) {
     await discardBody(response);
     throw new BrainError(response.status, describeFailure(response.status, config.plain));
