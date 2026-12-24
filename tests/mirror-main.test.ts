@@ -138,6 +138,7 @@ beforeEach(() => {
   Object.assign(dom.window, { SpeechRecognition: FakeRecognition });
   localStorage.setItem("artybox.base-url", "http://127.0.0.1:9");
   dom.element("stream-panel").hidden = true;
+  dom.element("addons").hidden = true;
   vi.stubGlobal("AudioContext", FakeAudioContext);
   vi.stubGlobal("fetch", async (url: unknown, init?: RequestInit) => (String(url).includes("__stream/") ? relay.fetch(String(url), init) : new Response("{}", { status: 404 })));
   vi.stubGlobal("Worker", FakeWorker);

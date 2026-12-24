@@ -74,6 +74,7 @@ vi.mock("../src/addons/browser", () => ({
   AddonBrowser: class {
     close = vi.fn();
     leaveRoom = vi.fn();
+    connectionChanged = vi.fn();
     wearableOutfit = (id: string) => (id === "red" ? { name: "Red", wear: vi.fn() } : null);
   },
 }));

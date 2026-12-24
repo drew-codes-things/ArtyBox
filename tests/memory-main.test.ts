@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installFakeDom } from "./helpers/fake-dom";
+import { FakeElement, installFakeDom } from "./helpers/fake-dom";
 import { fakeRelay } from "./helpers/fake-relay";
 
 vi.mock("../src/room", async () => {
@@ -46,6 +46,9 @@ vi.mock("../src/avatar", async () => {
         return true;
       };
       attachedLooks = () => [];
+      attachedItemIds = () => [];
+      detachItem = () => undefined;
+      clearUserClips = () => undefined;
       isWaving = () => false;
       headHeight = () => 1.4;
       bodyHeight = () => 1.6;
@@ -101,6 +104,7 @@ let dom: ReturnType<typeof installFakeDom>;
 let relay: ReturnType<typeof fakeRelay>;
 let asked: string[];
 let names: (string | null)[];
+let addonCalls: string[];
 let isPlain: boolean;
 let isKeyRefused: boolean;
 let wantedKey: string | null;
@@ -108,6 +112,7 @@ let wantedKey: string | null;
 const BRAIN_ANSWERS: Record<string, object> = {
   "/v1/artybox/memory": { session: "owner", can: ["edit", "forget"] },
   "/v1/artybox/memory/facts": { facts: [{ id: "f1", text: "Prefers tea" }] },
+  "/v1/artybox/addons": { addons: [{ id: "crown", name: "Crown", kind: "item", size: 9, file: "crown.glb", licence: "CC0", author: "Robin" }], skipped: [], manifest: null },
 };
 
 function answer(url: string, init?: RequestInit): Response | Promise<Response> {
@@ -117,6 +122,7 @@ function answer(url: string, init?: RequestInit): Response | Promise<Response> {
     asked.push(pathname);
     names.push(new Headers(init?.headers).get("X-Arty-Via"));
   }
+  if (pathname.startsWith("/v1/artybox/addons")) addonCalls.push(`${url} ${new Headers(init?.headers).get("Authorization")}`);
   if (wantedKey !== null && new Headers(init?.headers).get("Authorization") !== `Bearer ${wantedKey}`) return new Response("", { status: 401 });
   if (pathname === "/v1/models" && isKeyRefused) return new Response("", { status: 401 });
   if (pathname === "/v1/models") return Response.json(isPlain ? { data: [{ id: "arty" }] } : { auto: { id: "auto" }, data: [{ id: "arty" }] });
@@ -130,9 +136,10 @@ beforeEach(() => {
   dom = installFakeDom();
   relay = fakeRelay();
   localStorage.setItem("artybox.base-url", "http://127.0.0.1:9");
-  for (const id of ["stream-panel", "gestures-panel", "photo-panel"]) dom.element(id).hidden = true;
+  for (const id of ["stream-panel", "gestures-panel", "photo-panel", "addons"]) dom.element(id).hidden = true;
   asked = [];
   names = [];
+  addonCalls = [];
   isPlain = false;
   isKeyRefused = false;
   wantedKey = null;
@@ -300,5 +307,52 @@ describe("memory in the page", () => {
     await vi.advanceTimersByTimeAsync(100);
     expectClosed();
     expect(toggle().hidden).toBe(true);
+  });
+});
+
+describe("the add-ons of the server in the page", () => {
+  const served = () => dom.element("addons-served").textContent;
+
+  async function openAddons(): Promise<void> {
+    Object.assign(dom.element("addons-list").ownerDocument, { createElement: (tag: string) => new FakeElement(tag) });
+    dom.element("addons-toggle").click();
+    await vi.advanceTimersByTimeAsync(100);
+  }
+
+  it("are asked of the connected Arty when the panel opens, and shown with their licence", async () => {
+    await boot();
+    expect(addonCalls).toEqual([]);
+    await openAddons();
+    expect(addonCalls).toEqual(["http://127.0.0.1:9/v1/artybox/addons null"]);
+    expect(served()).toBe("On the server: 1 item, 0 animations.");
+    expect(dom.element("addons-list").textContent).toContain("Crown");
+    expect(dom.element("addons-list").textContent).toContain("Licence: CC0, by Robin");
+  });
+
+  it("are not asked of a plain chat server", async () => {
+    isPlain = true;
+    await boot();
+    await openAddons();
+    expect([addonCalls, served()]).toEqual([[], ""]);
+  });
+
+  it("are asked of the new server with the new key after the connection changed", async () => {
+    await boot();
+    await openAddons();
+    const typed = ["http://127.0.0.1:8", "new-key"];
+    Object.assign(dom.window, { prompt: (_question: string, current?: string) => typed.shift() ?? current ?? "" });
+    dom.element("connection").click();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(addonCalls).toEqual(["http://127.0.0.1:9/v1/artybox/addons null", "http://127.0.0.1:8/v1/artybox/addons Bearer new-key"]);
+  });
+
+  it("go away when the connection is forgotten", async () => {
+    await boot();
+    await openAddons();
+    Object.assign(dom.window, { prompt: () => "" });
+    dom.element("connection").click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(dom.element("addons-list").textContent).not.toContain("Crown");
+    expect(served()).toBe("");
   });
 });

@@ -1,6 +1,7 @@
 import type { Avatar } from "../avatar";
 import type { BackgroundId } from "../backgrounds";
 import type { OrbitState } from "../orbit";
+import type { RoomConfig } from "../config";
 import type { WearableOutfit } from "../cues/outfitask";
 import type { AddonFile } from "./files";
 import {
@@ -26,6 +27,8 @@ import { isStarterClip, withStarterClips } from "../starterpack";
 import { loadAddonLibrary } from "./loader";
 import { AddonFormatError } from "./manifest";
 import { renderLibrary, summaryText } from "./panel";
+import { ServedAddons, unclaimedBy, withServed } from "./served";
+import { DownloadStoppedError } from "./server";
 import { MAX_SETUP_BYTES, SetupError, parseSetup, serializeSetup, type SavedSetup } from "./setup";
 import type { VisibilityRules } from "./outfit";
 import { defaultOutfitFor, outfitsFor, planSetup, visibilityRules } from "./switcher";
@@ -42,6 +45,7 @@ export interface AddonElements {
   setupFile: HTMLInputElement;
   setupNote: HTMLElement;
   status: HTMLElement;
+  served: HTMLElement;
   list: HTMLElement;
 }
 
@@ -53,6 +57,7 @@ export interface AddonHooks {
   orbit(): OrbitState;
   setOrbit(orbit: OrbitState): void;
   watchCharacter(changed: () => void): void;
+  server(): Promise<RoomConfig | null>;
 }
 
 export interface AddonOptions {
@@ -78,9 +83,9 @@ export class AddonBrowser {
   private readonly plays = new LatestOnly();
   private readonly wantedItems = new Set<string>();
   private readonly loadingClips = new Map<string, Promise<void>>();
-  private libraryNumber = 0;
   private playProblem = "";
   private readonly store: HandleStore | null;
+  private readonly served: ServedAddons;
 
   constructor(
     private readonly elements: AddonElements,
@@ -89,6 +94,7 @@ export class AddonBrowser {
     private readonly options: Partial<AddonOptions> = {},
   ) {
     this.store = windowRef.indexedDB ? indexedDbHandleStore(windowRef.indexedDB) : null;
+    this.served = new ServedAddons(() => hooks.server(), () => this.renderIfOpen());
     const unavailable = folderChoiceProblem(windowRef, windowRef.navigator.userAgent);
     if (unavailable) {
       elements.choose.disabled = true;
@@ -112,11 +118,43 @@ export class AddonBrowser {
     elements.saveSetup.addEventListener("click", () => this.saveSetup());
     elements.loadSetup.addEventListener("click", () => elements.setupFile.click());
     elements.setupFile.addEventListener("change", () => void this.loadSetupFile());
-    hooks.watchCharacter(() => this.renderIfOpen());
+    hooks.watchCharacter(() => this.characterChanged());
+  }
+
+  private characterChanged(): void {
+    if (!this.hooks.avatar()?.isReady) this.served.stopDownloads();
+    this.renderIfOpen();
+  }
+
+  connectionChanged(): void {
+    this.releaseServed();
+    this.served.forget();
+    if (!this.elements.panel.hidden) void this.served.ask();
+  }
+
+  private releaseServed(): void {
+    const { items, animations } = unclaimedBy(this.library, this.served.offer);
+    if (items.length + animations.length === 0) return;
+    const avatar = this.hooks.avatar();
+    for (const { id } of items) {
+      this.wantedItems.delete(id);
+      avatar?.detachItem(id);
+    }
+    const clips = new Set(animations.map((animation) => animation.id));
+    avatar?.clearUserClips((id) => !clips.has(id));
+  }
+
+  private offered(): AddonLibrary {
+    return withServed(this.library, this.served.offer);
+  }
+
+  private listedAnimations(): AddonAnimation[] {
+    return withStarterClips(this.offered().animations);
   }
 
   leaveRoom(): void {
     this.plays.begin();
+    this.served.stopDownloads();
     this.hooks.avatar()?.settleInIdle();
   }
 
@@ -144,6 +182,7 @@ export class AddonBrowser {
     if (forceClose) this.elements.toggle.focus();
     if (!open) return;
     this.render();
+    void this.served.ask();
     await this.refreshRememberedButtons();
   }
 
@@ -225,7 +264,7 @@ export class AddonBrowser {
   private releaseOldLibrary(): void {
     this.wantedItems.clear();
     this.outfitChoices.begin();
-    this.libraryNumber += 1;
+    this.served.stopDownloads();
     this.loadingClips.clear();
     const avatar = this.hooks.avatar();
     if (!avatar) return;
@@ -254,12 +293,19 @@ export class AddonBrowser {
     this.outfitId = null;
   }
 
+  private showServedNote(): void {
+    const note = this.served.note(this.library);
+    if (this.elements.served.textContent !== note) this.elements.served.textContent = note;
+  }
+
   private render(): void {
     this.forgetStaleCharacter();
+    this.showServedNote();
     renderLibrary(
       this.elements.list,
       {
-        library: { ...this.library, animations: withStarterClips(this.library.animations) },
+        library: { ...this.offered(), animations: this.listedAnimations() },
+        servedSkipped: this.served.offer.skipped,
         avatarId: this.avatarId,
         outfitId: this.outfitId,
         itemIds: this.attachedItemIds(),
@@ -301,17 +347,16 @@ export class AddonBrowser {
 
   private async playAnimation(id: string): Promise<void> {
     const avatar = this.hooks.avatar();
-    const entry = withStarterClips(this.library.animations).find((animation) => animation.id === id);
+    const entry = this.listedAnimations().find((animation) => animation.id === id);
     if (!avatar || !entry) return;
     const ticket = this.plays.begin();
-    const library = this.libraryNumber;
-    const isStillListed = (): boolean => isStarterClip(entry) || library === this.libraryNumber;
+    const isStillListed = (): boolean => isStarterClip(entry) || this.offered().animations.includes(entry);
     this.clearPlayProblem();
     try {
       if (!avatar.hasUserClip(id)) await this.loadClipOnce(avatar, entry, isStillListed);
       if (this.plays.isLatest(ticket) && isStillListed()) avatar.playUserClip(id, isStarterClip(entry) ? entry.playback : undefined);
     } catch (error) {
-      if (!this.plays.isLatest(ticket)) return;
+      if (!this.plays.isLatest(ticket) || error instanceof DownloadStoppedError) return;
       this.playProblem = `Could not play ${entry.name}: ${(error as Error).message}`;
       this.say(this.playProblem);
     }
@@ -328,7 +373,7 @@ export class AddonBrowser {
 
   private loadingAnimationIds(): Set<string> {
     const avatar = this.hooks.avatar();
-    const ids = withStarterClips(this.library.animations).map((animation) => animation.id);
+    const ids = this.listedAnimations().map((animation) => animation.id);
     return new Set(ids.filter((id) => this.loadingClips.has(this.clipKey(avatar, id))));
   }
 
@@ -348,7 +393,7 @@ export class AddonBrowser {
 
   private async toggleItem(id: string, on: boolean): Promise<void> {
     const avatar = this.hooks.avatar();
-    const entry = this.library.items.find((item) => item.id === id);
+    const entry = this.offered().items.find((item) => item.id === id);
     if (!avatar || !entry) return;
     if (!on) {
       this.wantedItems.delete(id);
@@ -358,13 +403,16 @@ export class AddonBrowser {
     }
     this.wantedItems.add(id);
     const generation = avatar.modelGeneration;
+    const loadingNote = this.served.offer.items.includes(entry) ? `Loading ${entry.name} from the server.` : "";
+    if (loadingNote) this.say(loadingNote);
     try {
       const scene = await avatar.loadItemScene(await entry.file.blob());
       if (!this.wantedItems.has(id) || avatar.modelGeneration !== generation) avatar.discardItemScene(scene);
       else if (!avatar.attachItem(id, scene, entry.attach)) this.say(`${entry.name} could not be attached: this character has no ${entry.attach.bone} bone.`);
     } catch (error) {
-      this.say(`Could not attach ${entry.name}: ${(error as Error).message}`);
+      if (!(error instanceof DownloadStoppedError)) this.say(`Could not attach ${entry.name}: ${(error as Error).message}`);
     }
+    if (loadingNote && this.elements.status.textContent === loadingNote) this.say("");
     this.render();
   }
 
@@ -428,7 +476,7 @@ export class AddonBrowser {
 
   private async applySetup(setup: SavedSetup, ignored: string[]): Promise<void> {
     this.forgetStaleCharacter();
-    const plan = planSetup(this.library, setup, this.avatarId);
+    const plan = planSetup(this.offered(), setup, this.avatarId);
     const notes = [...ignored, ...plan.notes];
     if (plan.avatarId !== null && !(await this.useAvatar(plan.avatarId))) notes.push(`The character ${plan.avatarId} could not be loaded.`);
     if (this.avatarId !== null) {

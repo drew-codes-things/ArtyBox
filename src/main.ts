@@ -192,6 +192,7 @@ const dom = {
   addonsReopen: element<HTMLButtonElement>("addons-reopen"),
   addonsForget: element<HTMLButtonElement>("addons-forget"),
   addonsStatus: element<HTMLElement>("addons-status"),
+  addonsServed: element<HTMLElement>("addons-served"),
   addonsList: element<HTMLElement>("addons-list"),
   setupSave: element<HTMLButtonElement>("setup-save"),
   setupLoad: element<HTMLButtonElement>("setup-load"),
@@ -351,6 +352,7 @@ async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): Asyn
       if (config) config = { ...config, apiKey: "" };
       jobHelper?.connectionChanged();
       memory.connectionChanged();
+      addons?.connectionChanged();
       window.setTimeout(() => {
         if (promptForKey()) showNotice(KEY_SAVED_NOTICE);
       }, 0);
@@ -1440,6 +1442,7 @@ function wireControls(): void {
       setupFile: dom.setupFile,
       setupNote: dom.setupNote,
       status: dom.addonsStatus,
+      served: dom.addonsServed,
       list: dom.addonsList,
     },
     {
@@ -1454,6 +1457,10 @@ function wireControls(): void {
       setOrbit: (orbit) => changeOrbit(() => orbit),
       watchCharacter: (changed) => {
         characterChanged = changed;
+      },
+      server: async () => {
+        await serverGate.wait(SERVER_CHECK_WAIT_MS);
+        return config?.plain ? null : config;
       },
     },
     window,
@@ -1489,6 +1496,7 @@ function useKey(apiKey: string): void {
   if (config) config = { ...config, apiKey };
   jobHelper?.connectionChanged();
   memory.connectionChanged();
+  addons?.connectionChanged();
 }
 
 function promptForKey(): boolean {
@@ -1603,6 +1611,7 @@ async function connect(): Promise<void> {
   }
   jobHelper?.connectionChanged();
   memory.connectionChanged();
+  addons?.connectionChanged();
 }
 
 async function changeConnection(): Promise<void> {
@@ -1618,6 +1627,7 @@ async function changeConnection(): Promise<void> {
     showNotice(FORGOTTEN_NOTICE);
     jobHelper?.connectionChanged();
     memory.connectionChanged();
+    addons?.connectionChanged();
     void light.check();
     return;
   }

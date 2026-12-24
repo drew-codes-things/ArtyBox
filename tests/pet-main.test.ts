@@ -153,7 +153,7 @@ beforeEach(() => {
   dom = installFakeDom();
   Object.assign(seen, { mics: [], micFailure: null, micWait: null, drawn: 0, looks: new Set(), frames: 0, backdrops: [], cameras: [], sceneries: 0, avatars: [], requests: [], memoryCalls: [] });
   Object.assign(direction, { ticks: 0, commands: [] });
-  for (const id of ["exited", "pet-away", "pet-panel", "pet-toggle"]) dom.element(id).hidden = true;
+  for (const id of ["exited", "pet-away", "pet-panel", "pet-toggle", "addons"]) dom.element(id).hidden = true;
   localStorage.setItem("artybox.base-url", SERVER);
   localStorage.setItem("artybox.status-badge", "0");
   vi.stubGlobal("AudioContext", FakeAudioContext);
