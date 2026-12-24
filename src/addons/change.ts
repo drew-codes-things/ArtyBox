@@ -15,9 +15,23 @@ export interface OutfitChange {
   cover: CoverEffect;
 }
 
+export interface ChangeTarget {
+  key: string;
+  label: string;
+  original: OutfitChange | null;
+}
+
 export type ChangeReading = { change: OutfitChange } | { problem: string };
 
 type Raw = Record<string, unknown>;
+
+export function outfitTarget(outfit: { id: string; name: string; avatarId: string; change: OutfitChange | null }): ChangeTarget {
+  return { key: `outfit:${outfit.avatarId}/${outfit.id}`, label: `Outfit: ${outfit.name}`, original: outfit.change };
+}
+
+export function itemTarget(item: { id: string; name: string; change: OutfitChange | null }): ChangeTarget {
+  return { key: `item:${item.id}`, label: `Item: ${item.name}`, original: item.change };
+}
 
 function isWithin(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && value >= min && value <= max;

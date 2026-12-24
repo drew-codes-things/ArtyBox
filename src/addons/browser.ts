@@ -1,3 +1,4 @@
+import type { Object3D } from "three";
 import type { Avatar } from "../avatar";
 import type { BackgroundId } from "../backgrounds";
 import type { OrbitState } from "../orbit";
@@ -20,9 +21,10 @@ import {
   type UnreadableFile,
   type PickerWindow,
 } from "./folder";
-import { emptyLibrary, libraryIsEmpty, type AddonAnimation, type AddonLibrary } from "./library";
+import { itemTarget, outfitTarget, type ChangeTarget, type OutfitChange } from "./change";
+import { emptyLibrary, libraryIsEmpty, type AddonAnimation, type AddonItem, type AddonLibrary, type AddonOutfit } from "./library";
 import { LatestOnly } from "../latest";
-import { isStarterClip, withStarterClips } from "../starterpack";
+import { isStarterClip, starterClipById, withStarterClips } from "../starterpack";
 import { loadAddonLibrary } from "./loader";
 import { AddonFormatError } from "./manifest";
 import { renderLibrary, summaryText } from "./panel";
@@ -53,6 +55,8 @@ export interface AddonHooks {
   orbit(): OrbitState;
   setOrbit(orbit: OrbitState): void;
   watchCharacter(changed: () => void): void;
+  chosenChange?(target: ChangeTarget): OutfitChange | null;
+  wardrobeChanged?(): void;
 }
 
 export interface AddonOptions {
@@ -62,7 +66,32 @@ export interface AddonOptions {
 const NATIVE_SETUP_NOTE = "Saving and loading a setup is not available in the Arty app. Use ArtyBox in a web browser for that.";
 const EMPTY_FOLDER_STATUS = "Nothing usable was found in that folder.";
 const SETUP_FILE_NAME = "artybox-setup.json";
+const LONGEST_CLIP_WAIT_MS = 3000;
+const NO_CHARACTER_TO_PREVIEW = "Load a character first.";
+const CHANGES_AT_ONCE = "Not shown: a change happens at once with reduced motion, while the character speaks and while it is out of view.";
+const NOTHING_TO_PREVIEW = "There is no movement or cover to show, so the change happens at once.";
 const SETUP_MIME = "application/json";
+
+interface LoadedItem {
+  entry: AddonItem;
+  scene: Object3D;
+}
+
+interface OutfitChoice {
+  isAnimated: boolean;
+  isFirst: boolean;
+}
+
+const PICKED: OutfitChoice = { isAnimated: true, isFirst: false };
+const FROM_SETUP: OutfitChoice = { isAnimated: false, isFirst: false };
+const WORN_ON_ARRIVAL: OutfitChoice = { isAnimated: false, isFirst: true };
+
+function within(milliseconds: number, work: Promise<void>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("it took too long")), milliseconds);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
 
 function fileNameOf(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
@@ -72,10 +101,12 @@ export class AddonBrowser {
   library: AddonLibrary = emptyLibrary();
   private avatarId: string | null = null;
   private outfitId: string | null = null;
+  private nextOutfit: { id: string | null } | null = null;
   private generation = -1;
   private readonly reads = new LatestOnly();
   private readonly outfitChoices = new LatestOnly();
   private readonly plays = new LatestOnly();
+  private readonly previews = new LatestOnly();
   private readonly wantedItems = new Set<string>();
   private readonly loadingClips = new Map<string, Promise<void>>();
   private libraryNumber = 0;
@@ -133,8 +164,64 @@ export class AddonBrowser {
   wearableOutfit(id: string): WearableOutfit | null {
     this.forgetStaleCharacter();
     const outfit = outfitsFor(this.library, this.avatarId).find((entry) => entry.id === id);
-    if (!outfit || id === this.outfitId) return null;
+    if (!outfit || id === this.outfitId || (this.hooks.avatar()?.isChanging && id === this.nextOutfit?.id)) return null;
     return { name: outfit.name, wear: () => void this.chooseOutfit(id) };
+  }
+
+  changeTargets(): ChangeTarget[] {
+    this.forgetStaleCharacter();
+    if (!this.hooks.avatar()?.hasModel) return [];
+    return [...outfitsFor(this.library, this.avatarId).map(outfitTarget), ...this.library.items.map(itemTarget)];
+  }
+
+  changeAnimations(): AddonAnimation[] {
+    return withStarterClips(this.library.animations);
+  }
+
+  async playServedChange(target: ChangeTarget, swap: () => void): Promise<void> {
+    const avatar = this.hooks.avatar();
+    if (!avatar) return;
+    const ticket = this.outfitChoices.begin();
+    avatar.finishChange();
+    const change = await this.readyChange(avatar, this.chosenChange(target));
+    if (this.outfitChoices.isLatest(ticket)) avatar.playChange(change, swap);
+  }
+
+  async previewChange(change: OutfitChange): Promise<string | null> {
+    const avatar = this.hooks.avatar();
+    if (!avatar?.hasModel) return NO_CHARACTER_TO_PREVIEW;
+    const ticket = this.previews.begin();
+    const ready = await this.readyChange(avatar, change);
+    if (!this.previews.isLatest(ticket)) return null;
+    if (!avatar.canAnimateChange()) return CHANGES_AT_ONCE;
+    return avatar.playChange(ready, () => undefined) ? null : NOTHING_TO_PREVIEW;
+  }
+
+  private chosenChange(target: ChangeTarget): OutfitChange | null {
+    return this.hooks.chosenChange ? this.hooks.chosenChange(target) : target.original;
+  }
+
+  private async readyChange(avatar: Avatar, change: OutfitChange | null): Promise<OutfitChange | null> {
+    const id = change?.animationId ?? null;
+    if (id === null || avatar.hasUserClip(id) || !avatar.canAnimateChange()) return change;
+    const entry = this.library.animations.find((animation) => animation.id === id) ?? starterClipById(id);
+    if (!entry) return change;
+    const library = this.libraryNumber;
+    try {
+      await within(LONGEST_CLIP_WAIT_MS, this.loadClipOnce(avatar, entry, () => isStarterClip(entry) || library === this.libraryNumber));
+    } catch (error) {
+      this.say(`Changed without ${entry.name}: ${(error as Error).message}`);
+    }
+    return change;
+  }
+
+  private shownOutfitId(): string | null {
+    return this.nextOutfit ? this.nextOutfit.id : this.outfitId;
+  }
+
+  private shownItemIds(): ReadonlySet<string> {
+    const isOnTheWay = this.nextOutfit !== null || (this.hooks.avatar()?.isChanging ?? false);
+    return isOnTheWay ? new Set(this.wantedItems) : this.attachedItemIds();
   }
 
   private async toggle(forceClose = false): Promise<void> {
@@ -223,7 +310,9 @@ export class AddonBrowser {
   }
 
   private releaseOldLibrary(): void {
+    this.hooks.avatar()?.finishChange();
     this.wantedItems.clear();
+    this.nextOutfit = null;
     this.outfitChoices.begin();
     this.libraryNumber += 1;
     this.loadingClips.clear();
@@ -241,6 +330,7 @@ export class AddonBrowser {
     this.avatarId = null;
     this.outfitId = null;
     this.render();
+    this.hooks.wardrobeChanged?.();
   }
 
   private attachedItemIds(): Set<string> {
@@ -252,6 +342,7 @@ export class AddonBrowser {
     if (this.avatarId !== null) this.wantedItems.clear();
     this.avatarId = null;
     this.outfitId = null;
+    this.nextOutfit = null;
   }
 
   private render(): void {
@@ -261,8 +352,8 @@ export class AddonBrowser {
       {
         library: { ...this.library, animations: withStarterClips(this.library.animations) },
         avatarId: this.avatarId,
-        outfitId: this.outfitId,
-        itemIds: this.attachedItemIds(),
+        outfitId: this.shownOutfitId(),
+        itemIds: this.shownItemIds(),
         characterLoaded: this.hooks.avatar()?.isReady ?? false,
         loadingAnimationIds: this.loadingAnimationIds(),
         defaultOutfitId: defaultOutfitFor(this.library, this.avatarId)?.id ?? null,
@@ -286,11 +377,13 @@ export class AddonBrowser {
     if (adopted) {
       this.avatarId = id;
       this.outfitId = null;
+      this.nextOutfit = null;
       this.wantedItems.clear();
       this.generation = this.hooks.avatar()?.modelGeneration ?? -1;
-      if (defaultOutfit) await this.chooseOutfit(null);
+      if (defaultOutfit) await this.chooseOutfit(null, WORN_ON_ARRIVAL);
     }
     this.render();
+    if (adopted) this.hooks.wardrobeChanged?.();
     return adopted;
   }
 
@@ -346,46 +439,115 @@ export class AddonBrowser {
     return load;
   }
 
-  private async toggleItem(id: string, on: boolean): Promise<void> {
+  private async toggleItem(id: string, on: boolean, isAnimated = true): Promise<void> {
     const avatar = this.hooks.avatar();
     const entry = this.library.items.find((item) => item.id === id);
     if (!avatar || !entry) return;
-    if (!on) {
-      this.wantedItems.delete(id);
-      avatar.detachItem(id);
-      this.render();
-      return;
-    }
-    this.wantedItems.add(id);
-    const generation = avatar.modelGeneration;
-    try {
-      const scene = await avatar.loadItemScene(await entry.file.blob());
-      if (!this.wantedItems.has(id) || avatar.modelGeneration !== generation) avatar.discardItemScene(scene);
-      else if (!avatar.attachItem(id, scene, entry.attach)) this.say(`${entry.name} could not be attached: this character has no ${entry.attach.bone} bone.`);
-    } catch (error) {
-      this.say(`Could not attach ${entry.name}: ${(error as Error).message}`);
-    }
+    avatar.finishChange();
+    if (on) this.wantedItems.add(id);
+    else this.wantedItems.delete(id);
+    const change = isAnimated ? this.chosenChange(itemTarget(entry)) : null;
+    if (on) await this.putOnItem(avatar, entry, change);
+    else await this.takeOffItem(avatar, entry, change);
     this.render();
   }
 
-  private async chooseOutfit(id: string | null): Promise<void> {
-    const avatar = this.hooks.avatar();
-    if (!avatar) return;
-    const ticket = this.outfitChoices.begin();
-    const outfit = id === null ? defaultOutfitFor(this.library, this.avatarId) : outfitsFor(this.library, this.avatarId).find((entry) => entry.id === id);
-    avatar.applyVisibilityRules(outfit ? visibilityRules(outfit, this.library.version) : null);
-    for (const attached of avatar.attachedItemIds()) avatar.detachItem(attached);
-    this.outfitId = outfit?.id ?? null;
-    this.wantedItems.clear();
-    for (const itemId of outfit?.itemIds ?? []) this.wantedItems.add(itemId);
-    for (const itemId of outfit?.itemIds ?? []) {
-      if (!this.outfitChoices.isLatest(ticket)) return;
-      await this.toggleItem(itemId, true);
+  private async takeOffItem(avatar: Avatar, { id }: AddonItem, change: OutfitChange | null): Promise<void> {
+    const generation = avatar.modelGeneration;
+    const ready = await this.readyChange(avatar, change);
+    if (this.wantedItems.has(id) || avatar.modelGeneration !== generation) return;
+    avatar.playChange(ready, () => {
+      avatar.detachItem(id);
+      this.render();
+    });
+  }
+
+  private async putOnItem(avatar: Avatar, entry: AddonItem, change: OutfitChange | null): Promise<void> {
+    const generation = avatar.modelGeneration;
+    let loaded: LoadedItem;
+    try {
+      loaded = await this.loadItem(avatar, entry);
+    } catch (error) {
+      this.wantedItems.delete(entry.id);
+      this.say(`Could not attach ${entry.name}: ${(error as Error).message}`);
+      return;
     }
+    const ready = await this.readyChange(avatar, change);
+    if (!this.wantedItems.has(entry.id) || avatar.modelGeneration !== generation) {
+      avatar.discardItemScene(loaded.scene);
+      return;
+    }
+    avatar.playChange(ready, () => {
+      this.attachWanted(avatar, [loaded]);
+      this.render();
+    });
+  }
+
+  private async loadItem(avatar: Avatar, entry: AddonItem): Promise<LoadedItem> {
+    if (!avatar.hasBone(entry.attach.bone)) throw new Error(`this character has no ${entry.attach.bone} bone.`);
+    return { entry, scene: await avatar.loadItemScene(await entry.file.blob()) };
+  }
+
+  private attachWanted(avatar: Avatar, items: readonly LoadedItem[]): void {
+    for (const { entry, scene } of items) {
+      if (!this.wantedItems.has(entry.id) || !avatar.attachItem(entry.id, scene, entry.attach)) avatar.discardItemScene(scene);
+    }
+  }
+
+  private async loadOutfitItems(avatar: Avatar, itemIds: readonly string[]): Promise<{ loaded: LoadedItem[]; problems: string[] }> {
+    const entries = this.library.items.filter((item) => itemIds.includes(item.id));
+    const results = await Promise.allSettled(entries.map((entry) => this.loadItem(avatar, entry)));
+    const problems = results.flatMap((result, index) => (result.status === "rejected" ? [`Could not attach ${entries[index].name}: ${(result.reason as Error).message}`] : []));
+    return { loaded: results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : [])), problems };
+  }
+
+  private async chooseOutfit(id: string | null, { isAnimated, isFirst }: OutfitChoice = PICKED): Promise<boolean> {
+    const avatar = this.hooks.avatar();
+    if (!avatar) return false;
+    const ticket = this.outfitChoices.begin();
+    avatar.finishChange();
+    const outfit = (id === null ? defaultOutfitFor(this.library, this.avatarId) : outfitsFor(this.library, this.avatarId).find((entry) => entry.id === id)) ?? null;
+    const itemIds = outfit?.itemIds ?? [];
+    this.nextOutfit = { id: outfit?.id ?? null };
+    this.wantedItems.clear();
+    for (const itemId of itemIds) this.wantedItems.add(itemId);
+    const generation = avatar.modelGeneration;
+    const { loaded, problems } = await this.loadOutfitItems(avatar, itemIds);
+    const change = await this.readyChange(avatar, outfit && isAnimated && problems.length === 0 ? this.chosenChange(outfitTarget(outfit)) : null);
+    const isStale = !this.outfitChoices.isLatest(ticket) || avatar.modelGeneration !== generation;
+    if (isStale || (problems.length > 0 && !isFirst)) {
+      for (const { scene } of loaded) avatar.discardItemScene(scene);
+      if (!isStale) this.keepOldOutfit(avatar, outfit!, problems);
+      return isStale;
+    }
+    if (problems.length > 0) this.say(problems.join(" "));
+    avatar.playChange(change, () => this.wear(avatar, outfit, loaded));
+    return true;
+  }
+
+  private wear(avatar: Avatar, outfit: AddonOutfit | null, loaded: readonly LoadedItem[]): void {
+    this.nextOutfit = null;
+    avatar.applyVisibilityRules(outfit ? visibilityRules(outfit, this.library.version) : null);
+    for (const attached of avatar.attachedItemIds()) if (!this.wantedItems.has(attached)) avatar.detachItem(attached);
+    this.attachWanted(avatar, loaded);
+    this.outfitId = outfit?.id ?? null;
     this.render();
+  }
+
+  private keepOldOutfit(avatar: Avatar, outfit: AddonOutfit, problems: readonly string[]): void {
+    this.nextOutfit = null;
+    for (const itemId of outfit.itemIds) this.wantedItems.delete(itemId);
+    for (const attached of avatar.attachedItemIds()) this.wantedItems.add(attached);
+    this.say(`${outfit.name} was not put on, so nothing is missing from what is worn. ${problems.join(" ")}`);
+    this.render();
+  }
+
+  private async applyPlannedOutfit(id: string | null, notes: string[]): Promise<void> {
+    if (!(await this.chooseOutfit(id, FROM_SETUP))) notes.push(this.elements.status.textContent ?? "");
   }
 
   private currentSetup(): SavedSetup {
+    this.hooks.avatar()?.finishChange();
     return {
       avatar: this.avatarId,
       outfit: this.outfitId,
@@ -432,8 +594,8 @@ export class AddonBrowser {
     const notes = [...ignored, ...plan.notes];
     if (plan.avatarId !== null && !(await this.useAvatar(plan.avatarId))) notes.push(`The character ${plan.avatarId} could not be loaded.`);
     if (this.avatarId !== null) {
-      if (plan.avatarId !== null || plan.outfitId !== null) await this.chooseOutfit(plan.outfitId);
-      for (const itemId of plan.itemIds) if (!this.attachedItemIds().has(itemId)) await this.toggleItem(itemId, true);
+      if (plan.avatarId !== null || plan.outfitId !== null) await this.applyPlannedOutfit(plan.outfitId, notes);
+      for (const itemId of plan.itemIds) if (!this.attachedItemIds().has(itemId)) await this.toggleItem(itemId, true, false);
     }
     if (setup.background !== null) this.hooks.setBackground(setup.background);
     if (setup.camera !== null) this.hooks.setOrbit(setup.camera);

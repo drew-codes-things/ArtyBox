@@ -1,6 +1,8 @@
 import { pathKey } from "./addons/format";
 import { AddonFormatError, keepOutfitsWithKnownTargets, parseManifest, type ParsedManifest, type SkippedEntry } from "./addons/manifest";
 import type { VisibilityRules } from "./addons/outfit";
+import { outfitTarget, withKnownAnimation } from "./addons/change";
+import { isStarterId } from "./starterpack";
 import { visibilityRules } from "./addons/switcher";
 import type { FolderOutfitChoice } from "./folderwardrobe";
 import type { CharacterList, ListedCharacter } from "./hosted";
@@ -73,7 +75,12 @@ export function folderOutfits(list: CharacterList, character: ListedCharacter): 
   const avatar = parsed.avatars.find((entry) => pathKey(entry.file) === wanted);
   if (!avatar) return [];
   const ownOutfits = parsed.outfits.filter((outfit) => outfit.avatarId === avatar.id);
-  return keepOutfitsWithKnownTargets(ownOutfits, [avatar], [], []).map((outfit) => ({ id: outfit.id, name: outfit.name, rules: visibilityRules(outfit, parsed.version) }));
+  return keepOutfitsWithKnownTargets(ownOutfits, [avatar], [], []).map((outfit) => ({
+    id: outfit.id,
+    name: outfit.name,
+    rules: visibilityRules(outfit, parsed.version),
+    target: outfitTarget({ ...outfit, change: outfit.change && withKnownAnimation(outfit.change, isStarterId) }),
+  }));
 }
 
 export type StageEntry = { kind: "nothing" } | { kind: "other" } | { kind: "folder"; id: string };

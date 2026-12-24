@@ -582,6 +582,10 @@ export class Avatar {
     VRMUtils.deepDispose(scene);
   }
 
+  hasBone(name: string): boolean {
+    return Boolean(this.vrm?.humanoid.getNormalizedBoneNode(name as VRMHumanBoneName));
+  }
+
   attachItem(id: string, scene: THREE.Object3D, attach: ItemAttach): boolean {
     const bone = this.vrm?.humanoid.getNormalizedBoneNode(attach.bone as VRMHumanBoneName);
     if (!bone) return false;
@@ -758,7 +762,7 @@ export class Avatar {
     this.cover.remove();
   }
 
-  private canAnimateChange(): boolean {
+  canAnimateChange(): boolean {
     return this.vrm !== null && !this.photo && !this.reducedMotion && !this.bodyHeld && this.state !== "speaking" && this.isShown();
   }
 
