@@ -3,7 +3,7 @@ import { FILE_TYPES } from "../src/addons/format.ts";
 import { LARGE_MODEL_LIMITS, modelFileProblem } from "../src/addons/modelguard.ts";
 import { DESKTOP_VRM_BYTES } from "../src/vrmfile.ts";
 import { readAccessor, readGlb } from "./glb-read.mjs";
-import { TooMuchToDrawError, VIEWS, drawPicture, drawablesOf, shareSeen, worldMatrices } from "./vrm-picture.mjs";
+import { TooMuchToDrawError, VIEWS, drawPicture, drawablesOf, localMatrix, shareSeen, worldMatrices } from "./vrm-picture.mjs";
 
 const BYTES_PER_MB = 1024 * 1024;
 const SMALLEST_SHARE_OF_MODEL = 0.01;
@@ -13,7 +13,7 @@ const SHORTEST_CHARACTER = 0.3;
 const TALLEST_CHARACTER = 4;
 const LONGEST_QUOTE = 120;
 const MOST_FINDINGS_OF_A_KIND = 40;
-const TRANSFORM_SIZES = { translation: 3, rotation: 4, scale: 3, matrix: 16 };
+const PLACE_FIELDS = ["translation", "rotation", "scale"];
 const VRM1_LICENCE = "https://vrm.dev/licenses/1.0/";
 const READ_VRM_VERSIONS = ["1.0", "1.0-beta"];
 const ADDRESS = /(?:https?|ftp|file|wss?):\/\/[^\s"']*/i;
@@ -260,7 +260,10 @@ function primitivesOf(mesh) {
 }
 
 function isPlaced(node) {
-  return Object.entries(TRANSFORM_SIZES).every(([field, size]) => node[field] === undefined || (Array.isArray(node[field]) && node[field].length === size && node[field].every(Number.isFinite)));
+  const given = (node.matrix === undefined ? PLACE_FIELDS : ["matrix"]).filter((field) => node[field] !== undefined);
+  if (given.some((field) => node[field] === null)) return false;
+  const meant = localMatrix(Object.fromEntries(given.map((field) => [field, Array.from(node[field], Number)]))).elements;
+  return localMatrix(node).elements.every((value, index) => Number.isFinite(value) && value === meant[index]);
 }
 
 function partFindings(json) {

@@ -71,6 +71,23 @@ describe("the check and the app's own loader agree", () => {
     });
   }
 
+  const opened: [string, (json: Json) => void][] = [
+    ["a place with a number too many", (json) => (json.nodes[0].translation = [0, 0, 0, 0])],
+    ["a turn with a zero written as text", (json) => (json.nodes[0].rotation = ["0", 0, 0, 1])],
+    ["a matrix with a number written as text", (json) => (json.nodes[0].matrix = ["1", 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])],
+  ];
+  for (const [name, change] of opened) {
+    it(`by opening ${name}`, async () => {
+      const { opens, problems } = await judged(change);
+      expect({ opens, problems }).toEqual({ opens: true, problems: "" });
+    });
+  }
+
+  it("names a turn the app would read as another number", async () => {
+    const { problems } = await judged((json) => (json.nodes[0].rotation = ["1", 0, 0, 0]));
+    expect(problems).toMatch(/size of the part "hips" is not given as numbers/);
+  });
+
   it("on an empty material nobody uses", async () => {
     const { opens, problems } = await judged((json) => json.materials.push(null));
     expect({ opens, problems }).toEqual({ opens: true, problems: "" });
