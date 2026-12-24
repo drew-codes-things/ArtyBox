@@ -1,7 +1,7 @@
 import { linkSync, readFileSync, symlinkSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { modelFileProblem } from "../src/addons/modelguard";
-import { DEFAULT_CHARACTER, WorkFolder, asOldVrm, figureWith, python, runTool, vrm1, withMoreData, type ToolRun } from "./helpers/blender-tools";
+import { DEFAULT_CHARACTER, WorkFolder, asOldVrm, figureWith, python, runPython, runTool, vrm1, withMoreData, type ToolRun } from "./helpers/blender-tools";
 import { giveRoomOnABusyMachine } from "./helpers/busy-machine";
 import { buildTestFigureVrm, checkModel, encodePng, imageBytes, readAccessor, readGlb, type Json } from "./helpers/made-models";
 
@@ -219,6 +219,25 @@ describe.skipIf(!python)("fewer faces", () => {
     expect(after.every((point) => before.has(point))).toBe(true);
   });
 
+  it("leave every point on an open edge or a seam", () => {
+    const { model } = lightened(DEFAULT_CHARACTER, KEEP, "--faces", "HairBack_00_HAIR=20");
+    const edgePoints = (source: Model): string[] => {
+      const surface = source.json.meshes[0].primitives[4];
+      const corners = valuesOf(source, surface.indices);
+      const uses = new Map<string, number>();
+      corners.forEach((corner, index) => {
+        const next = corners[index % 3 === 2 ? index - 2 : index + 1]!;
+        const side = [corner, next].sort((a, b) => a - b).join(" ");
+        uses.set(side, (uses.get(side) ?? 0) + 1);
+      });
+      const open = new Set([...uses].filter(([, count]) => count === 1).flatMap(([side]) => side.split(" ").map(Number)));
+      const points = rowsOf(source, surface.attributes.POSITION);
+      return [...open].map((point) => points[point]!).sort();
+    };
+    expect(edgePoints(original).length).toBeGreaterThan(50);
+    expect(edgePoints(model)).toEqual(edgePoints(original));
+  });
+
   it("leave every point that a face shape moves", () => {
     const { model, text } = lightened(DEFAULT_CHARACTER, KEEP, "--faces", "Face_00_SKIN=10");
     expect(text).toMatch(/Face_00_SKIN in Face: 4,232 to \d,?\d* faces\. Fewer is not possible/);
@@ -260,6 +279,13 @@ describe.skipIf(!python)("the original", () => {
     for (const target of [other, folder.at("dangling.vrm")]) expect(runTool("lighter.py", source, target, KEEP), target).toMatchObject({ errors: "", status: 1, text: expect.stringContaining("Nothing is ever written over") });
     expect(readFileSync(other, "utf8")).toBe("something else");
     expect(() => readFileSync(folder.at("not-there.vrm"))).toThrow();
+  });
+
+  it("and other files are safe even when one appears at the last moment", () => {
+    const late = folder.put("late.vrm", "just arrived");
+    const run = runPython("import glbfile\ntry:\n    glbfile.write_new_file(sys.argv[1], b'new')\nexcept glbfile.ModelFileError as error:\n    print(error)", late);
+    expect(run).toMatchObject({ errors: "", text: expect.stringContaining("The new file could not be written: File exists.") });
+    expect(readFileSync(late, "utf8")).toBe("just arrived");
   });
 
   it("needs a new name that ends in .vrm, in a folder that is there", () => {

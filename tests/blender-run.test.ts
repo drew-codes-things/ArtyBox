@@ -14,9 +14,11 @@ afterAll(() => folder.remove());
 const SIDE = 64;
 const CLEAR_RED = [200, 40, 20, 0];
 const SOLID_BLUE = [10, 60, 220, 255];
+const HALF_OF_EACH = [105, 50, 120, 127];
+const CLEAR_COLUMNS = 30;
 
 function halves(): Uint8Array {
-  const pixels = Uint8Array.from({ length: SIDE * SIDE * 4 }, (_, index) => (Math.floor(index / 4) % SIDE < SIDE / 2 ? CLEAR_RED : SOLID_BLUE)[index % 4]!);
+  const pixels = Uint8Array.from({ length: SIDE * SIDE * 4 }, (_, index) => (Math.floor(index / 4) % SIDE < CLEAR_COLUMNS ? CLEAR_RED : SOLID_BLUE)[index % 4]!);
   return encodePng({ width: SIDE, height: SIDE, channels: 4, colorSpace: "srgb", pixels });
 }
 
@@ -58,6 +60,7 @@ describe.skipIf(!hasBlender)("inside Blender without a window", () => {
     const { width, height, channels, pixels } = decodePng(imageBytes(model, 0));
     expect([width, height, channels]).toEqual([16, 16, 4]);
     expect(Array.from(pixels.slice(0, 4))).toEqual(CLEAR_RED);
+    expect(Array.from(pixels.slice(7 * 4, 8 * 4))).toEqual(HALF_OF_EACH);
     expect(Array.from(pixels.slice(15 * 4, 16 * 4))).toEqual(SOLID_BLUE);
     expect(Array.from(imageBytes(model, 1))).toEqual(Array.from(broken));
     expect(run.text).toContain("Texture Broken was left as it is: it is damaged.");

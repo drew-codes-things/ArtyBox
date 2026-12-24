@@ -122,7 +122,7 @@ describe.skipIf(!python)("a written part", () => {
     expect(model.json.materials.map((material: Json) => material.name)).toEqual(["Tops_01_CLOTH"]);
     expect(model.json.images.map((image: Json) => image.name)).toEqual(["Tops_01"]);
     expect(model.json.extensionsUsed).toEqual(["KHR_materials_unlit", "VRMC_materials_mtoon"]);
-    expect(model.json.asset.copyright).toBe("From VRM1_Constraint_Twist_Sample by pixiv Inc.. modification: allowModificationRedistribution.");
+    expect(model.json.asset.copyright).toBe("From VRM1_Constraint_Twist_Sample by pixiv Inc. modification: allowModificationRedistribution.");
     expect(model.json).not.toHaveProperty("skins");
     expect(model.json).not.toHaveProperty("extensions");
   });
@@ -148,10 +148,9 @@ describe.skipIf(!python)("a written part", () => {
   });
 
   it("keeps its outside on the outside when its node is turned, stretched and mirrored", () => {
-    const character = figureWith((json) => {
-      const node = json.nodes.find((entry: Json) => entry.name === "Face");
-      Object.assign(node, { scale: [-1, 2, 0.5], rotation: [0, 0.6, 0, 0.8], translation: [0.1, 0.2, 0.3] });
-    });
+    const place = { scale: [-1, 2, 0.5], rotation: [0, 0.6, 0, 0.8], translation: [0.1, 0.2, 0.3] } as const;
+    const middle = new THREE.Vector3(0, 0.1, 0).multiply(new THREE.Vector3(...place.scale)).applyQuaternion(new THREE.Quaternion(...place.rotation)).add(new THREE.Vector3(...place.translation));
+    const character = figureWith((json) => Object.assign(json.nodes.find((entry: Json) => entry.name === "Face"), place));
     const { model } = writeItem(character, "--part", "Face", "--bone", "head");
     const [surface] = model.json.meshes[0].primitives;
     const [points, normals, indices] = [surface.attributes.POSITION, surface.attributes.NORMAL, surface.indices].map((index: number) => readAccessor(model, index).values);
@@ -162,6 +161,7 @@ describe.skipIf(!python)("a written part", () => {
       const facing = b!.sub(a!).cross(c!.sub(a!));
       if (facing.dot(at(normals!, indices![start]!)) > 0) agreeing += 1;
       expect(at(normals!, indices![start]!).length()).toBeCloseTo(1, 5);
+      expect(at(points!, indices![start]!).sub(middle).dot(at(normals!, indices![start]!))).toBeGreaterThan(0);
     }
     expect(agreeing).toBe(indices!.length / 3);
     const head = readGlb(character).json.extensions.VRMC_vrm.humanoid.humanBones.head.node as number;
