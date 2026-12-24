@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ADDON_LIMITS } from "../src/addons/format";
-import { LARGE_MODEL_LIMITS, STANDARD_MODEL_LIMITS, modelFileProblem, type ModelLimits } from "../src/addons/modelguard";
-import { ALLOWED_EXTENSIONS } from "../src/addons/modelschema";
+import { LARGE_MODEL_LIMITS, MAX_NODE_DEPTH, MAX_SPRING_JOINTS, STANDARD_MODEL_LIMITS, modelFileProblem, type ModelLimits } from "../src/addons/modelguard";
+import { ALLOWED_EXTENSIONS, STANDARD_ARRAY_CAPS } from "../src/addons/modelschema";
+import { vrmCostProblem } from "../src/addons/vrmcost";
 import { DESKTOP_VRM_BYTES, MAX_VRM_BYTES } from "../src/vrmfile";
 import { DEFAULT_CHARACTER, WorkFolder, asOldVrm, figureWith, python, runPython, runTool, vrm1 } from "./helpers/blender-tools";
 import { giveRoomOnABusyMachine } from "./helpers/busy-machine";
-import type { Json } from "./helpers/made-models";
+import { readGlb, type Json } from "./helpers/made-models";
 
 giveRoomOnABusyMachine();
 const folder = new WorkFolder();
@@ -80,6 +82,67 @@ describe.skipIf(!python)("the Blender check", () => {
     expect(status).toBe(0);
   });
 
+  it("counts the joints of the older VRM as ArtyBox does", () => {
+    const withSprings = (extraNodes: number) => (json: Json): void => {
+      asOldVrm(json);
+      const head = json.nodes.findIndex((node: Json) => node.name === "head");
+      const tip = json.nodes.findIndex((node: Json) => node.name === "Face");
+      const mesh = json.meshes[json.nodes[tip].mesh];
+      mesh.primitives = [mesh.primitives[0], mesh.primitives[0], mesh.primitives[0]];
+      json.nodes[head].children = [...(json.nodes[head].children ?? []), ...Array.from({ length: extraNodes }, (_, index) => json.nodes.length + index)];
+      for (let index = 0; index < extraNodes; index += 1) json.nodes.push({ mesh: json.nodes[tip].mesh });
+      json.extensions.VRM.secondaryAnimation = { boneGroups: [{ bones: [0] }, { bones: [head] }], colliderGroups: [{ node: head, colliders: [{}, {}, {}] }] };
+    };
+    for (const extraNodes of [1, 200]) {
+      const model = readGlb(figureWith(withSprings(extraNodes))).json;
+      const counted = Number(/moves (\d+) spring joints/.exec(vrmCostProblem(model, { ...STANDARD_MODEL_LIMITS, maxSpringJoints: 0 })!)![1]);
+      const isTooMuch = counted > MAX_SPRING_JOINTS;
+      expect(isTooMuch).toBe(extraNodes === 200);
+      const { text, status } = reportOn(withSprings(extraNodes));
+      expect(text).toContain(`Spring bones: 2 chains, ${counted.toLocaleString("en-US")} joints, 3 colliders\n`);
+      expect(status).toBe(isTooMuch ? 1 : 0);
+    }
+  });
+
+  const nested = (levels: number) => (json: Json): void => {
+    const first = json.nodes.length;
+    for (let index = 0; index < levels; index += 1) json.nodes.push(index < levels - 1 ? { children: [first + index + 1] } : {});
+  };
+  const springs = (count: number) => (json: Json): void => {
+    json.extensions.VRMC_springBone = { specVersion: "1.0", springs: Array.from({ length: count }, () => ({ joints: [{ node: 0 }] })) };
+    json.extensionsUsed.push("VRMC_springBone");
+  };
+  const oldSprings = (count: number) => (json: Json): void => {
+    asOldVrm(json);
+    json.extensions.VRM.secondaryAnimation = { boneGroups: Array.from({ length: count }, () => ({ bones: [] })) };
+  };
+
+  it.each<[string, (count: number) => (json: Json) => void, number, RegExp]>([
+    ["nodes nested too deep", nested, MAX_NODE_DEPTH, /It has 257 levels of nodes, and ArtyBox takes 256 /],
+    ["too many springs", springs, STANDARD_ARRAY_CAPS.springs!, /It has 257 springs, and ArtyBox takes 256 /],
+    ["too many springs in the older VRM", oldSprings, STANDARD_ARRAY_CAPS.boneGroups!, /It has 257 springs, and ArtyBox takes 256 /],
+  ])("refuses %s, one more than ArtyBox takes", (_, make, most, words) => {
+    expect(modelFileProblem(figureWith(make(most)))).toBeNull();
+    expect(reportOn(make(most)).status).toBe(0);
+    expect(modelFileProblem(figureWith(make(most + 1)), LARGE_MODEL_LIMITS)).not.toBeNull();
+    expect(reportOn(make(most + 1))).toMatchObject({ status: 1, text: expect.stringMatching(words) });
+  });
+
+  it("refuses extras where ArtyBox refuses them, and only there", () => {
+    const source = readFileSync(join(import.meta.dirname, "..", "src", "addons", "modelschema.ts"), "utf8");
+    const lists = [...(/LISTS_WITHOUT_EXTRAS = \[([^\]]+)\]/.exec(source)![1]!).matchAll(/"(\w+)"/g)].map(([, name]) => name!);
+    expect(JSON.parse(runPython("import json, vrmreport\nprint(json.dumps(vrmreport.LISTS_WITHOUT_EXTRAS))").text)).toEqual(lists);
+    const inMaterials = (json: Json): void => void (json.materials[0].pbrMetallicRoughness.extras = { note: 1 });
+    expect(modelFileProblem(figureWith(inMaterials))).toMatch(/materials entry 0 carries extras/);
+    expect(reportOn(inMaterials)).toMatchObject({ status: 1, text: expect.stringContaining("Its materials carry extra values (extras), which ArtyBox does not take there.") });
+    const elsewhere = (json: Json): void => {
+      json.nodes[0].extras = { note: 1 };
+      json.meshes[0].extras = { note: 1 };
+    };
+    expect(modelFileProblem(figureWith(elsewhere))).toBeNull();
+    expect(reportOn(elsewhere).status).toBe(0);
+  });
+
   it("refuses an extra feature that ArtyBox refuses too", () => {
     const change = (json: Json): void => void json.extensionsUsed.push("EXT_made_up");
     expect(modelFileProblem(figureWith(change))).toMatch(/EXT_made_up/);
@@ -106,12 +169,15 @@ describe.skipIf(!python)("the Blender check", () => {
       "texture pixels": both((limit) => limit.maxTexturePixels),
       materials: both((limit) => limit.arrayCaps.materials!),
       nodes: both((limit) => limit.maxNodes),
+      "levels of nodes": both((limit) => limit.maxNodeDepth),
       "nodes with a mesh": both((limit) => limit.maxMeshNodes),
       "face shapes in one mesh": both((limit) => limit.arrayCaps.targets!),
       expressions: both((limit) => limit.maxExpressions),
+      springs: both((limit) => limit.arrayCaps.springs!),
       "spring bone joints": both((limit) => limit.maxSpringJoints),
       "spring bone colliders": both((limit) => limit.maxSpringColliders),
     });
+    for (const { arrayCaps } of [STANDARD_MODEL_LIMITS, LARGE_MODEL_LIMITS]) expect(arrayCaps.boneGroups).toBe(arrayCaps.springs);
     expect(extensions).toEqual([...ALLOWED_EXTENSIONS].sort());
     expect(side).toBe(STANDARD_MODEL_LIMITS.maxTextureSide);
     expect(itemBytes).toBe(ADDON_LIMITS.maxItemBytes);

@@ -11,9 +11,11 @@ from vrmfacts import (
     expression_count,
     licence_fields,
     missing_bones,
+    node_levels,
     on_one_line,
     plain_text,
     spring_counts,
+    spring_group_count,
     vrm_version,
     working_expressions,
     wrapped,
@@ -31,12 +33,15 @@ LIMITS = {
     "texture pixels": (64 * 1024 * 1024, 256 * 1024 * 1024),
     "materials": (256, 1024),
     "nodes": (4096, 16384),
+    "levels of nodes": (256, 256),
     "nodes with a mesh": (2000, 8000),
     "face shapes in one mesh": (512, 512),
     "expressions": (256, 256),
+    "springs": (256, 256),
     "spring bone joints": (1024, 1024),
     "spring bone colliders": (256, 256),
 }
+LISTS_WITHOUT_EXTRAS = ("images", "textures", "samplers", "materials", "cameras", "skins", "animations", "accessors", "bufferViews", "buffers")
 MOST_TEXTURES_LISTED = 60
 CHANGE_WORDS = {ALLOWED: "allows changed copies", FORBIDDEN: "forbids changed copies, so the other tools refuse this file"}
 UNCLEAR_WORDS = "does not clearly allow changed copies, so the other tools ask you to confirm that you may"
@@ -73,12 +78,27 @@ def amounts(model, sizes, pictures):
         "texture pixels": decoded_pixels(model, pictures),
         "materials": len(list_at(document, "materials")),
         "nodes": len(list_at(document, "nodes")),
+        "levels of nodes": len(node_levels(document)),
         "nodes with a mesh": sum("mesh" in node for node in list_at(document, "nodes")),
         "face shapes in one mesh": max((len(surface.get("targets", [])) for surface in surfaces_of(document)), default=0),
         "expressions": expression_count(document),
+        "springs": spring_group_count(document),
         "spring bone joints": joints,
         "spring bone colliders": colliders,
     }
+
+
+def carries_extras(root):
+    pending = [root]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict):
+            if "extras" in value:
+                return True
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
+    return False
 
 
 def refusals(model, pictures):
@@ -88,6 +108,9 @@ def refusals(model, pictures):
     missing = missing_bones(model.json)
     if missing:
         found.append(f"Bones it needs are missing: {', '.join(bone_in_words(bone) for bone in missing)}. Assign them and export again.")
+    for kind in LISTS_WITHOUT_EXTRAS:
+        if carries_extras(list_at(model.json, kind)):
+            found.append(f"Its {kind} carry extra values (extras), which ArtyBox does not take there. Export it again without custom properties.")
     for picture in pictures:
         if picture["size"] is None:
             found.append(f"The texture {picture['name']} is not a PNG or JPEG picture that can be read.")

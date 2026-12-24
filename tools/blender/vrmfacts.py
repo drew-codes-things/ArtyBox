@@ -176,17 +176,40 @@ def spring_counts(document):
         return len(springs), sum(len(list_at(spring, "joints")) for spring in springs), len(list_at(part, "colliders"))
     part = record_at(vrm0_of(document), "secondaryAnimation")
     roots = [root for group in records_at(part, "boneGroups") for root in list_at(group, "bones")]
-    return len(roots), nodes_under(document, roots), sum(len(list_at(group, "colliders")) for group in records_at(part, "colliderGroups"))
+    collider_groups = records_at(part, "colliderGroups")
+    totals = objects_from_node_down(document, collider_groups)
+    joints = sum(totals[root] for root in roots if is_count(root) and root < len(totals))
+    return len(roots), joints, sum(len(list_at(group, "colliders")) for group in collider_groups)
 
 
-def nodes_under(document, roots):
+def spring_group_count(document):
+    springs = list_at(record_at(document, "extensions", "VRMC_springBone"), "springs")
+    return max(len(springs), len(list_at(record_at(vrm0_of(document), "secondaryAnimation"), "boneGroups")))
+
+
+def loaded_objects(document, node):
+    surfaces = len(document["meshes"][node["mesh"]]["primitives"]) if "mesh" in node else 0
+    return 1 + (surfaces if surfaces > 1 else 0)
+
+
+def objects_from_node_down(document, collider_groups):
     nodes = list_at(document, "nodes")
-    pending = [root for root in roots if is_count(root) and root < len(nodes)]
-    reached = set()
-    while pending:
-        index = pending.pop()
-        if index in reached:
-            continue
-        reached.add(index)
-        pending.extend(nodes[index].get("children", []))
-    return len(reached)
+    totals = [loaded_objects(document, node) for node in nodes]
+    for group in collider_groups:
+        if is_count(group.get("node")) and group["node"] < len(nodes):
+            totals[group["node"]] += len(list_at(group, "colliders"))
+    for level in reversed(node_levels(document)):
+        for index in level:
+            totals[index] += sum(totals[child] for child in nodes[index].get("children", []))
+    return totals
+
+
+def node_levels(document):
+    nodes = list_at(document, "nodes")
+    children = {child for node in nodes for child in node.get("children", [])}
+    level = [index for index in range(len(nodes)) if index not in children]
+    levels = []
+    while level:
+        levels.append(level)
+        level = [child for index in level for child in nodes[index].get("children", [])]
+    return levels
