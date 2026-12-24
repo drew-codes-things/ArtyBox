@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RoomConfig } from "../src/config";
 import { HELD_BODY_HEADER } from "../src/hosted";
-import { FACTS_PATH, MAX_FACTS, MAX_UNDO_LENGTH, MAX_VERSION_LENGTH, MEMORY_PATH, MEMORY_TIMEOUT_MS, UNDO_PATH, describeDate, fetchFacts, fetchOffer, parseFacts, parseOffer, sendChange } from "../src/memory/feed";
+import { APP_HEADER, FACTS_PATH, MAX_FACTS, MAX_UNDO_LENGTH, MAX_VERSION_LENGTH, MEMORY_PATH, MEMORY_TIMEOUT_MS, UNDO_PATH, describeDate, fetchFacts, fetchOffer, parseFacts, parseOffer, sendChange } from "../src/memory/feed";
 
 const CONFIG: RoomConfig = { baseUrl: "https://arty.example", apiKey: "made-up", model: "arty", vrmUrl: "/x.vrm" };
 
@@ -86,6 +86,17 @@ describe("requests about memory", () => {
     const [url, init] = fetchImpl.mock.calls[0];
     expect(url).toBe(CONFIG.baseUrl + MEMORY_PATH);
     expect(init).toMatchObject({ method: "GET", redirect: "error", cache: "no-store", headers: { Authorization: "Bearer made-up" } });
+  });
+
+  it("name the app they come from, each of them, when the page says which", async () => {
+    const fetchImpl = answering(200, '{"undo":"u1"}');
+    const named = { ...CONFIG, via: "android" as const };
+    await fetchOffer(named, undefined, fetchImpl);
+    await fetchFacts(named, undefined, fetchImpl);
+    await sendChange(named, { kind: "edit", id: "f1", version: "7", text: "new" }, fetchImpl);
+    await sendChange(named, { kind: "forget", id: "f1", version: "7" }, fetchImpl);
+    await sendChange(named, { kind: "undo", undo: "u1" }, fetchImpl);
+    expect(fetchImpl.mock.calls.map(([, init]) => (init.headers as Record<string, string>)[APP_HEADER])).toEqual(Array(5).fill("android"));
   });
 
   it("use one route for each change", async () => {

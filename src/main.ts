@@ -54,6 +54,7 @@ import {
   type HostedVrm,
 } from "./hosted";
 import { ownAvatarAllowance } from "./allowance";
+import { appNameOf } from "./appname";
 import { CHARACTER_CHOICE_KEY, CharacterStage, characterChoices, chosenCharacter, folderOutfitRules, folderOutfits } from "./characters";
 import { OutfitAsk } from "./cues/outfitask";
 import { FolderWardrobe, type FolderOutfitChoice } from "./folderwardrobe";
@@ -90,6 +91,7 @@ const FACE_GUESS_KEY = "artybox.face-guess";
 const HOSTED = import.meta.env.VITE_ARTYBOX_HOSTED === "1";
 const AUTH_MODE = authMode(HOSTED, window.location.search);
 const SHELL = HOSTED ? null : shellBridge(window as unknown as Record<string, unknown>);
+const APP_NAME = appNameOf(AUTH_MODE, window as unknown as Record<string, unknown>);
 const OWN_AVATARS = ownAvatarAllowance(AUTH_MODE, window as unknown as Record<string, unknown>);
 const BYTES_PER_MB = 1024 * 1024;
 const HOSTED_REFUSED_NOTICE = "Arty refused the key, so the character was not loaded.";
@@ -401,7 +403,7 @@ const streamOutput = setupStream(
 const memory = setupMemory(
   { toggle: element<HTMLButtonElement>("memory-toggle"), panel: element("memory-panel") },
   {
-    config: () => config,
+    config: () => config && { ...config, via: APP_NAME },
     settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS),
     closedBecause: () => whyMemoryStaysClosed({ inRoom: presence.inRoom, photoActive: photo.active, streaming: streamOutput.isOn() }),
     notify: showNotice,

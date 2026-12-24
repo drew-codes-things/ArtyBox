@@ -11,6 +11,7 @@ export const MAX_VERSION_LENGTH = 128;
 export const MAX_TEXT_LENGTH = 2000;
 export const MAX_UNDO_LENGTH = 200;
 export const VERSION_HEADER = "If-Match";
+export const APP_HEADER = "X-Arty-Via";
 
 const OWNER_SESSION = "owner";
 const REFUSED_STATUSES: readonly number[] = [401, 403];
@@ -138,6 +139,7 @@ function parseUndo(raw: unknown): string | null {
 function initFor(config: RoomConfig, { method, body, version }: Question, signal: AbortSignal): RequestInit {
   const init = keyedInit(config);
   const headers = { ...init.headers };
+  if (config.via) headers[APP_HEADER] = config.via;
   if (version) headers[VERSION_HEADER] = `"${version}"`;
   if (!body) return { ...init, headers, method, signal };
   const sent = JSON.stringify(body);

@@ -40,7 +40,7 @@ const WAV_HEADER_BYTES = 44;
 const LOCAL_ORIGIN = /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
 
 const CORS_BASE = {
-  "Access-Control-Allow-Headers": "authorization, content-type, accept, if-match",
+  "Access-Control-Allow-Headers": "authorization, content-type, accept, if-match, x-arty-via",
   "Access-Control-Allow-Methods": "POST, GET, PATCH, DELETE, OPTIONS",
   Vary: "Origin",
 };

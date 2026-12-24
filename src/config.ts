@@ -1,3 +1,5 @@
+import type { AppName } from "./appname";
+
 export interface RoomConfig {
   baseUrl: string;
   apiKey: string;
@@ -7,6 +9,7 @@ export interface RoomConfig {
   listsArty?: boolean;
   accessHeaders?: Record<string, string>;
   holdBody?: (body: string) => string;
+  via?: AppName;
   turnId?: string;
   toolsOff?: boolean;
   unremembered?: boolean;

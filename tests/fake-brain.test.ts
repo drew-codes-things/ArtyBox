@@ -172,5 +172,6 @@ describe("fake brain memory", () => {
     const answer = await fetch(`${base}${MEMORY}/facts/f1`, { method: "OPTIONS", headers: { Origin: "http://127.0.0.1:5173" } });
     expect(answer.headers.get("access-control-allow-methods")).toMatch(/PATCH.*DELETE/);
     expect(answer.headers.get("access-control-allow-headers")).toContain("if-match");
+    expect(answer.headers.get("access-control-allow-headers")).toContain("x-arty-via");
   });
 });

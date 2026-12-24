@@ -99,6 +99,7 @@ class FakeAudioContext {
 let dom: ReturnType<typeof installFakeDom>;
 let relay: ReturnType<typeof fakeRelay>;
 let asked: string[];
+let names: (string | null)[];
 let isPlain: boolean;
 let isKeyRefused: boolean;
 
@@ -110,7 +111,10 @@ const BRAIN_ANSWERS: Record<string, object> = {
 function answer(url: string, init?: RequestInit): Response | Promise<Response> {
   if (url.includes("__stream/")) return relay.fetch(url, init);
   const { pathname } = new URL(url, "http://127.0.0.1:5173");
-  if (pathname.startsWith("/v1/artybox/memory")) asked.push(pathname);
+  if (pathname.startsWith("/v1/artybox/memory")) {
+    asked.push(pathname);
+    names.push(new Headers(init?.headers).get("X-Arty-Via"));
+  }
   if (pathname === "/v1/models" && isKeyRefused) return new Response("", { status: 401 });
   if (pathname === "/v1/models") return Response.json(isPlain ? { data: [{ id: "arty" }] } : { auto: { id: "auto" }, data: [{ id: "arty" }] });
   const body = BRAIN_ANSWERS[pathname];
@@ -125,6 +129,7 @@ beforeEach(() => {
   localStorage.setItem("artybox.base-url", "http://127.0.0.1:9");
   for (const id of ["stream-panel", "gestures-panel", "photo-panel"]) dom.element(id).hidden = true;
   asked = [];
+  names = [];
   isPlain = false;
   isKeyRefused = false;
   vi.stubGlobal("AudioContext", FakeAudioContext);
@@ -173,6 +178,17 @@ describe("memory in the page", () => {
     await openMemory();
     expect(panel().hidden).toBe(false);
     expect(panel().textContent).toContain("Prefers tea");
+  });
+
+  it("names the app it runs in: the web, or the desktop in the ArtyBox window", async () => {
+    await boot();
+    await openMemory();
+    expect(names).toEqual(["web", "web", "web"]);
+    names = [];
+    vi.resetModules();
+    Object.assign(dom.window, { ArtyBoxShell: { ask: () => null, openServer: async () => null, saveKey: async () => true } });
+    await boot();
+    expect(names).toEqual(["desktop"]);
   });
 
   it("is absent with a plain chat server, which is not asked", async () => {
