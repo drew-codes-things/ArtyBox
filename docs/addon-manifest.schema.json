@@ -15,7 +15,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 2,
-      "description": "The lowest reader version that can show this folder correctly. Write the lowest version whose features you use: 2 when an avatar has defaultOutfit or when outfit lists rely on glTF node names, otherwise 1. A reader refuses only a version above the one it supports."
+      "description": "The lowest reader version that can show this folder correctly. Write the lowest version whose features you use: 2 when an avatar has defaultOutfit, when outfit lists rely on glTF node names or an outfit or item has a change, otherwise 1. A reader refuses only a version above the one it supports."
     },
     "avatars": {
       "type": "array",
@@ -183,6 +183,10 @@
         },
         "attach": {
           "$ref": "#/$defs/attach"
+        },
+        "change": {
+          "$ref": "#/$defs/change",
+          "description": "Version 2. How the change into or out of it is shown. A reader that does not know it changes at once."
         }
       }
     },
@@ -221,6 +225,10 @@
           "items": {
             "$ref": "#/$defs/id"
           }
+        },
+        "change": {
+          "$ref": "#/$defs/change",
+          "description": "Version 2. How the change into or out of it is shown. A reader that does not know it changes at once."
         }
       }
     },
@@ -242,6 +250,180 @@
         "type": "number",
         "minimum": -6.283185307179586,
         "maximum": 6.283185307179586
+      }
+    },
+    "change": {
+      "type": "object",
+      "not": {
+        "required": [
+          "animation",
+          "move"
+        ]
+      },
+      "properties": {
+        "animation": {
+          "type": "string",
+          "pattern": "^(starter:)?[a-z0-9][a-z0-9._-]{0,63}$",
+          "description": "The id of an animation of this folder, or starter: and the name of a clip that ships with ArtyBox. When it is missing the change plays without it."
+        },
+        "move": {
+          "$ref": "#/$defs/move"
+        },
+        "seconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 2,
+          "description": "The length of the change. The animation or move is fitted to it."
+        },
+        "swapAt": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 0.75,
+          "default": 0.5,
+          "description": "The moment of the swap, as a share of the length."
+        },
+        "cover": {
+          "enum": [
+            "none",
+            "turn",
+            "fade",
+            "sparkle"
+          ],
+          "default": "none"
+        }
+      }
+    },
+    "move": {
+      "type": "object",
+      "required": [
+        "steps"
+      ],
+      "additionalProperties": false,
+      "description": "A move as described in docs/gestures.md: at most 10 seconds and 4000 characters in all, with a part in at least one step and never a hand and an arm of the same side in one step.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/moveStep"
+          }
+        }
+      }
+    },
+    "moveStep": {
+      "type": "object",
+      "required": [
+        "seconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "seconds": {
+          "type": "number"
+        },
+        "head": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "turn": {
+              "type": "number"
+            },
+            "nod": {
+              "type": "number"
+            },
+            "tilt": {
+              "type": "number"
+            }
+          }
+        },
+        "torso": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "lean": {
+              "type": "number"
+            },
+            "turn": {
+              "type": "number"
+            },
+            "side": {
+              "type": "number"
+            }
+          }
+        },
+        "leftHand": {
+          "enum": [
+            "rest",
+            "chin",
+            "chest",
+            "belly",
+            "hip",
+            "open",
+            "forward",
+            "point",
+            "side",
+            "up"
+          ]
+        },
+        "rightHand": {
+          "enum": [
+            "rest",
+            "chin",
+            "chest",
+            "belly",
+            "hip",
+            "open",
+            "forward",
+            "point",
+            "side",
+            "up"
+          ]
+        },
+        "leftArm": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "raise": {
+              "type": "number"
+            },
+            "forward": {
+              "type": "number"
+            },
+            "elbow": {
+              "type": "number"
+            }
+          }
+        },
+        "rightArm": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "raise": {
+              "type": "number"
+            },
+            "forward": {
+              "type": "number"
+            },
+            "elbow": {
+              "type": "number"
+            }
+          }
+        },
+        "shoulders": {
+          "type": "number"
+        },
+        "knees": {
+          "type": "number"
+        },
+        "sway": {
+          "type": "number"
+        }
       }
     }
   }

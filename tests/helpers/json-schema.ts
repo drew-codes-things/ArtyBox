@@ -22,6 +22,7 @@ function resolveRef(root: Schema, ref: string): Schema {
 export function validateAgainstSchema(root: Schema, value: unknown, schema: Schema = root, path = "$"): string[] {
   if (typeof schema.$ref === "string") return validateAgainstSchema(root, value, resolveRef(root, schema.$ref), path);
   const problems: string[] = [];
+  if (schema.not && validateAgainstSchema(root, value, schema.not as Schema, path).length === 0) problems.push(`${path}: matches what it must not`);
   const types = schema.type === undefined ? [] : ([] as string[]).concat(schema.type as string | string[]);
   if (types.length > 0 && !types.some((expected) => typeMatches(expected, value))) return [`${path}: expected ${types.join("|")}, got ${typeOf(value)}`];
   if ("const" in schema && value !== schema.const) problems.push(`${path}: must equal ${JSON.stringify(schema.const)}`);
@@ -45,6 +46,7 @@ export function validateAgainstSchema(root: Schema, value: unknown, schema: Sche
     const record = value as Record<string, unknown>;
     for (const key of (schema.required as string[] | undefined) ?? []) if (!(key in record)) problems.push(`${path}: missing ${key}`);
     const properties = (schema.properties as Record<string, Schema> | undefined) ?? {};
+    if (schema.additionalProperties === false) for (const key of Object.keys(record)) if (!Object.hasOwn(properties, key)) problems.push(`${path}: unknown ${key}`);
     for (const [key, child] of Object.entries(properties)) if (key in record) problems.push(...validateAgainstSchema(root, record[key], child, `${path}.${key}`));
   }
   return problems;

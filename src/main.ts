@@ -77,8 +77,10 @@ import { wireDirection } from "./directorpanel";
 import type { VisibilityRules } from "./addons/outfit";
 import { setupStream } from "./mirror/controls";
 import type { Move } from "./moves/format";
+import { chosenChange } from "./moves/changestore";
 import { setupMoves } from "./moves/panel";
 import { NO_MEMORY, setupMemory } from "./memory/panel";
+import type { ChangeTarget, OutfitChange } from "./addons/change";
 import type { ChatMessage } from "./brain";
 import { sampleLights } from "./mirror/lights";
 import { MixedReality } from "./mixed/session";
@@ -449,9 +451,20 @@ function playAskedMove(move: Move): string | null {
   return stage?.avatar.playMove(move) ? null : UNPLAYABLE_MOVE_NOTICE;
 }
 
+function changeTargets(): ChangeTarget[] {
+  if (!stage) return [];
+  const served = folderWardrobe.changeTargets(stage.avatar.modelGeneration);
+  return [...served, ...(addons?.changeTargets() ?? [])];
+}
+
+async function previewChange(change: OutfitChange): Promise<string | null> {
+  if (portraitOnly.value) return PORTRAIT_MOVE_NOTICE;
+  return addons ? addons.previewChange(change) : null;
+}
+
 const moves = setupMoves(
   { toggle: element<HTMLButtonElement>("gestures-toggle"), panel: element("gestures-panel") },
-  { request: (messages, signal) => sendQuietly(messages, signal), ready: () => config !== null && presence.inRoom, play: playAskedMove, storage: localStorage },
+  { request: (messages, signal) => sendQuietly(messages, signal), ready: () => config !== null && presence.inRoom, play: playAskedMove, storage: localStorage, changes: { targets: changeTargets, animations: () => addons?.changeAnimations() ?? [], preview: previewChange } },
 );
 
 const conversation = new Conversation({
@@ -536,7 +549,7 @@ const mixed = new MixedReality({
   },
 });
 
-const folderWardrobe = new FolderWardrobe();
+const folderWardrobe = new FolderWardrobe((target, swap) => (addons ? void addons.playServedChange(target, swap) : swap()));
 const outfitAsk = new OutfitAsk(
   {
     box: element("outfit-ask"),
@@ -665,6 +678,7 @@ function ensureStage(): Stage | null {
     if (IS_PET) showOnlyTheCharacter(room);
     else room.setScenery(storedScenery(localStorage));
     const avatar = new Avatar({ reducedMotion: reducedMotion.value });
+    avatar.isShown = () => presence.inRoom && !portraitOnly.value && !document.hidden;
     avatar.onReadyChange = () => {
       if (!avatar.isReady) mixed.characterChanging();
       characterChanged();
@@ -795,6 +809,7 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
   characterStage.adopted(ticket, resolved.character === null ? { kind: "other" } : { kind: "folder", id: resolved.character });
   folderWardrobe.fill(resolved.outfits, active.avatar.modelGeneration, resolved.rules);
   outfitAsk.dismiss();
+  moves.refreshChanges();
   frameModel(active);
   await loadClips(active.avatar);
   if (!greeted) {
@@ -808,7 +823,10 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
 function setPortraitMode(on: boolean): void {
   if (on) mixed.leave();
   portraitOnly.value = on;
-  if (on) streamOutput.characterHidden();
+  if (on) {
+    streamOutput.characterHidden();
+    stage?.avatar.finishChange();
+  }
   localStorage.setItem(PORTRAIT_KEY, on ? "1" : "0");
   dom.portraitMode.checked = on;
   dom.portrait.hidden = !on;
@@ -1455,6 +1473,8 @@ function wireControls(): void {
       watchCharacter: (changed) => {
         characterChanged = changed;
       },
+      chosenChange: (target) => chosenChange(localStorage, target),
+      wardrobeChanged: () => moves.refreshChanges(),
     },
     window,
     { nativeApp: AUTH_MODE === "native" },
@@ -1476,6 +1496,9 @@ function wireControls(): void {
   });
   const resizeStage = (): void => stage?.room.resize();
   window.addEventListener("resize", resizeStage);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stage?.avatar.finishChange();
+  });
   followViewport(window.visualViewport, resizeStage);
   window.addEventListener("pagehide", () => conversation.stop("exit"));
   window.addEventListener("storage", ({ key }) => {

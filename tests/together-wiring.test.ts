@@ -23,6 +23,12 @@ vi.mock("../src/addons/browser", () => ({
   AddonBrowser: class {
     close(): void {}
     leaveRoom(): void {}
+    changeTargets(): unknown[] {
+      return [];
+    }
+    changeAnimations(): unknown[] {
+      return [];
+    }
   },
 }));
 

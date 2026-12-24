@@ -165,6 +165,10 @@ If a reply says nothing about feelings, ArtyBox guesses a light face from the wo
 
 **Moves** in the menu plays six described moves, and makes new ones: type what the move should be, press **Make and play**, and give it a name to keep it in this browser. ArtyBox sends the words to the connected server as one request with tools off, checks the answer and animates it itself. A server can also send a move with a reply. The format and its limits are in [docs/gestures.md](docs/gestures.md). Moves do not play with reduced motion or in portrait mode. Stop or the Escape key ends a move. The Stop button only shows while a reply is running, so use Escape for a move started from the panel.
 
+### Outfit changes
+
+An outfit or item from Add-ons can come with a short change animation: a clip or a move from words, with the swap in the middle and an optional turn, fade or sparkle. Edit them under **Moves**, **Outfit changes**; they are kept in this browser. With reduced motion, and while the character speaks, outfits switch at once. The format is in [docs/addons.md](docs/addons.md#change-animations).
+
 ### Hands-free and talk-over
 
 The **Hands-free** button above the message box keeps the microphone open. It is off every time the page loads, and it switches itself off when the page is hidden, when you press Mute or Exit, when the microphone is unplugged and when speech recognition fails. Off means released: every microphone track is stopped and recognition is cancelled. While it is on the button reads "Mic on: listening" or "Mic on: hearing you", and hold-to-talk is disabled. The button is only there when hold-to-talk is (the words come from the same speech recognition).
@@ -409,6 +413,7 @@ Hold-to-talk and hands-free need a speech recognition service. Whether they work
 - `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
 - `src/cues/` feelings, gestures and outfits asked for by the reply: `protocol.ts` the names and limits, `tags.ts` removes the tags, `director.ts` times them by the spoken text, `gesturegate.ts` keeps gestures apart, `outfitask.ts` asks before an outfit change. `src/folderwardrobe.ts` the outfits of a character served by Arty.
 - `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera. `src/swapgate.ts` limits how often the room and the stream page change their look. `src/mirror/steps.ts` tells which changes on the stream page are small enough to pass.
+- `src/outfitswap.ts` the moment of an outfit swap and its cover, `src/changecover.ts` draws the veil and glitter, `src/addons/change.ts` the format, `src/moves/changeeditor.ts` and `src/moves/changestore.ts` editing and keeping changes.
 - `src/mixed/` the room view: `session.ts` the WebXR session, placing and leaving, `setup.ts` the button, touches and support check, `placement.ts` the floor and turning maths, `panel.ts` the headset panel, `surroundings.ts` the lights, shadow and ring.
 - `src/speechdetect.ts` finds speech in loudness frames. `src/micinput.ts` the open microphone. `src/handsfree.ts` and `src/handsfreeui.ts` hands-free voice. `src/echo.ts` judges whether what was heard is the reply itself. `src/spokenbox.ts` shows speech in the message box without losing a draft. `src/turnreport.ts` tells the brain about a talk-over. `src/health.ts` and `src/healthlight.ts` the status light.
 - `src/helper/` the job helper: `feed.ts` the job list shape, `board.ts` phrases and what is shown, `watcher.ts` polling, `layout.ts` room on screen, `figure.ts` and `setup.ts` the drawing.

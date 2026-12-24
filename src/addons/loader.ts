@@ -12,6 +12,8 @@ import {
 } from "./format";
 import type { AddonFile } from "./files";
 import { emptyLibrary, type AddonAnimation, type AddonAvatar, type AddonItem, type AddonLibrary } from "./library";
+import { withKnownAnimation } from "./change";
+import { isStarterId } from "../starterpack";
 import { DEFAULT_ATTACH, AddonFormatError, keepOutfitsWithKnownTargets, noteSkipped, parseManifest, type ManifestOutfit, type SkippedEntry } from "./manifest";
 
 const GLB_MAGIC = "glTF";
@@ -135,11 +137,13 @@ async function loadFromManifest(manifestFile: AddonFile, files: AddonFile[]): Pr
     file,
     thumbnail: await resolveThumbnail(entry.thumbnail, index, entry.id, "item", skipped),
     attach: entry.attach,
+    change: entry.change,
   }));
   const library: AddonLibrary = { source: "manifest", version: parsed.version, avatars, animations, items, outfits: [], skipped };
   await addConventionFiles(library, files, parsed.referencedPaths);
   library.outfits = keepOutfitsWithKnownTargets(parsed.outfits, library.avatars, library.items, library.skipped);
   dropUnusableDefaultOutfits(library, parsed.outfits);
+  dropMissingChangeAnimations(library);
   return library;
 }
 
@@ -159,6 +163,19 @@ function dropUnusableDefaultOutfits(library: AddonLibrary, declared: ManifestOut
     noteSkipped(library.skipped, { kind: "avatar", label: avatar.id, reason: problem });
     avatar.defaultOutfitId = null;
   }
+}
+
+function dropMissingChangeAnimations(library: AddonLibrary): void {
+  const isKnown = (id: string): boolean => isStarterId(id) || library.animations.some((animation) => animation.id === id);
+  const dropFrom = (kind: "outfit" | "item", entry: AddonItem | ManifestOutfit): void => {
+    if (!entry.change) return;
+    const usable = withKnownAnimation(entry.change, isKnown);
+    if (usable === entry.change) return;
+    noteSkipped(library.skipped, { kind: "animation", label: `${kind} ${entry.id}`, reason: `The change animation ${entry.change.animationId} is not available, so the change plays without it.` });
+    entry.change = usable;
+  };
+  for (const outfit of library.outfits) dropFrom("outfit", outfit);
+  for (const item of library.items) dropFrom("item", item);
 }
 
 function fileStem(path: string): string {
@@ -228,7 +245,7 @@ async function addConventionFiles(library: AddonLibrary, files: AddonFile[], cla
     const name = [...stem.trim()].slice(0, ADDON_LIMITS.maxNameLength).join("") || id;
     if (kind === "avatar") library.avatars.push({ id, name, file, thumbnail: null, defaultOutfitId: null });
     if (kind === "animation") library.animations.push({ id, name, file });
-    if (kind === "item") library.items.push({ id, name, file, thumbnail: null, attach: { ...DEFAULT_ATTACH, position: [0, 0, 0], rotation: [0, 0, 0] } });
+    if (kind === "item") library.items.push({ id, name, file, thumbnail: null, attach: { ...DEFAULT_ATTACH, position: [0, 0, 0], rotation: [0, 0, 0] }, change: null });
   }
 }
 

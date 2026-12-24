@@ -3,6 +3,7 @@ import {
   ADDON_FORMAT_VERSION,
   ADDON_LIMITS,
   BONE_NAME_PATTERN,
+  CHANGE_VERSION,
   DEFAULT_OUTFIT_VERSION,
   ID_PATTERN,
   codePointLength,
@@ -13,6 +14,7 @@ import {
   type EntryKind,
   type FileKind,
 } from "./format";
+import { readChange, type OutfitChange } from "./change";
 
 export class AddonFormatError extends Error {
   constructor(message: string) {
@@ -68,6 +70,7 @@ export interface ManifestItem {
   file: string;
   thumbnail: string | null;
   attach: ItemAttach;
+  change: OutfitChange | null;
 }
 
 export interface ManifestOutfit {
@@ -79,6 +82,7 @@ export interface ManifestOutfit {
   showMaterials: string[];
   hideMaterials: string[];
   itemIds: string[];
+  change: OutfitChange | null;
 }
 
 export interface ParsedManifest {
@@ -187,6 +191,12 @@ function readDefaultOutfit(raw: Raw, version: number): string | null {
   return outfit;
 }
 
+function readOptionalChange(raw: Raw, version: number): OutfitChange | null {
+  if (version < CHANGE_VERSION || raw.change === undefined) return null;
+  const reading = readChange(raw.change);
+  return "problem" in reading ? reject(reading.problem) : reading.change;
+}
+
 function readAvatar(raw: Raw, version: number): ManifestAvatar {
   return {
     id: readId(raw),
@@ -201,11 +211,18 @@ function readAnimation(raw: Raw): ManifestAnimation {
   return { id: readId(raw), name: readName(raw), file: readFile(raw, "file", "animation") };
 }
 
-function readItem(raw: Raw): ManifestItem {
-  return { id: readId(raw), name: readName(raw), file: readFile(raw, "file", "item"), thumbnail: readOptionalThumbnail(raw), attach: readAttach(raw) };
+function readItem(raw: Raw, version: number): ManifestItem {
+  return {
+    id: readId(raw),
+    name: readName(raw),
+    file: readFile(raw, "file", "item"),
+    thumbnail: readOptionalThumbnail(raw),
+    attach: readAttach(raw),
+    change: readOptionalChange(raw, version),
+  };
 }
 
-function readOutfit(raw: Raw): ManifestOutfit {
+function readOutfit(raw: Raw, version: number): ManifestOutfit {
   const avatarId = raw.avatar;
   if (typeof avatarId !== "string" || !ID_PATTERN.test(avatarId)) reject("avatar must be the id of an avatar.");
   return {
@@ -217,6 +234,7 @@ function readOutfit(raw: Raw): ManifestOutfit {
     showMaterials: readNameList(raw, "showMaterials"),
     hideMaterials: readNameList(raw, "hideMaterials"),
     itemIds: readIdList(raw, "items"),
+    change: readOptionalChange(raw, version),
   };
 }
 
@@ -296,7 +314,7 @@ export function parseManifest(raw: unknown): ParsedManifest {
   const referencedPaths = new Set<string>();
   const avatars = readList(raw, "avatars", "avatar", (entry) => readAvatar(entry, version), skipped, referencedPaths);
   const animations = readList(raw, "animations", "animation", readAnimation, skipped, referencedPaths);
-  const items = readList(raw, "items", "item", readItem, skipped, referencedPaths);
-  const outfits = readList(raw, "outfits", "outfit", readOutfit, skipped, referencedPaths);
+  const items = readList(raw, "items", "item", (entry) => readItem(entry, version), skipped, referencedPaths);
+  const outfits = readList(raw, "outfits", "outfit", (entry) => readOutfit(entry, version), skipped, referencedPaths);
   return { version, avatars, animations, items, outfits, skipped, referencedPaths };
 }

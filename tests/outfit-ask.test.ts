@@ -160,6 +160,68 @@ describe("outfits of a character served by Arty", () => {
   });
 });
 
+describe("the change animation of a served outfit", () => {
+  const manifest = {
+    format: "artybox-addons",
+    version: 2,
+    avatars: [{ id: "pal", name: "Pal", file: "Pal.vrm" }],
+    outfits: [
+      { id: "day", name: "Day", avatar: "pal", change: { animation: "starter:bow" } },
+      { id: "evening", name: "Evening", avatar: "pal", hideMeshes: ["Shirt"], change: { animation: "spin", cover: "turn" } },
+    ],
+  };
+  const list = parseCharacterList({ characters: [{ id: "0123456789abcdef", name: "Pal", size: 10, file: "pal.vrm" }], skipped: [], manifest });
+  const outfits = folderOutfits(list, list.characters[0]);
+
+  it("keeps a starter clip and leaves out an animation that is not sent along", () => {
+    expect(outfits.map(({ target }) => [target.key, target.original?.animationId, target.original?.cover])).toEqual([
+      ["outfit:pal/day", "starter:bow", "none"],
+      ["outfit:pal/evening", null, "turn"],
+    ]);
+  });
+
+  it("is played, and the outfit counts as worn from the swap on", () => {
+    let swap = (): void => undefined;
+    const play = vi.fn((_target: unknown, whenHidden: () => void) => void (swap = whenHidden));
+    const avatar = { modelGeneration: 4, applyVisibilityRules: vi.fn() };
+    const wardrobe = new FolderWardrobe(play);
+    wardrobe.fill(outfits, 4, null);
+    expect(wardrobe.changeTargets(4)).toEqual(outfits.map(({ target }) => target));
+    expect(wardrobe.changeTargets(5)).toEqual([]);
+    wardrobe.find("evening", avatar)!.wear();
+    expect(play).toHaveBeenCalledWith(outfits[1].target, expect.any(Function));
+    expect(avatar.applyVisibilityRules).not.toHaveBeenCalled();
+    expect(wardrobe.find("evening", avatar)).not.toBeNull();
+    swap();
+    expect(avatar.applyVisibilityRules).toHaveBeenCalledWith(outfits[1].rules);
+    expect(wardrobe.find("evening", avatar)).toBeNull();
+  });
+
+  it("can be called off by asking for the outfit that is still worn", () => {
+    const swaps: (() => void)[] = [];
+    const avatar = { modelGeneration: 4, applyVisibilityRules: vi.fn() };
+    const wardrobe = new FolderWardrobe((_target, whenHidden) => void swaps.push(whenHidden));
+    wardrobe.fill(outfits, 4, outfits[0].rules);
+    expect(wardrobe.find("day", avatar)).toBeNull();
+    wardrobe.find("evening", avatar)!.wear();
+    wardrobe.find("day", avatar)!.wear();
+    swaps.forEach((swap) => swap());
+    expect(avatar.applyVisibilityRules).toHaveBeenLastCalledWith(outfits[0].rules);
+    expect(wardrobe.find("day", avatar)).toBeNull();
+  });
+
+  it("does not dress a character that came in the meantime", () => {
+    let swap = (): void => undefined;
+    const avatar = { modelGeneration: 4, applyVisibilityRules: vi.fn() };
+    const wardrobe = new FolderWardrobe((_target, whenHidden) => void (swap = whenHidden));
+    wardrobe.fill(outfits, 4, null);
+    wardrobe.find("evening", avatar)!.wear();
+    avatar.modelGeneration = 5;
+    swap();
+    expect(avatar.applyVisibilityRules).not.toHaveBeenCalled();
+  });
+});
+
 describe("outfits from an add-on folder", () => {
   beforeEach(() => {
     installProgressEvent();

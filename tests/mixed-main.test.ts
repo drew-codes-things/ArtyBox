@@ -90,6 +90,7 @@ vi.mock("../src/avatar", async () => {
       setSpeech = () => undefined;
       stopSpeechMotion = () => undefined;
       stopMove = () => undefined;
+      finishChange = () => undefined;
       canShowMoves = () => false;
       update = () => undefined;
       holdForPhoto = () => void (seen.holds += 1);
@@ -101,7 +102,7 @@ vi.mock("../src/avatar", async () => {
   };
 });
 
-vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} leaveRoom(): void {} } }));
+vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close(): void {} leaveRoom(): void {} changeTargets(): unknown[] { return []; } changeAnimations(): unknown[] { return []; } } }));
 vi.mock("../src/directorpanel", () => ({
   wireDirection: () => ({
     tick: vi.fn(), halt: () => void (seen.halted += 1), goHome: () => void (seen.goneHome += 1), command: () => false, figureLoaded: vi.fn(),

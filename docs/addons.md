@@ -26,7 +26,7 @@ Folder names match case-insensitively. The manifest must be UTF-8 text and its f
 
 ## Manifest, versions 1 and 2
 
-`artybox-addons.json` sits at the root of the folder. The example below needs only version 1. Version 2 adds two things for characters that hold several outfits in one file, described under Outfits and in the version rules.
+`artybox-addons.json` sits at the root of the folder. The example below needs only version 1. Version 2 adds two things for characters that hold several outfits in one file, described under Outfits and in the version rules, and the optional `change` animation.
 
 ```json
 {
@@ -73,6 +73,33 @@ Mesh lists match by name. In a version 1 manifest a name matches the mesh name t
 
 In a version 2 manifest a name also matches the glTF node name exactly as written in the modelling tool, and it applies to every mesh under that node. A manifest can use `goth.skirt` and `goth.Body` as they appear in Blender. The three.js name still matches too. `examples/wardrobe/artybox-addons.json` is a version 2 manifest for a single file that holds several outfits.
 
+### Change animations
+
+An outfit or an item in a version 2 manifest may have a `change`: how changing into the outfit, or putting the item on and taking it off, is shown. Without one it switches at once.
+
+```json
+"change": { "animation": "spin", "seconds": 2.5, "swapAt": 0.5, "cover": "fade" }
+```
+
+- `animation`: the id of an animation in this folder, or `starter:` and the name of a clip that ships with ArtyBox, such as `starter:bow`. Or `move`: a move from words, as described in [gestures.md](gestures.md). One of them, not both, and neither is needed. When the animation is not there, the change plays without it and Skipped says so.
+- `seconds`: the length, from 1 to 10 (default 2). The animation is played faster or slower to fit. A move is fitted too, but no joint goes faster than its limit, so a big move in a short change ends a little later.
+- `swapAt`: the moment the clothes are swapped, as a share of the length, from 0.25 to 0.75 (default 0.5).
+- `cover`: `none` (default), `turn` (the character turns around once and has its back to you about halfway), `fade` (a soft veil hides the character at the swap) or `sparkle` (the veil with glitter).
+
+A `change` with a wrong value skips its outfit or item, like any other malformed field. Unknown fields in it are ignored, except inside `move`, which follows the rules for moves.
+
+All files of an outfit are read before anything changes, and its clothes and items are swapped together, so you never see half an outfit. If an item of it cannot be read or attached, the old outfit stays on and the panel says why. Only a character that arrives in such an outfit wears what there is. An animation that takes over 3 seconds to load is left out.
+
+A change ends at once, in the new outfit, when the character starts to speak, on Stop, Escape or Exit, when the tab is hidden, on portrait mode, in photo mode, or when you make another change. While the character speaks, and with reduced motion, outfits switch at once with no movement and no cover. The outfit a character arrives in and the ones in a saved setup are not animated.
+
+A veil starts at most once a second and never appears or goes in under a quarter of a second, so quick changes stay under three flashes a second.
+
+The stream output shows the movement, the turn and the swap, but not the veil or the glitter.
+
+You can edit changes under Moves, Outfit changes: pick an outfit or item, choose the movement, length, swap moment and cover, and press Preview change, which leaves the clothes as they are. Save change keeps it in this browser (`localStorage`, `artybox.changes`), by the ids of the character and the outfit or of the item, so another folder with the same ids gets it too. The folder is never written to. Back to the default uses the manifest again.
+
+For a character served by Arty, a change can use a move, a cover or a starter clip. The animations of its folder are not sent, so they are left out.
+
 ## Rules for files
 
 Only these are read: `.vrm`, `.vrma`, `.glb`, `.json` (the manifest) and `.png`, `.jpg` or `.jpeg` thumbnails. Everything else is skipped.
@@ -96,6 +123,7 @@ An invalid entry never stops the rest. It is skipped, and the Add-ons panel list
 - A reader refuses a manifest only when its `version` is higher than the reader supports, with a message asking the user to update ArtyBox. Nothing from that manifest is used.
 - Version 1 is frozen. Its fields and meanings never change, and a reader still shows a version 1 folder exactly as before: node name matching and `defaultOutfit` apply to version 2 manifests only.
 - Version 2 adds `defaultOutfit` and node name matching in outfit lists. Both change what the character looks like when an older reader ignores them (every outfit would show at once), so a manifest that uses either must say `2`.
+- `change` is read from version 2 manifests only, since version 1 is frozen. It came later than the rest of version 2 and needs no version of its own: a reader that does not know it switches at once and ends in the same outfit.
 - Unknown fields are ignored at every level.
 - `format` must be `artybox-addons` and `version` must be a whole number of 1 or more.
 - Outfits may name avatars and items found by folder convention as well as manifest entries. An outfit is dropped, with the reason listed, when its avatar or any of its items is not available.

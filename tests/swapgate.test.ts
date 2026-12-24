@@ -65,7 +65,7 @@ describe("the look of a character", () => {
   it("moves on when an outfit or an item changes what is drawn", () => {
     const avatar = new Avatar({ reducedMotion: false });
     const hand = new THREE.Group();
-    avatar.vrm = { scene: new THREE.Group(), humanoid: { getNormalizedBoneNode: () => hand } } as unknown as NonNullable<Avatar["vrm"]>;
+    avatar.vrm = { scene: new THREE.Group(), humanoid: { humanBones: {}, normalizedHumanBones: {}, getNormalizedBoneNode: () => hand, resetNormalizedPose: () => undefined, update: () => undefined } } as unknown as NonNullable<Avatar["vrm"]>;
     const seen = [avatar.look];
     avatar.applyVisibilityRules(null);
     seen.push(avatar.look);

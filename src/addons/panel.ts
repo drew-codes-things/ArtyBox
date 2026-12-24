@@ -21,6 +21,8 @@ export interface PanelActions {
 
 const NO_OUTFIT_VALUE = "";
 const PLAY_ID_ATTRIBUTE = "data-play";
+const CHOICE_ATTRIBUTE = "data-choice";
+const OUTFIT_CHOICE = "outfit";
 
 function make<K extends keyof HTMLElementTagNameMap>(documentRef: Document, tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
   const node = documentRef.createElement(tag);
@@ -107,6 +109,7 @@ function renderOutfits(container: HTMLElement, view: PanelView, actions: PanelAc
   const label = make(documentRef, "label", "Outfit ");
   const select = make(documentRef, "select");
   for (const option of outfitOptions(outfits, view.defaultOutfitId)) select.add(makeOption(documentRef, option.label, option.value));
+  select.setAttribute(CHOICE_ATTRIBUTE, OUTFIT_CHOICE);
   select.value = view.outfitId ?? NO_OUTFIT_VALUE;
   select.addEventListener("change", () => actions.chooseOutfit(select.value === NO_OUTFIT_VALUE ? null : select.value));
   label.append(select);
@@ -124,6 +127,7 @@ function renderItems(container: HTMLElement, view: PanelView, actions: PanelActi
     const label = make(documentRef, "label");
     const box = make(documentRef, "input");
     box.type = "checkbox";
+    box.setAttribute(CHOICE_ATTRIBUTE, `item:${item.id}`);
     box.checked = view.itemIds.has(item.id);
     box.disabled = !view.characterLoaded;
     box.addEventListener("change", () => actions.toggleItem(item.id, box.checked));
@@ -148,13 +152,20 @@ function refocusPlayButton(container: HTMLElement, id: string): void {
   buttons.find((button) => button.getAttribute(PLAY_ID_ATTRIBUTE) === id)?.focus();
 }
 
+function refocusChoice(container: HTMLElement, choice: string): void {
+  const controls = [...container.querySelectorAll<HTMLElement>(`[${CHOICE_ATTRIBUTE}]`)];
+  controls.find((control) => control.getAttribute(CHOICE_ATTRIBUTE) === choice)?.focus();
+}
+
 export function renderLibrary(container: HTMLElement, view: PanelView, actions: PanelActions): void {
   const focusedPlayId = container.ownerDocument.activeElement?.getAttribute(PLAY_ID_ATTRIBUTE);
+  const focusedChoice = container.ownerDocument.activeElement?.getAttribute(CHOICE_ATTRIBUTE);
   container.replaceChildren();
   renderAvatars(container, view, actions);
   renderAnimations(container, view, actions);
   if (focusedPlayId) refocusPlayButton(container, focusedPlayId);
   renderOutfits(container, view, actions);
   renderItems(container, view, actions);
+  if (focusedChoice) refocusChoice(container, focusedChoice);
   renderSkipped(container, view.library);
 }

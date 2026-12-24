@@ -115,7 +115,7 @@ function rig(reply: () => AsyncIterable<StreamEvent> = () => text(REPLY), refusa
   const toggle = page.element("gestures-toggle");
   const panel = page.element("gestures-panel");
   panel.hidden = true;
-  const controls = setupMoves({ toggle: toggle as unknown as HTMLButtonElement, panel: panel as unknown as HTMLElement }, { request, ready: () => ready, play, storage });
+  const controls = setupMoves({ toggle: toggle as unknown as HTMLButtonElement, panel: panel as unknown as HTMLElement }, { request, ready: () => ready, play, storage, changes: { targets: () => [], animations: () => [], preview: async () => null } });
   const made = (matches: (element: FakeElement) => boolean): FakeElement => [...page.panels].reverse().find(matches)!;
   const button = (label: string) => made((element) => element.textContent === label);
   const words = made((element) => element.className === "moves-words");

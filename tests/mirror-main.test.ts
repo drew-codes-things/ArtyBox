@@ -76,6 +76,7 @@ vi.mock("../src/avatar", async () => {
       setSpeech = () => undefined;
       stopSpeechMotion = () => undefined;
       stopMove = () => undefined;
+      finishChange = () => undefined;
       settleInIdle = () => undefined;
       update = () => undefined;
     },

@@ -25,6 +25,7 @@ vi.mock("../src/avatar", () => ({
     update = vi.fn();
     stopSpeechMotion = vi.fn();
     stopMove = vi.fn();
+    finishChange = vi.fn();
     canShowMoves = () => false;
     triggerGesture = vi.fn();
     reserveLoad = () => 1;
@@ -50,7 +51,7 @@ vi.mock("../src/audio", () => ({
     enqueue = async () => 0;
   },
 }));
-vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close = vi.fn(); leaveRoom = vi.fn(); } }));
+vi.mock("../src/addons/browser", () => ({ AddonBrowser: class { close = vi.fn(); leaveRoom = vi.fn(); changeTargets = () => []; changeAnimations = () => []; } }));
 vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
 vi.mock("../src/healthlight", () => ({
   setupHealthLight: () => ({ check: async () => undefined, health: { setVoice: vi.fn(), setMic: vi.fn(), micProblem: () => null, heardVoiceAnswer: vi.fn() } }),
@@ -65,7 +66,7 @@ vi.mock("../src/directorpanel", () => ({
 vi.mock("../src/mirror/controls", () => ({
   setupStream: () => ({ spoke: vi.fn(), replyStarted: vi.fn(), tick: vi.fn(), characterHidden: vi.fn(), clearCaption: vi.fn(), switchOff: vi.fn(), closePanel: vi.fn() }),
 }));
-vi.mock("../src/moves/panel", () => ({ setupMoves: () => ({ cancel: vi.fn(), closePanel: vi.fn() }) }));
+vi.mock("../src/moves/panel", () => ({ setupMoves: () => ({ cancel: vi.fn(), closePanel: vi.fn(), refreshChanges: vi.fn() }) }));
 vi.mock("../src/mixed/session", () => ({ MixedReality: class { active = false; leave = vi.fn(); lookAtPerson = vi.fn(); characterChanging = vi.fn(); } }));
 vi.mock("../src/mixed/setup", () => ({ keepFocus: vi.fn(), offerRoomView: vi.fn(), wireRoomView: vi.fn() }));
 vi.mock("../src/scenery/control", () => ({ bindScenery: vi.fn(), storedScenery: () => "off" }));
