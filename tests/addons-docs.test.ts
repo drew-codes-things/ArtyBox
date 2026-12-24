@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ADDON_LIMITS, FILE_TYPES } from "../src/addons/format";
-import { OWN_PAGE_HEADER, SERVER_LIBRARY_PATH, SERVER_LIST_TIMEOUT_MS, parseServerOffer } from "../src/addons/server";
+import { FILE_TIMEOUT_MS } from "../src/download";
+import { MAX_SERVER_LIST_BYTES, OWN_PAGE_HEADER, SERVER_LIBRARY_PATH, SERVER_LIST_TIMEOUT_MS, parseServerOffer } from "../src/addons/server";
 
 describe("the server part of docs/addons.md", () => {
   const whole = readFileSync(join(import.meta.dirname, "..", "docs", "addons.md"), "utf8");
@@ -21,6 +22,8 @@ describe("the server part of docs/addons.md", () => {
     expect(DOC).toContain(`\`${OWN_PAGE_HEADER}: 1\``);
     expect(DOC).toContain(`at most ${FILE_TYPES.item.maxBytes / (1024 * 1024)} MB for an item`);
     expect(DOC).toContain(`at most ${FILE_TYPES.animation.maxBytes / (1024 * 1024)} MB for an animation`);
+    expect(DOC).toContain(`longer than ${FILE_TIMEOUT_MS / 60000} minutes`);
+    expect(DOC).toContain(`reads at most ${MAX_SERVER_LIST_BYTES / (1024 * 1024)} MB`);
     expect(DOC).toContain(`at most ${SERVER_LIST_TIMEOUT_MS / 1000} seconds`);
     expect(DOC).toContain(`At most ${ADDON_LIMITS.maxEntriesPerKind} items`);
   });

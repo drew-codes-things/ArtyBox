@@ -110,7 +110,7 @@ describe("a server folder that holds a wardrobe manifest", () => {
       CONFIG,
       async (url) => {
         requested.push(url);
-        return { ok: true, status: 200, blob: async () => new Blob([new Uint8Array(placeholder)]) };
+        return new Response(new Uint8Array(placeholder));
       },
       { path: characterPath(chosen.id), maxBytes: 64 * 1024 * 1024 },
     );

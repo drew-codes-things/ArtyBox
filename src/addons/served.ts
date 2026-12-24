@@ -1,10 +1,11 @@
 import type { RoomConfig } from "../config";
 import { LatestOnly } from "../latest";
 import type { AddonLibrary } from "./library";
-import { fetchServerOffer, type ServerAnswer, type ServerOffer } from "./server";
+import { MAX_SERVER_LIST_BYTES, fetchServerOffer, type ServerAnswer, type ServerOffer } from "./server";
 
 const NOTHING: ServerOffer = { animations: [], items: [], skipped: [] };
 const MAX_NAMES_SHOWN = 5;
+const BYTES_PER_MB = 1024 * 1024;
 const RETRY = "Open this panel again to retry.";
 
 type ServedState = { kind: "unasked" } | { kind: "waiting" } | { kind: "asking" } | ServerAnswer;
@@ -93,6 +94,7 @@ export class ServedAddons {
     if (state.kind === "unavailable") return "This server does not offer items and animations. A newer version of Arty does.";
     if (state.kind === "refused") return "The server did not accept the key for its items and animations.";
     if (state.kind === "failed") return `The server could not list its items and animations: it answered HTTP ${state.status}. ${RETRY}`;
+    if (state.kind === "tooLong") return `The server's list of items and animations is larger than ${MAX_SERVER_LIST_BYTES / BYTES_PER_MB} MB, so it was not read. ${RETRY}`;
     if (state.kind === "silent") return `The connection to the server was lost, so its items and animations are not listed. ${RETRY}`;
     return "";
   }

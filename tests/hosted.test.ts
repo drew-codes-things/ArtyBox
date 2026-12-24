@@ -140,12 +140,12 @@ describe("accessHeaders", () => {
 describe("fetchHostedVrm", () => {
   const config = hostedConfig("https://arty.example", Object.assign(memoryStore(), { entries: new Map() }));
   const withKey = { ...config, apiKey: "k-1", accessHeaders: { "CF-Access-Client-Id": "id-1" } };
-  const answer = (status: number, body = "") => vi.fn(async () => ({ ok: status < 300, status, blob: async () => new Blob([body]) }));
+  const answer = (status: number, body = "") => vi.fn(async () => new Response(body, { status }));
 
   it("sends the key and the access headers and returns the file", async () => {
     const fetchImpl = answer(200, "glTF");
     const result = await fetchHostedVrm(withKey, fetchImpl);
-    expect(fetchImpl).toHaveBeenCalledWith("/v1/artybox/character", { headers: { "CF-Access-Client-Id": "id-1", Authorization: "Bearer k-1" }, redirect: "error", cache: "no-store" });
+    expect(fetchImpl).toHaveBeenCalledWith("/v1/artybox/character", { headers: { "CF-Access-Client-Id": "id-1", Authorization: "Bearer k-1" }, redirect: "error", cache: "no-store", signal: expect.any(AbortSignal) });
     expect(result.kind).toBe("file");
     if (result.kind === "file") expect(await result.file.text()).toBe("glTF");
   });
@@ -214,9 +214,9 @@ describe("nativeConfig", () => {
   });
 
   it("the avatar request carries no key either", async () => {
-    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, blob: async () => new Blob(["glTF"]) }));
+    const fetchImpl = vi.fn(async () => new Response("glTF"));
     await fetchHostedVrm(nativeConfig("https://arty.example", null), fetchImpl);
-    expect(fetchImpl).toHaveBeenCalledWith("/v1/artybox/character", { headers: {}, redirect: "error", cache: "no-store" });
+    expect(fetchImpl).toHaveBeenCalledWith("/v1/artybox/character", { headers: {}, redirect: "error", cache: "no-store", signal: expect.any(AbortSignal) });
   });
 
   it("hands the chat body to the app's bridge and names it in a header", () => {

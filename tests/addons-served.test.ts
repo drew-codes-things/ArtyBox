@@ -271,6 +271,7 @@ describe("plain sentences", () => {
     ["a refused key", () => new Response("", { status: 401 }), "The server did not accept the key for its items and animations."],
     ["a server in trouble", () => new Response("", { status: 500 }), "The server could not list its items and animations: it answered HTTP 500. Open this panel again to retry."],
     ["a lost connection", () => Promise.reject(new TypeError("Failed to fetch")), "The connection to the server was lost, so its items and animations are not listed. Open this panel again to retry."],
+    ["a list that is too long", () => new Response(" ".repeat(1024 * 1024 + 1)), "The server's list of items and animations is larger than 1 MB, so it was not read. Open this panel again to retry."],
     ["an empty server", () => Response.json({ addons: [] }), "The server offers no items or animations."],
   ])("tell of %s", async (_case, answer, sentence) => {
     answers[LIST] = answer;

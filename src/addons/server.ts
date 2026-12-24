@@ -1,4 +1,5 @@
 import type { RoomConfig } from "../config";
+import { DownloadLateError, readAtMost, withinTime } from "../download";
 import { fetchHostedVrm, keyedInit, type HostedVrm } from "../hosted";
 import { plainText } from "./folder";
 import { ADDON_LIMITS, FILE_TYPES, ID_PATTERN, fileKindProblem, pathKey, unsafePathReason } from "./format";
@@ -9,8 +10,10 @@ export const SERVER_LIBRARY_PATH = "/v1/artybox/addons";
 export const OWN_PAGE_HEADER = "X-ArtyBox-Own-Page";
 export const SERVER_LIST_TIMEOUT_MS = 10000;
 
-const OWN_PAGE = "1";
 const BYTES_PER_MB = 1024 * 1024;
+export const MAX_SERVER_LIST_BYTES = BYTES_PER_MB;
+
+const OWN_PAGE = "1";
 const MAX_CREDIT_LENGTH = 120;
 const MAX_REASON_LENGTH = 200;
 const REFUSED_STATUSES: readonly number[] = [401, 403];
@@ -30,7 +33,7 @@ export interface ServerOffer {
   skipped: SkippedEntry[];
 }
 
-export type ServerAnswer = { kind: "offer"; offer: ServerOffer } | { kind: "unavailable" } | { kind: "refused" } | { kind: "failed"; status: number } | { kind: "silent" };
+export type ServerAnswer = { kind: "offer"; offer: ServerOffer } | { kind: "unavailable" } | { kind: "refused" } | { kind: "failed"; status: number } | { kind: "tooLong" } | { kind: "silent" };
 
 export class ServerFileError extends Error {
   constructor(message: string) {
@@ -67,8 +70,9 @@ function creditOf(entry: Raw): string {
   return author ? `Licence: ${licence}, by ${author}` : `Licence: ${licence}`;
 }
 
-function tooBigReason(kind: ServedKind, size: number): string {
-  return `It is ${Math.ceil(size / BYTES_PER_MB)} MB, and this page loads at most ${FILE_TYPES[kind].maxBytes / BYTES_PER_MB} MB.`;
+function tooBigReason(kind: ServedKind, size: number | null): string {
+  const limit = `${FILE_TYPES[kind].maxBytes / BYTES_PER_MB} MB`;
+  return size === null ? `It is larger than ${limit}, so it was not loaded.` : `It is ${Math.ceil(size / BYTES_PER_MB)} MB, and this page loads at most ${limit}.`;
 }
 
 function isServedKind(kind: unknown): kind is ServedKind {
@@ -147,20 +151,6 @@ export function parseServerOffer(raw: unknown, download: ServedDownload): Server
   return offer;
 }
 
-async function whileWanted<Answer>(stops: readonly AbortSignal[], work: (signal: AbortSignal, giveUp: () => void) => Promise<Answer>): Promise<Answer> {
-  const request = new AbortController();
-  const giveUp = (): void => request.abort();
-  for (const stop of stops) {
-    if (stop.aborted) giveUp();
-    stop.addEventListener("abort", giveUp);
-  }
-  try {
-    return await work(request.signal, giveUp);
-  } finally {
-    for (const stop of stops) stop.removeEventListener("abort", giveUp);
-  }
-}
-
 function initFor(config: RoomConfig, signal: AbortSignal): RequestInit {
   const init = keyedInit(config);
   return { ...init, headers: { ...init.headers, [OWN_PAGE_HEADER]: OWN_PAGE }, signal };
@@ -172,19 +162,17 @@ function fileProblem(kind: ServedKind, answer: Exclude<HostedVrm, { kind: "file"
   return answer.kind === "tooBig" ? tooBigReason(kind, answer.size) : `The server answered HTTP ${answer.status}.`;
 }
 
-async function downloadFile(config: RoomConfig, id: string, kind: ServedKind, stop: AbortSignal, fetchImpl: ServerFetch): Promise<Blob> {
-  return whileWanted([stop], async (signal, giveUp) => {
-    let answer: HostedVrm;
-    try {
-      const path = `${config.baseUrl}${SERVER_LIBRARY_PATH}/${id}`;
-      answer = await fetchHostedVrm(config, (url) => fetchImpl(url, initFor(config, signal)), { path, maxBytes: FILE_TYPES[kind].maxBytes });
-    } catch {
-      throw stop.aborted ? new DownloadStoppedError() : new ServerFileError("The connection to the server was lost.");
-    }
-    if (answer.kind === "file") return answer.file;
-    giveUp();
-    throw new ServerFileError(fileProblem(kind, answer));
-  });
+async function downloadFile(config: RoomConfig, id: string, kind: ServedKind, stops: readonly AbortSignal[], fetchImpl: ServerFetch): Promise<Blob> {
+  let answer: HostedVrm;
+  try {
+    const path = `${config.baseUrl}${SERVER_LIBRARY_PATH}/${id}`;
+    answer = await fetchHostedVrm(config, (url, { signal }) => fetchImpl(url, initFor(config, signal)), { path, maxBytes: FILE_TYPES[kind].maxBytes, stops });
+  } catch (error) {
+    if (stops.some((stop) => stop.aborted)) throw new DownloadStoppedError();
+    throw new ServerFileError(error instanceof DownloadLateError ? `${error.message}, so it was stopped.` : "The connection to the server was lost.");
+  }
+  if (answer.kind === "file") return answer.file;
+  throw new ServerFileError(fileProblem(kind, answer));
 }
 
 function parseJson(text: string): unknown {
@@ -195,32 +183,30 @@ function parseJson(text: string): unknown {
   }
 }
 
-type ListReply = { status: number; text: string } | null;
+type ListReply = { status: number; text: string } | "tooLong" | null;
 
 async function askForList(config: RoomConfig, stop: AbortSignal, fetchImpl: ServerFetch): Promise<ListReply> {
-  const late = new AbortController();
-  const timeout = setTimeout(() => late.abort(), SERVER_LIST_TIMEOUT_MS);
   try {
-    return await whileWanted([late.signal, stop], async (signal, giveUp) => {
+    return await withinTime(SERVER_LIST_TIMEOUT_MS, [stop], async (signal, giveUp) => {
       const response = await fetchImpl(config.baseUrl + SERVER_LIBRARY_PATH, initFor(config, signal));
-      if (response.ok) return { status: response.status, text: await response.text() };
+      const list = response.ok ? await readAtMost(response, MAX_SERVER_LIST_BYTES) : null;
+      if (list?.kind === "read") return { status: response.status, text: await list.blob.text() };
       giveUp();
-      return { status: response.status, text: "" };
+      return list ? "tooLong" : { status: response.status, text: "" };
     });
   } catch {
     return null;
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
 export async function fetchServerOffer(config: RoomConfig, stopDownload: () => AbortSignal, stopList: AbortSignal, fetchImpl = browserFetch): Promise<ServerAnswer> {
   const reply = await askForList(config, stopList, fetchImpl);
   if (reply === null) return { kind: "silent" };
+  if (reply === "tooLong") return { kind: "tooLong" };
   const { status, text } = reply;
   if (UNOFFERED_STATUSES.includes(status)) return { kind: "unavailable" };
   if (REFUSED_STATUSES.includes(status)) return { kind: "refused" };
   if (status < FIRST_GOOD_STATUS || status > LAST_GOOD_STATUS) return { kind: "failed", status };
-  const offer = parseServerOffer(parseJson(text), (id, kind) => downloadFile(config, id, kind, stopDownload(), fetchImpl));
+  const offer = parseServerOffer(parseJson(text), (id, kind) => downloadFile(config, id, kind, [stopDownload()], fetchImpl));
   return offer ? { kind: "offer", offer } : { kind: "unavailable" };
 }

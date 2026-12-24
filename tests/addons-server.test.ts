@@ -2,14 +2,17 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RoomConfig } from "../src/config";
 import { FILE_TYPES } from "../src/addons/format";
-import { DownloadStoppedError, OWN_PAGE_HEADER, SERVER_LIBRARY_PATH, SERVER_LIST_TIMEOUT_MS, fetchServerOffer, parseServerOffer, type ServerFetch, type ServerOffer } from "../src/addons/server";
+import { FILE_TIMEOUT_MS } from "../src/download";
+import { DownloadStoppedError, MAX_SERVER_LIST_BYTES, OWN_PAGE_HEADER, SERVER_LIBRARY_PATH, SERVER_LIST_TIMEOUT_MS, ServerFileError, fetchServerOffer, parseServerOffer, type ServerFetch, type ServerOffer } from "../src/addons/server";
 import { GLB_MAGIC, bytesWithMagic } from "./helpers/addon-files";
+import { endlessBody } from "./helpers/slow-body";
 
 const CONFIG: RoomConfig = { baseUrl: "https://brain.test", apiKey: "secret-key", accessHeaders: { "CF-Access-Client-Id": "id" }, vrmUrl: "x", model: "m" };
 const GLB_BYTES = bytesWithMagic(GLB_MAGIC, 64);
 const HAT = { id: "hat", name: "Top hat", kind: "item", size: 64, file: "hat.glb", licence: "CC BY 4.0", author: "Robin" };
 const DANCE = { id: "dance", name: "Dance", kind: "animation", size: 64, file: "dance.vrma", licence: "", author: "" };
 const LISTING = { addons: [HAT, DANCE], skipped: [{ name: "huge.glb", reason: "It is over 256 MB.", size: 300_000_000 }], manifest: null };
+const MB = 1024 * 1024;
 const never = (): AbortSignal => new AbortController().signal;
 
 interface Call {
@@ -17,11 +20,11 @@ interface Call {
   init: RequestInit;
 }
 
-function fakeServer(listing: () => Response, file: () => Response = () => new Response(GLB_BYTES as BlobPart)): { fetch: ServerFetch; calls: Call[] } {
+function fakeServer(listing: (signal: AbortSignal) => Response, file: (signal: AbortSignal) => Response = () => new Response(GLB_BYTES as BlobPart)): { fetch: ServerFetch; calls: Call[] } {
   const calls: Call[] = [];
   const answer: ServerFetch = async (url, init) => {
     calls.push({ url, init });
-    return url === CONFIG.baseUrl + SERVER_LIBRARY_PATH ? listing() : file();
+    return url === CONFIG.baseUrl + SERVER_LIBRARY_PATH ? listing(init.signal!) : file(init.signal!);
   };
   return { fetch: answer, calls };
 }
@@ -109,6 +112,17 @@ describe("the list of the server", () => {
     expect(offer.skipped).toEqual([{ kind: "item", label: "Hat 200", reason: "More than 200 item files, the rest were ignored." }]);
   });
 
+  it("is read up to 1 MB and stopped there, however long it is", async () => {
+    const full = JSON.stringify(LISTING);
+    const listing = (size: number) => fakeServer(() => new Response(full.padEnd(size)));
+    expect((await fetchServerOffer(CONFIG, never, never(), listing(MAX_SERVER_LIST_BYTES).fetch)).kind).toBe("offer");
+    expect(await fetchServerOffer(CONFIG, never, never(), listing(MAX_SERVER_LIST_BYTES + 1).fetch)).toEqual({ kind: "tooLong" });
+    const endless = endlessBody(MB / 4);
+    const server = fakeServer(endless.response);
+    expect(await fetchServerOffer(CONFIG, never, never(), server.fetch)).toEqual({ kind: "tooLong" });
+    expect([endless.sent(), server.calls[0]!.init.signal!.aborted]).toEqual([1.25 * MB, true]);
+  });
+
   it("places an item as the manifest of the folder says, by file or by id", () => {
     const attach = { bone: "neck", position: [0, 0.1, 0], rotation: [0, 0, 0], scale: 2 };
     const manifest = { format: "artybox-addons", version: 1, items: [{ id: "other", name: "Hat", file: "HAT.glb", attach }, { id: "scarf", name: "Scarf", file: "Items/scarf.glb", attach }] };
@@ -153,6 +167,17 @@ describe("a server that never answers", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(outcome).toHaveBeenCalledWith({ kind: "silent" });
   });
+
+  it("is given up in the middle of a file after ten minutes in all, with a sentence", async () => {
+    const offer = await offerFrom(fakeServer(() => Response.json(LISTING), endlessBody(1, 1000).response));
+    vi.useFakeTimers();
+    const outcome = vi.fn();
+    void offer.items[0]!.file.blob().catch(outcome);
+    await vi.advanceTimersByTimeAsync(FILE_TIMEOUT_MS - 1);
+    expect(outcome).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outcome).toHaveBeenCalledWith(new ServerFileError("It took longer than 10 minutes, so it was stopped."));
+  });
 });
 
 describe("a file of the server", () => {
@@ -162,8 +187,19 @@ describe("a file of the server", () => {
     ["fails", () => new Response("", { status: 502 }), "The server answered HTTP 502."],
     ["is announced bigger than listed", () => new Response("x", { headers: { "content-length": String(90 * 1024 * 1024) } }), "It is 90 MB, and this page loads at most 32 MB."],
   ])("that %s says so in a plain sentence", async (_case, file, message) => {
-    const offer = await offerFrom(fakeServer(() => Response.json(LISTING), file));
+    const server = fakeServer(() => Response.json(LISTING), file);
+    const offer = await offerFrom(server);
     await expect(offer.items[0]!.file.blob()).rejects.toThrow(message);
+    expect(server.calls[1]!.init.signal!.aborted).toBe(true);
+  });
+
+  it("that never ends is stopped at the limit of its kind", async () => {
+    const endless = endlessBody(MB);
+    const offer = await offerFrom(fakeServer(() => Response.json(LISTING), endless.response));
+    await expect(offer.animations[0]!.file.blob()).rejects.toThrow("It is larger than 8 MB, so it was not loaded.");
+    expect(endless.sent()).toBe(9 * MB);
+    await expect(offer.items[0]!.file.blob()).rejects.toThrow("It is larger than 32 MB, so it was not loaded.");
+    expect(endless.sent()).toBe((9 + 33) * MB);
   });
 
   it("is not kept, so that a second choice asks again", async () => {

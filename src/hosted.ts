@@ -1,5 +1,6 @@
 import { stripHiddenFormatting, unsafePathReason } from "./addons/format";
 import { DEFAULT_MODEL, STORED_API_KEY_KEY, type KeyValueStore, type RoomConfig } from "./config";
+import { FILE_TIMEOUT_MS, readAtMost, withinTime, type PiecedResponse } from "./download";
 import { MAX_VRM_BYTES } from "./vrmfile";
 
 export { HELD_BODY_HEADER } from "./brain";
@@ -16,7 +17,7 @@ export const HOSTED_CHARACTERS_PATH = "/v1/artybox/characters";
 const CHARACTER_ID = /^[0-9a-f]{16}$/;
 const MAX_LISTED_CHARACTERS = 200;
 const MAX_CHARACTER_NAME = 80;
-const CONTENT_LENGTH = "content-length";
+const BYTES_PER_MB = 1024 * 1024;
 
 export interface Credentials {
   apiKey: string;
@@ -145,23 +146,22 @@ export function nativeConfig(origin: string, bridge: NativeBridge | null, model 
   return config;
 }
 
-export type VrmFetch = (url: string, init: { headers: Record<string, string>; redirect: RequestRedirect; cache: RequestCache }) => Promise<{
-  ok: boolean;
-  status: number;
-  headers?: { get(name: string): string | null };
-  blob(): Promise<Blob>;
-}>;
+export type VrmFetch = (
+  url: string,
+  init: { headers: Record<string, string>; redirect: RequestRedirect; cache: RequestCache; signal: AbortSignal },
+) => Promise<PiecedResponse & { ok: boolean; status: number }>;
 
 export type HostedVrm =
   | { kind: "file"; file: File }
   | { kind: "missing" }
   | { kind: "refused" }
   | { kind: "failed"; status: number }
-  | { kind: "tooBig"; size: number };
+  | { kind: "tooBig"; size: number | null };
 
 export interface HostedVrmRequest {
   path: string;
   maxBytes: number;
+  stops?: readonly AbortSignal[];
 }
 
 export function keyedInit(config: RoomConfig): { headers: Record<string, string>; redirect: RequestRedirect; cache: RequestCache } {
@@ -170,10 +170,18 @@ export function keyedInit(config: RoomConfig): { headers: Record<string, string>
   return { headers, redirect: "error", cache: "no-store" };
 }
 
-function announcedSize(headers: { get(name: string): string | null } | undefined): number | null {
-  const value = headers?.get(CONTENT_LENGTH);
-  if (!value || !/^\d+$/.test(value)) return null;
-  return Number(value);
+export function tooBigCharacter(size: number | null, maxBytes: number): string {
+  const known = size === null ? "" : `${Math.ceil(size / BYTES_PER_MB)} MB, `;
+  return `That character is ${known}more than this device loads (${maxBytes / BYTES_PER_MB} MB).`;
+}
+
+async function readHostedVrm(response: Awaited<ReturnType<VrmFetch>>, maxBytes: number): Promise<HostedVrm> {
+  if (response.status === 404) return { kind: "missing" };
+  if (response.status === 401 || response.status === 403) return { kind: "refused" };
+  if (!response.ok) return { kind: "failed", status: response.status };
+  const answer = await readAtMost(response, maxBytes);
+  if (answer.kind === "tooBig") return answer;
+  return { kind: "file", file: new File([answer.blob], HOSTED_VRM_FILE, { type: "model/gltf-binary" }) };
 }
 
 export async function fetchHostedVrm(
@@ -181,15 +189,11 @@ export async function fetchHostedVrm(
   fetchImpl: VrmFetch,
   request: HostedVrmRequest = { path: config.vrmUrl, maxBytes: MAX_VRM_BYTES },
 ): Promise<HostedVrm> {
-  const response = await fetchImpl(request.path, keyedInit(config));
-  if (response.status === 404) return { kind: "missing" };
-  if (response.status === 401 || response.status === 403) return { kind: "refused" };
-  if (!response.ok) return { kind: "failed", status: response.status };
-  const announced = announcedSize(response.headers);
-  if (announced !== null && announced > request.maxBytes) return { kind: "tooBig", size: announced };
-  const blob = await response.blob();
-  if (blob.size > request.maxBytes) return { kind: "tooBig", size: blob.size };
-  return { kind: "file", file: new File([blob], HOSTED_VRM_FILE, { type: "model/gltf-binary" }) };
+  return withinTime(FILE_TIMEOUT_MS, request.stops ?? [], async (signal, giveUp) => {
+    const hosted = await readHostedVrm(await fetchImpl(request.path, { ...keyedInit(config), signal }), request.maxBytes);
+    if (hosted.kind !== "file") giveUp();
+    return hosted;
+  });
 }
 
 export interface ListedCharacter {
