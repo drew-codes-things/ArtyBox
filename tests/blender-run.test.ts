@@ -1,0 +1,118 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { modelFileProblem } from "../src/addons/modelguard";
+import { DEFAULT_CHARACTER, TOOLS, TOOL_NAMES, WorkFolder, figureWith, hasBlender, runBlender, vrm1, withMoreData } from "./helpers/blender-tools";
+import { giveRoomOnABusyMachine } from "./helpers/busy-machine";
+import { pngHeader } from "./helpers/images";
+import { buildTestFigureVrm, checkModel, decodePng, encodePng, imageBytes, readGlb, type Json } from "./helpers/made-models";
+
+giveRoomOnABusyMachine();
+const folder = new WorkFolder();
+afterAll(() => folder.remove());
+
+const SIDE = 64;
+const CLEAR_RED = [200, 40, 20, 0];
+const SOLID_BLUE = [10, 60, 220, 255];
+
+function halves(): Uint8Array {
+  const pixels = Uint8Array.from({ length: SIDE * SIDE * 4 }, (_, index) => (Math.floor(index / 4) % SIDE < SIDE / 2 ? CLEAR_RED : SOLID_BLUE)[index % 4]!);
+  return encodePng({ width: SIDE, height: SIDE, channels: 4, colorSpace: "srgb", pixels });
+}
+
+describe.skipIf(!hasBlender)("inside Blender without a window", () => {
+  let copy: ReturnType<typeof readGlb>;
+  let bytes: Uint8Array;
+  let text: string;
+
+  beforeAll(() => {
+    const run = runBlender(join(TOOLS, "lighter.py"), DEFAULT_CHARACTER, folder.at("copy.vrm"), "--largest-texture", "512");
+    expect(run.status, run.text + run.errors).toBe(0);
+    text = run.text;
+    bytes = new Uint8Array(readFileSync(folder.at("copy.vrm")));
+    copy = readGlb(bytes);
+  });
+
+  it("a lighter copy has smaller textures of the same shape, and ArtyBox takes it", () => {
+    const original = readGlb(new Uint8Array(readFileSync(DEFAULT_CHARACTER)));
+    for (const index of original.json.images.keys()) {
+      const [before, after] = [original, copy].map((model) => decodePng(imageBytes(model, index)));
+      const share = Math.min(1, 512 / Math.max(before!.width, before!.height));
+      expect([after!.width, after!.height]).toEqual([before!.width * share, before!.height * share]);
+    }
+    expect(text).toContain("Texture Body_00: 2048 x 2048 to 512 x 512 pixels.");
+    expect(bytes.length).toBeLessThan(readFileSync(DEFAULT_CHARACTER).length / 2);
+    expect(modelFileProblem(bytes)).toBeNull();
+    expect(checkModel("copy.vrm", bytes).findings).toEqual([]);
+  });
+
+  it("a smaller texture keeps its colours, also where it is see-through, and a broken one stays as it is", () => {
+    const broken = pngHeader(64, 64);
+    const source = withMoreData(buildTestFigureVrm(), (json, add) => {
+      json.images[0] = { name: "Halves", bufferView: add(halves()), mimeType: "image/png" };
+      json.images[1] = { name: "Broken", bufferView: add(broken), mimeType: "image/png" };
+    });
+    const run = runBlender(join(TOOLS, "lighter.py"), folder.put("halves.vrm", source), folder.at("halves-copy.vrm"), "--largest-texture", "16", "--keep-unused");
+    expect(run.status, run.text + run.errors).toBe(0);
+    const model = folder.model("halves-copy.vrm");
+    const { width, height, channels, pixels } = decodePng(imageBytes(model, 0));
+    expect([width, height, channels]).toEqual([16, 16, 4]);
+    expect(Array.from(pixels.slice(0, 4))).toEqual(CLEAR_RED);
+    expect(Array.from(pixels.slice(15 * 4, 16 * 4))).toEqual(SOLID_BLUE);
+    expect(Array.from(imageBytes(model, 1))).toEqual(Array.from(broken));
+    expect(run.text).toContain("Texture Broken was left as it is: it is damaged.");
+  });
+
+  it("a JPEG stays a JPEG", () => {
+    const maker = folder.put("maker.py", `import sys, bpy
+picture = bpy.data.images.new("made", 64, 32)
+picture.file_format = "JPEG"
+picture.save(filepath=sys.argv[-1])
+`);
+    expect(runBlender(maker, folder.at("made.jpg")).status).toBe(0);
+    const source = withMoreData(buildTestFigureVrm(), (json, add) => void (json.images[0] = { name: "Photo", bufferView: add(new Uint8Array(readFileSync(folder.at("made.jpg")))), mimeType: "image/jpeg" }));
+    const run = runBlender(join(TOOLS, "lighter.py"), folder.put("photo.vrm", source), folder.at("photo-copy.vrm"), "--largest-texture", "32", "--keep-unused");
+    expect(run.text).toContain("Texture Photo: 64 x 32 to 32 x 16 pixels.");
+    expect(Array.from(imageBytes(folder.model("photo-copy.vrm"), 0).slice(0, 2))).toEqual([0xff, 0xd8]);
+    expect(modelFileProblem(new Uint8Array(readFileSync(folder.at("photo-copy.vrm"))))).toBeNull();
+    expect(runBlender(join(TOOLS, "check.py"), folder.at("photo-copy.vrm")).text).toContain("Photo: 32 x 16 pixels");
+  });
+
+  it("the check and the outfit tool run too, and a refusal is not a success", () => {
+    const checked = runBlender(join(TOOLS, "check.py"), DEFAULT_CHARACTER);
+    expect(checked).toMatchObject({ status: 0, text: expect.stringContaining("default.vrm: VRM 1.0") });
+    const wrote = runBlender(join(TOOLS, "outfit.py"), DEFAULT_CHARACTER, folder.at("hair.glb"), "--part", "Hair");
+    expect(wrote).toMatchObject({ status: 0, text: expect.stringContaining("Wrote hair.glb") });
+    const locked = folder.put("locked.vrm", figureWith((json: Json) => (vrm1(json).meta.modification = "prohibited")));
+    expect(runBlender(join(TOOLS, "lighter.py"), locked, folder.at("no.vrm"))).toMatchObject({ status: 1, text: expect.stringContaining("forbids changed copies") });
+  });
+});
+
+describe.skipIf(!hasBlender)("in Blender's text editor", () => {
+  it("each tool runs with the names typed at its top, shows its report and leaves Blender open", () => {
+    const typed = folder.put(
+      "typed.py",
+      `import sys, bpy
+folder, source, character, *tools = sys.argv[sys.argv.index("--") + 1:]
+new_files = {"lighter.py": "typed.vrm", "outfit.py": ""}
+for tool in tools:
+    text = bpy.data.texts.load(folder + "/" + tool)
+    code = text.as_string().replace('FILE = ""', f"FILE = {character!r}", 1)
+    if new_files.get(tool):
+        code = code.replace('NEW_FILE = ""', f"NEW_FILE = {source + '/' + new_files[tool]!r}", 1).replace("OPTIONS = []", 'OPTIONS = ["--keep-textures"]', 1)
+    text.from_string(code)
+    with bpy.context.temp_override(edit_text=text):
+        print(tool, bpy.ops.text.run_script())
+    print("REPORT", bpy.data.texts["ArtyBox report"].as_string())
+print("STILL OPEN")
+`,
+    );
+    const run = runBlender(typed, TOOLS, folder.path, DEFAULT_CHARACTER, ...TOOL_NAMES);
+    expect(run.errors).not.toContain("Traceback");
+    expect(run.text).toContain("REPORT default.vrm: VRM 1.0");
+    expect(run.text).toContain("REPORT Wrote typed.vrm. default.vrm was not changed.");
+    expect(run.text).toContain("REPORT default.vrm: parts to wear");
+    expect(run.text).toContain("STILL OPEN");
+    expect(modelFileProblem(new Uint8Array(readFileSync(folder.at("typed.vrm"))))).toBeNull();
+  });
+});
