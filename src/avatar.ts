@@ -151,6 +151,7 @@ export class Avatar {
   private readonly roomFade = new RoomFade();
   private isInRoom = false;
   private readonly cover = new ChangeCover(this.root);
+  private coverHeight: number | null = null;
   private readonly turnLayer = new PoseLayer();
   private changeClip: THREE.AnimationClip | null = null;
   private isMoveOfChange = false;
@@ -858,7 +859,7 @@ export class Avatar {
     this.roomFade.finish();
     this.turnLayer.restore();
     this.swaps.clearCover();
-    this.cover.remove();
+    this.removeCover();
   }
 
   canAnimateChange(): boolean {
@@ -907,8 +908,23 @@ export class Avatar {
   }
 
   private showCover(frame: Readonly<CoverFrame>, deltaSeconds: number): void {
-    if (frame.veil > 0) this.cover.show(frame, this.bodyScale() * REFERENCE_BODY_HEIGHT, deltaSeconds);
-    else this.cover.remove();
+    if (frame.veil > 0) this.cover.show(frame, (this.coverHeight ??= this.standingHeight()), deltaSeconds);
+    else this.removeCover();
+  }
+
+  private removeCover(): void {
+    this.cover.remove();
+    this.coverHeight = null;
+  }
+
+  private standingHeight(): number {
+    const { vrm } = this;
+    if (!vrm) return REFERENCE_BODY_HEIGHT;
+    const measure = (): number => {
+      this.root.updateMatrixWorld(true);
+      return this.bodyHeight();
+    };
+    return this.withStraightBody(() => this.withRestingPose(vrm, measure));
   }
 
   private turnForChange(): void {

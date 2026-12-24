@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutfitChange } from "../src/addons/change";
@@ -470,6 +472,87 @@ describe("a change in the room view", () => {
     avatar.playChange(null, swap);
     avatar.dispose();
     expect([swap.mock.calls.length, avatar.isChanging]).toEqual([1, false]);
+  });
+});
+
+describe("the size of the veil", () => {
+  const SIT_STAND = join(import.meta.dirname, "..", "public", "animations", "sit-stand.vrma");
+  const SEATED_AFTER = 2.5;
+  const SMALL = 0.5;
+  const TALL = 1.4;
+  const LARGEST_VEIL_IN_BODIES = 2;
+  const sizes = [0.5, 1, 2].flatMap((scale) => [SMALL, TALL].flatMap((build) => (["standing", "sitting"] as const).map((pose) => ({ scale, build, pose }))));
+
+  async function placedInRoom(scale: number, build: number): Promise<Avatar> {
+    const { avatar } = makeRig();
+    await avatar.loadFromFile(new File([(await placeholderVrm()) as BlobPart], "pal.vrm"));
+    avatar.vrm!.scene.scale.setScalar(build);
+    avatar.applyVisibilityRules(null);
+    const anchor = new THREE.Group();
+    anchor.position.set(1, -0.4, -2);
+    anchor.scale.setScalar(scale);
+    anchor.add(avatar.root);
+    avatar.inRoom = true;
+    run(avatar, 0.5);
+    return avatar;
+  }
+
+  function shadeAt(veil: THREE.Object3D, point: THREE.Vector3): number {
+    const from = veil.getWorldPosition(new THREE.Vector3());
+    const size = veil.getWorldScale(new THREE.Vector3());
+    return veilShade((point.x - from.x) / (size.x / 2), (point.y - from.y) / (size.y / 2));
+  }
+
+  function expectCovered(avatar: Avatar): void {
+    avatar.root.parent!.updateMatrixWorld(true);
+    const veil = avatar.root.getObjectByName("change-veil")!;
+    const body = new THREE.Box3().setFromObject(avatar.vrm!.scene);
+    const middle = avatar.bonePoint("head")!;
+    const crown = middle.clone().setY(body.max.y);
+    const feet = middle.clone().setY(body.min.y);
+    for (const point of [crown, feet, avatar.bonePoint("leftUpperArm")!, avatar.bonePoint("rightUpperArm")!]) expect(shadeAt(veil, point)).toBeGreaterThan(0.9);
+  }
+
+  it.each(sizes)("covers head, shoulders and feet at scale $scale, build $build, $pose", async ({ scale, build, pose }) => {
+    const avatar = await placedInRoom(scale, build);
+    const standing = avatar.bodyHeight();
+    const headStanding = avatar.headHeight();
+    if (pose === "sitting") {
+      await avatar.loadUserClip("sit", new Blob([readFileSync(SIT_STAND)]));
+      avatar.playUserClip("sit");
+      run(avatar, SEATED_AFTER);
+      expect(headStanding - avatar.headHeight()).toBeGreaterThan(0.1 * standing);
+    }
+    const swap = vi.fn(() => expectCovered(avatar));
+    avatar.playChange(null, swap);
+    run(avatar, ROOM_FADE_SECONDS / 2 + 0.1);
+    expect(swap).toHaveBeenCalledTimes(1);
+    expectCovered(avatar);
+    const veil = avatar.root.getObjectByName("change-veil")!;
+    expect(veil.getWorldScale(new THREE.Vector3()).y).toBeLessThan(LARGEST_VEIL_IN_BODIES * standing);
+  });
+
+  it.each([0.5, 2])("follows the character when it is made %s times as large during the fade", async (scale) => {
+    const avatar = await placedInRoom(1, TALL);
+    avatar.playChange(null, vi.fn());
+    run(avatar, 0.5);
+    avatar.root.parent!.scale.setScalar(scale);
+    run(avatar, 0.6);
+    expectCovered(avatar);
+  });
+
+  it("stays the same from the first to the last frame of a fade", async () => {
+    const avatar = await placedInRoom(1, TALL);
+    const heights = new Set<number>();
+    avatar.playChange(null, () => {
+      avatar.vrm!.scene.getObjectByName("Head")!.scale.setScalar(4);
+      avatar.applyVisibilityRules(null);
+    });
+    run(avatar, ROOM_FADE_SECONDS, () => {
+      const veil = avatar.root.getObjectByName("change-veil");
+      if (veil) heights.add(veil.scale.y);
+    });
+    expect(heights.size).toBe(1);
   });
 });
 
