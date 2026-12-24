@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { Avatar } from "../src/avatar";
-import { waveArm } from "../src/wave";
+import { waveArm, waveRaise } from "../src/wave";
 
 const SAMPLES = 2000;
 const MAX_TURNS_IN_A_WAVE = 4;
+const SHORTEST_RAISE = 0.25;
 
 describe("a wave stays slow enough not to flash", () => {
   it("turns the forearm back no more than four times", () => {
@@ -12,6 +13,12 @@ describe("a wave stays slow enough not to flash", () => {
     const slopes = angles.slice(1).map((angle, index) => Math.sign(angle - angles[index]!)).filter((slope) => slope !== 0);
     const turns = slopes.filter((slope, index) => index > 0 && slope !== slopes[index - 1]).length;
     expect(turns).toBeLessThanOrEqual(MAX_TURNS_IN_A_WAVE);
+  });
+
+  it("takes at least a quarter of the wave to raise the arm and another to lower it", () => {
+    const isUpAt = Array.from({ length: SAMPLES + 1 }, (_, sample) => waveRaise(sample / SAMPLES) === 1);
+    expect(isUpAt.indexOf(true) / SAMPLES).toBeGreaterThanOrEqual(SHORTEST_RAISE);
+    expect(1 - isUpAt.lastIndexOf(true) / SAMPLES).toBeGreaterThanOrEqual(SHORTEST_RAISE);
   });
 });
 
