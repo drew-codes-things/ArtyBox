@@ -13,6 +13,9 @@ const NOT_YOURS = "Memory cannot be opened in a shared or guest session.";
 const REFUSED = "Arty refused to show its memory, so it was closed.";
 const NOT_OFFERED = "Arty no longer offers its memory.";
 const UNSEEN_FAILURE = "A change to Arty's memory may not have been made. Open Memory to check.";
+const UNCHECKED = "Memory was closed, because Arty did not say whose session this is now.";
+const UNSENT = "Nothing was sent, because Arty did not say whose session this is now. Try again.";
+const UNOFFERED = "Arty no longer offers that, so nothing was sent.";
 const SAYS_NOW = "It was changed meanwhile. It says now:";
 const DRAFT_ALONE = "This fact can no longer be changed. Your words were not saved:";
 
@@ -61,6 +64,7 @@ interface Opened {
   list: FactList | null;
   handling: Handling | null;
   undo: Undo | null;
+  returns: number;
   isChanging: boolean;
 }
 
@@ -95,6 +99,11 @@ function handlingAfter(handling: Handling, list: FactList): Handling | null {
   if (handling.step === "confirming forget") return isSame ? handling : null;
   if (!isChangeable(now)) return { ...handling, step: "keeping draft" };
   return isSame && handling.step !== "keeping draft" ? handling : { ...handling, fact: now, step: "typing", isOvertaken: true };
+}
+
+function maySend(change: MemoryChange, offer: MemoryOffer): boolean {
+  if (change.kind === "edit") return offer.canEdit;
+  return change.kind === "undo" || offer.canForget;
 }
 
 function originOf({ learnedAt, source }: Fact): string {
@@ -291,6 +300,13 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     if (session.isChanging) return;
     session.isChanging = true;
     say(CHANGING);
+    const whose = await confirmOwner(session);
+    if (whose === "left") return host.notify(UNSEEN_FAILURE);
+    if (whose === "closed") return;
+    if (whose === "unclear" || !session.offer || !maySend(asked, session.offer)) {
+      session.isChanging = false;
+      return say(whose === "unclear" ? UNSENT : UNOFFERED);
+    }
     const answer = await sendChange(session.config, asked);
     if (opened !== session) {
       if (answer.kind !== "changed") host.notify(UNSEEN_FAILURE);
@@ -329,7 +345,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     if (reason) return host.notify(reason);
     const config = host.config();
     if (!config || config.plain) return;
-    const session: Opened = { config, reading: new AbortController(), offer: null, list: null, handling: null, undo: null, isChanging: false };
+    const session: Opened = { config, reading: new AbortController(), offer: null, list: null, handling: null, undo: null, returns: 0, isChanging: false };
     opened = session;
     elements.panel.hidden = false;
     elements.toggle.setAttribute("aria-expanded", "true");
@@ -343,6 +359,18 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     session.list = read;
     show(session);
     saySummary(session);
+  }
+
+  async function windowReturned(): Promise<void> {
+    const session = opened;
+    if (!session?.offer || document.hidden) return;
+    const thisReturn = ++session.returns;
+    const before = session.offer;
+    const whose = await confirmOwner(session);
+    if (whose === "closed" || whose === "left" || thisReturn !== session.returns) return;
+    if (whose === "unclear") return shut(UNCHECKED);
+    const isSameOffer = before.canEdit === session.offer.canEdit && before.canForget === session.offer.canForget;
+    if (!isSameOffer) show(session);
   }
 
   async function look(): Promise<void> {
@@ -386,6 +414,8 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     else closePanel();
   });
   window.addEventListener("pagehide", closePanel);
+  window.addEventListener("focus", () => void windowReturned());
+  document.addEventListener("visibilitychange", () => void windowReturned());
   closePanel();
   elements.toggle.hidden = true;
 

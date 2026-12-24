@@ -102,12 +102,13 @@ ArtyBox checks most of this before it sends, but anyone with a key can ask witho
 - Asks `GET /v1/artybox/memory` once per connection. The button appears only after a valid answer. A plain chat server is never asked.
 - Asks again when the menu is opened if the server failed to answer.
 - Asks for the session again each time the panel is opened, before it asks for the facts.
+- Asks for the session again when the window comes back to the front and before each change. When it is no longer the owner's, or the server does not say, nothing is sent. On coming back to the front the panel also closes.
 - Reads the first 1000 facts and says when there were more. Entries it cannot use are counted, not shown.
 - Searches on the device: the words typed in the search box are not sent.
 - Shows facts as plain text. The characters listed under Text are removed, and a fact with nothing left to see counts as one it cannot use.
 - Reads the list again after every change, whatever the answer was, and says what the list shows now. After no answer, a 408 or a status from 502 up it says that the change may still come when the list does not show it.
 - Keeps the typed words when the fact changed or went away meanwhile, until the person drops them or the panel closes.
 - Asks before every edit and every forget, and sends one change at a time. Only the latest change can be undone, while the panel stays open.
-- Closes after a 401 or 403, gives up on a request after 10 seconds and refuses redirects.
+- Closes after a 401 or 403, also when another request of the page finds that the key is refused, gives up on a request after 10 seconds and refuses redirects.
 - Stores nothing. Closing the panel, Exit, leaving the page or changing the connection clears the facts, the search, the draft and the undo.
 - Cannot be opened while stream output is on, also while it is hidden, or in photo mode. Starting either closes it. A picture of the whole screen taken by another program is outside its control.

@@ -60,6 +60,15 @@ function madeButAnswered(method: string, status: number): (call: string) => Resp
   };
 }
 
+function heldBack(wanted: string): { override: (call: string) => Promise<Response> | null; answer(status: number, body?: object): void } {
+  let settleHeld: (response: Response) => void = () => undefined;
+  return {
+    override: (call) => (call === wanted ? new Promise((done) => (settleHeld = done)) : null),
+    answer: (status, body = {}) => settleHeld(new Response(JSON.stringify(body), { status })),
+  };
+}
+
+const sentChanges = () => calls.filter((call) => !call.startsWith("GET"));
 const draft = () => panel().find((made) => made.tag === "textarea");
 const undoOffer = () => (undo().hidden ? "no undo" : "undo");
 
@@ -596,5 +605,98 @@ describe("the words of a draft", () => {
     press("Yes, change it");
     await settle();
     expect([memory.facts()[0].text, status()]).toEqual(["Prefers cocoa", "Changed."]);
+  });
+});
+
+describe("a session that changes while the list is open", () => {
+  const OFFER = "GET /v1/artybox/memory";
+  const cameBack = async (target: { fire(type: string): void }, type: string): Promise<void> => {
+    target.fire(type);
+    await settle();
+  };
+
+  it("closes when the window comes back and the session is a guest's or shared", async () => {
+    for (const session of ["guest", "shared"]) {
+      for (const [target, type] of [[page.window, "focus"], [page, "visibilitychange"]] as const) {
+        await rebuild();
+        await open();
+        await rebuild({ session });
+        await cameBack(target, type);
+        expect([panel().hidden, rows().length]).toEqual([true, 0]);
+        expect(notices.at(-1)).toContain("shared or guest");
+      }
+    }
+  });
+
+  it("closes when the window comes back and the key is refused or nobody answers", async () => {
+    for (const code of [401, 403, 502]) {
+      override = null;
+      await open();
+      override = (call) => (call === OFFER ? new Response("", { status: code }) : null);
+      await cameBack(page.window, "focus");
+      expect([panel().hidden, rows().length], String(code)).toEqual([true, 0]);
+    }
+    expect(notices.at(-1)).toContain("did not say whose session");
+  });
+
+  it("stays open with its draft when it is still the owner's, and does not ask while hidden or closed", async () => {
+    await cameBack(page.window, "focus");
+    expect(calls).toEqual([]);
+    await open();
+    press("Edit", rows()[0]);
+    type("Prefers cocoa");
+    const box = draft();
+    const asked = calls.length;
+    Object.assign(page, { hidden: true });
+    await cameBack(page, "visibilitychange");
+    expect(calls).toHaveLength(asked);
+    Object.assign(page, { hidden: false });
+    await cameBack(page, "visibilitychange");
+    expect(calls.slice(asked)).toEqual([OFFER]);
+    expect(draft()).toBe(box);
+    expect(panel().hidden).toBe(false);
+  });
+
+  it("takes away a change that is no longer offered when the window comes back", async () => {
+    await open();
+    override = (call) => (call === OFFER ? new Response('{"session":"owner","can":["edit"]}') : null);
+    await cameBack(page.window, "focus");
+    expect(rows()[0].descendants().filter((made) => made.tag === "button").map((made) => made.textContent)).toEqual(["Edit"]);
+  });
+
+  it("lets only the latest look close it for want of an answer", async () => {
+    await open();
+    const held = heldBack(OFFER);
+    override = held.override;
+    page.window.fire("focus");
+    override = null;
+    await cameBack(page.window, "focus");
+    held.answer(502);
+    await settle();
+    expect(panel().hidden).toBe(false);
+  });
+
+  it("is noticed before a change, which is then not sent", async () => {
+    await open();
+    await rebuild({ session: "guest" });
+    await forget(0);
+    expect([panel().hidden, sentChanges()]).toEqual([true, []]);
+    expect(notices.at(-1)).toContain("shared or guest");
+  });
+
+  it("sends nothing while it is unknown or the change is no longer offered, and keeps the draft", async () => {
+    await open();
+    override = (call) => (call === OFFER ? new Response("", { status: 502 }) : null);
+    await edit(0, "Prefers cocoa");
+    expect([sentChanges(), status().includes("Nothing was sent")]).toEqual([[], true]);
+    override = (call) => (call === OFFER ? new Response('{"session":"owner","can":["forget"]}') : null);
+    press("Yes, change it");
+    await settle();
+    expect([sentChanges(), status().includes("no longer offers that")]).toEqual([[], true]);
+    expect(rows()[0].textContent).toContain("Prefers cocoa");
+    override = null;
+    press("Yes, change it");
+    await settle();
+    expect(status()).toBe("Changed.");
   });
 });

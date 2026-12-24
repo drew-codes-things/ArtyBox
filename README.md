@@ -153,7 +153,7 @@ It needs a server that sends the job list described in [docs/jobs.md](docs/jobs.
 
 ### Memory
 
-**Memory** in the menu lists what Arty remembers about you, with a search box and, when Arty says so, when and from what each fact was learned. **Edit** and **Forget** ask before anything is sent, and **Undo** appears when Arty offers it. The list is read from Arty each time you open it and nothing is kept on the device after you close it. If a fact changed meanwhile, nothing is overwritten and you see the newer text beside yours. It cannot be opened in a shared or guest session, while stream output is on or in photo mode.
+**Memory** in the menu lists what Arty remembers about you, with a search box and, when Arty says so, when and from what each fact was learned. **Edit** and **Forget** ask before anything is sent, and **Undo** appears when Arty offers it. The list is read from Arty each time you open it and nothing is kept on the device after you close it. If a fact changed meanwhile, nothing is overwritten and you see the newer text beside yours. The list closes when the session is no longer yours. It cannot be opened in a shared or guest session, while stream output is on or in photo mode.
 
 The button is only there when the connected server offers the routes in [docs/memory.md](docs/memory.md). Those routes are a proposal and have been tried with the fake brain only. Plain chat servers are never asked.
 
