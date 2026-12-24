@@ -38,6 +38,7 @@ export class FakeElement extends FakeTarget {
   placeholder = "";
   scrollTop = 0;
   scrollHeight = 0;
+  clientHeight = 0;
   private text = "";
 
   constructor(readonly tagName = "div") {

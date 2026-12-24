@@ -15,7 +15,7 @@ import { SettleGate, streamAfterSettle } from "./session";
 import { setupContinue } from "./continue";
 import { SHELL_KEY_PROMPT, ServerNotAllowedError, ShellSession, shellBridge } from "./shell";
 import { SentenceAnnouncer } from "./announcer";
-import { showCaption } from "./captions";
+import { OpeningWords, showCaption } from "./captions";
 import {
   ConfigError,
   MissingBaseUrlError,
@@ -303,6 +303,7 @@ const photo = new PhotoMode(
 const reducedMotion = { value: storedFlag(REDUCED_MOTION_KEY, prefersReducedMotion()) };
 const portraitOnly = { value: storedFlag(PORTRAIT_KEY, false) };
 const petBody = new PetBody();
+const movedReply = new OpeningWords(dom.captions);
 const backgroundChoice: { value: BackgroundId } = { value: parseBackground(localStorage.getItem(BACKGROUND_KEY)) };
 
 const continuing = setupContinue({
@@ -801,7 +802,7 @@ async function loadModel(requested: string | File, rules: VisibilityRules | null
   await loadClips(active.avatar);
   if (!greeted) {
     greeted = true;
-    showCaption(dom.captions, greeting());
+    if (conversation.history.length === 0) showCaption(dom.captions, greeting());
     active.avatar.triggerGesture("wave");
   }
   return true;
@@ -1290,6 +1291,7 @@ async function takeUpChat(chat: MovedChat, isShown: boolean): Promise<void> {
   isChatAway = false;
   petSettings?.showAway(false);
   enterRoom();
+  if (IS_PET) movedReply.show(chat.messages.filter(({ role }) => role === "assistant").at(-1)?.content ?? "");
   audio.unlock();
   if (!chat.listens || !isShown) return;
   const isPageShown = await untilShown(document);
@@ -1660,7 +1662,10 @@ function becomeThePet(): void {
     if (wasNapping && !isNapping()) startLoops();
     for (const picture of [dom.canvas, dom.portrait]) picture.style.opacity = String(look.opacity);
   });
-  const layout = new ResizeObserver(() => petReporter?.tell());
+  const layout = new ResizeObserver(() => {
+    movedReply.fit();
+    petReporter?.tell();
+  });
   for (const part of petParts) layout.observe(part);
 }
 
