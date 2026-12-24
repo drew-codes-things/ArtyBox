@@ -325,6 +325,45 @@ describe("the server changed during an outfit", () => {
     expect(worn(rig.avatar)).toEqual([true, ["top-hat"]]);
   });
 
+  it.each([
+    ["stays off", false, []],
+    ["is worn from the new server when it is ticked again", true, [{ id: "crown", host: "away.test" }]],
+  ])("takes a ticked item off behind the veil in the room view, and it %s", async (_after, isTickedAgain, attached) => {
+    const rig = await wearing("hatted");
+    rig.hold(false);
+    await rig.browser.toggleItem("crown", true);
+    run(rig.avatar, 2.5);
+    rig.avatar.inRoom = true;
+    rig.attached.length = 0;
+    rig.state.server = AWAY;
+    rig.browser.connectionChanged();
+    await settle();
+    expect([worn(rig.avatar), shown().items]).toEqual([[true, ["crown", "top-hat"]], ["top-hat"]]);
+    if (isTickedAgain) await rig.browser.toggleItem("crown", true);
+    run(rig.avatar, 0.9);
+    expect(worn(rig.avatar)).toEqual([true, ["crown", "top-hat"]]);
+    run(rig.avatar, 1.5);
+    expect([worn(rig.avatar), rig.attached]).toEqual([[true, isTickedAgain ? ["crown", "top-hat"] : ["top-hat"]], attached]);
+    expect(rig.avatar.isChanging).toBe(false);
+    expectNothingLeft(rig);
+  });
+
+  it("keeps the item of the new server when another change was waiting for the veil before the old one left", async () => {
+    const rig = await wearing("hatted");
+    rig.hold(false);
+    await rig.browser.toggleItem("crown", true);
+    run(rig.avatar, 2.5);
+    rig.avatar.inRoom = true;
+    await rig.browser.toggleItem("scarf", true);
+    rig.state.server = AWAY;
+    rig.browser.connectionChanged();
+    await settle();
+    await rig.browser.toggleItem("crown", true);
+    run(rig.avatar, 2.5);
+    expect([worn(rig.avatar), rig.attached.at(-1)]).toEqual([[true, ["crown", "scarf", "top-hat"]], { id: "crown", host: "away.test" }]);
+    expectNothingLeft(rig);
+  });
+
   it("takes the item of the new server in place of the kept one when that is ticked", async () => {
     const rig = await wearing("royal");
     void rig.browser.chooseOutfit("scarfed");

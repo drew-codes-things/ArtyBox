@@ -136,6 +136,7 @@ export class AddonBrowser {
   private readonly itemLoads = new Map<string, ItemLoad>();
   private wantedItems = new Set<string>();
   private readonly keptItems = new Set<string>();
+  private readonly leavingItems = new Set<string>();
   private readonly loadingClips = new Map<string, Promise<void>>();
   private playProblem = "";
   private readonly store: HandleStore | null;
@@ -207,15 +208,27 @@ export class AddonBrowser {
     const avatar = this.hooks.avatar();
     const attached = new Set(avatar?.attachedItemIds());
     const wornOutfit = this.offeredOutfits().find((outfit) => outfit.id === this.outfitId);
+    const leaving: string[] = [];
     for (const { id } of items) {
       this.stopItemLoad(id);
-      if (wornOutfit?.itemIds.includes(id) && attached.has(id)) this.keptItems.add(id);
-      else avatar?.detachItem(id);
+      if (!attached.has(id)) continue;
+      if (wornOutfit?.itemIds.includes(id)) this.keptItems.add(id);
+      else leaving.push(id);
     }
+    if (avatar && leaving.length > 0) this.takeOffOldItems(avatar, leaving);
     for (const { id } of items) if (avatar && this.isWanted(id)) this.loseServedItem(avatar, id);
     const clips = new Set(animations.map((animation) => animation.id));
     for (const id of clips) this.loadingClips.delete(this.clipKey(avatar, id));
     avatar?.clearUserClips((id) => !clips.has(id));
+  }
+
+  private takeOffOldItems(avatar: Avatar, ids: string[], swapRest = (): void => undefined): void {
+    for (const id of ids) this.leavingItems.add(id);
+    avatar.swapUnannounced(() => {
+      swapRest();
+      for (const id of this.leavingItems) avatar.detachItem(id);
+      this.leavingItems.clear();
+    });
   }
 
   private loseServedItem(avatar: Avatar, id: string): void {
@@ -407,8 +420,9 @@ export class AddonBrowser {
     this.loadingClips.clear();
     const avatar = this.hooks.avatar();
     if (!avatar) return;
-    if (this.avatarId !== null) avatar.applyVisibilityRules(null);
-    for (const id of avatar.attachedItemIds()) avatar.detachItem(id);
+    const isRuled = this.avatarId !== null;
+    const attached = avatar.attachedItemIds();
+    if (isRuled || attached.length > 0) this.takeOffOldItems(avatar, attached, () => isRuled && avatar.applyVisibilityRules(null));
     const starters = new Set(withStarterClips(this.library.animations).filter(isStarterClip).map((clip) => clip.id));
     avatar.clearUserClips((id) => starters.has(id));
   }
@@ -423,7 +437,7 @@ export class AddonBrowser {
   }
 
   private attachedItemIds(): Set<string> {
-    return new Set(this.hooks.avatar()?.attachedItemIds().filter((id) => !this.keptItems.has(id)));
+    return new Set(this.hooks.avatar()?.attachedItemIds().filter((id) => !this.keptItems.has(id) && !this.leavingItems.has(id)));
   }
 
   private forgetStaleCharacter(): void {
@@ -586,6 +600,11 @@ export class AddonBrowser {
     if (isStillToTakeOff()) avatar.playChange(ready, () => this.dress(avatar));
   }
 
+  private isDressedAsWanted(): boolean {
+    const isAllWanted = [...this.attachedItemIds()].every((id) => this.isWanted(id));
+    return isAllWanted && [...this.itemLoads.values()].every(({ scene }) => scene === null);
+  }
+
   private dress(avatar: Avatar): void {
     for (const id of this.attachedItemIds()) if (!this.isWanted(id)) avatar.detachItem(id);
     for (const { entry, scene } of [...this.itemLoads.values()]) {
@@ -593,6 +612,7 @@ export class AddonBrowser {
       else if (scene && !this.isLeftToOutfit(entry.id)) {
         this.itemLoads.delete(entry.id);
         this.keptItems.delete(entry.id);
+        this.leavingItems.delete(entry.id);
         if (avatar.attachItem(entry.id, scene, entry.attach)) continue;
         this.wantedItems.delete(entry.id);
         avatar.discardItemScene(scene);
@@ -726,7 +746,9 @@ export class AddonBrowser {
   private keepOldOutfit(avatar: Avatar, { outfit, problems }: NextOutfit): void {
     this.nextOutfit = null;
     if (problems.length > 0) this.say(`${outfit!.name} was not put on, so nothing is missing from what is worn. ${problems.join(" ")}`);
-    this.dress(avatar);
+    for (const id of [...this.itemLoads.keys()]) if (!this.isWanted(id)) this.stopItemLoad(id);
+    if (!this.isDressedAsWanted()) avatar.swapUnannounced(() => this.dress(avatar));
+    this.render();
     this.takeOffLostOutfit();
   }
 

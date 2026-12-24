@@ -827,11 +827,18 @@ export class Avatar {
     this.isInRoom = inRoom;
   }
 
+  swapUnannounced(swap: () => void): void {
+    if (!this.fadesInRoom(swap)) swap();
+  }
+
+  private fadesInRoom(swap: () => void): boolean {
+    if (!this.isInRoom || !this.vrm) return false;
+    this.roomFade.ask(swap);
+    return true;
+  }
+
   playChange(change: OutfitChange | null, swap: () => void): boolean {
-    if (this.isInRoom && this.vrm) {
-      this.roomFade.ask(swap);
-      return true;
-    }
+    if (this.fadesInRoom(swap)) return true;
     this.finishChange();
     const isAnimated = change !== null && this.canAnimateChange() && (this.startChangeMotion(change) || change.cover !== "none");
     if (isAnimated) this.swaps.begin(change, swap);

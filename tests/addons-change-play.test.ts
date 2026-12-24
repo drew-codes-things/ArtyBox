@@ -94,6 +94,10 @@ function worn(avatar: Avatar): [boolean, string[]] {
   return [torsoOf(avatar).visible, avatar.attachedItemIds().sort()];
 }
 
+function veilOf(avatar: Avatar): number {
+  return (avatar.root.getObjectByName("change-veil") as THREE.Sprite | undefined)?.material.opacity ?? 0;
+}
+
 const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 50));
 
 const BARE: [boolean, string[]] = [true, []];
@@ -201,6 +205,76 @@ describe("picking outfits quickly in the room view", () => {
     expect(worn(avatar)).toEqual(BARE);
     run(avatar, 2.5);
     expect([worn(avatar), browser.outfitId]).toEqual([[true, ["scarf", "top-hat"]], "hatted"]);
+  });
+});
+
+describe("a change in the room view that nobody picked as such", () => {
+  const SCARF_FILE = "Items/scarf.glb";
+
+  function expectOnlyBehindVeil(avatar: Avatar, before: string, seconds: number): void {
+    let shown = before;
+    for (let frame = 0; frame < Math.round(seconds / FRAME); frame += 1) {
+      avatar.update(FRAME);
+      const now = JSON.stringify(worn(avatar));
+      if (now !== shown) expect(veilOf(avatar)).toBe(1);
+      shown = now;
+    }
+  }
+
+  it.each([
+    ["on", null, true, [true, ["top-hat"]]],
+    ["off", "hatted", false, BARE],
+  ])("puts an item %s behind the veil when an outfit fails that was picked after it", async (_way, start, isOn, after) => {
+    const scarf = heldRead(SCARF_FILE, 2);
+    const { avatar, browser } = await dressed(scarf.files, start);
+    avatar.inRoom = true;
+    const before = JSON.stringify(worn(avatar));
+    void browser.toggleItem("top-hat", isOn);
+    const chosen = browser.chooseOutfit("full");
+    await pause();
+    scarf.fail();
+    await chosen;
+    expect([JSON.stringify(worn(avatar)), avatar.isChanging]).toEqual([before, true]);
+    expectOnlyBehindVeil(avatar, before, 2.5);
+    expect([worn(avatar), avatar.isChanging]).toEqual([after, false]);
+  });
+
+  it("shows no veil when an outfit fails and nothing changes", async () => {
+    const { avatar, browser } = await dressed(broken(SCARF_FILE), "hatted");
+    avatar.inRoom = true;
+    await browser.chooseOutfit("full");
+    expect([avatar.isChanging, worn(avatar)]).toEqual([false, [true, ["top-hat"]]]);
+  });
+
+  it("changes at most every two seconds when an item and a failing outfit are clicked in turn", async () => {
+    const { avatar, browser } = await dressed(broken(SCARF_FILE));
+    avatar.inRoom = true;
+    const changedAt: number[] = [];
+    let shown = JSON.stringify(worn(avatar));
+    for (let frame = 0; frame < 600; frame += 1) {
+      if (frame % 8 === 0) void browser.toggleItem("top-hat", (frame / 8) % 2 === 0);
+      if (frame % 8 === 4) void browser.chooseOutfit("full");
+      await new Promise((resolve) => setImmediate(resolve));
+      avatar.update(FRAME);
+      const now = JSON.stringify(worn(avatar));
+      if (now !== shown) changedAt.push(frame * FRAME);
+      shown = now;
+    }
+    const pauses = changedAt.slice(1).map((time, index) => time - changedAt[index]!);
+    expect(changedAt.length).toBeGreaterThan(0);
+    for (const pause of pauses) expect(pause).toBeGreaterThan(1.9);
+  });
+
+  it("undresses behind the veil when another folder is opened, and wears what is picked from that one", async () => {
+    const { avatar, browser } = await dressed(files, "full");
+    avatar.inRoom = true;
+    await browser.readFiles(files);
+    expect(worn(avatar)).toEqual(FULL);
+    await browser.toggleItem("top-hat", true);
+    const old = sceneOf(avatar, "top-hat");
+    expectOnlyBehindVeil(avatar, JSON.stringify(FULL), 2.5);
+    expect([worn(avatar), avatar.isChanging]).toEqual([[true, ["top-hat"]], false]);
+    expect(sceneOf(avatar, "top-hat")).not.toBe(old);
   });
 });
 
