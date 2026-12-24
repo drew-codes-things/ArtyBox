@@ -171,7 +171,7 @@ What ArtyBox does:
 - It loads at most 32 MB for an item and at most 8 MB for an animation, as from a folder. A bigger file is listed as skipped with its size. A file is read in pieces: one that turns out bigger, or that takes longer than 10 minutes, is stopped.
 - It reads the first 2000 entries of the list, and says how many more there were.
 - A download stops when you untick the item, choose an outfit without it, change the character, press Exit, change the connection or choose another folder.
-- An outfit of your folder may name an item that only the server has. The outfit is offered once the server's list is there, and Skipped names it until then. A default outfit needs all its items in the folder. When the connection changes, such an outfit is taken off as a whole, or not put on if it was still loading.
+- An outfit of your folder may name an item that only the server has. The outfit is offered once the server's list is there, and Skipped names it until then. A default outfit needs all its items in the folder. When the connection changes, such an outfit is taken off as a whole, or not put on if it was still loading. If another outfit is loading at that moment, the worn one stays whole until that one is there.
 - An item is downloaded once at a time, also when you tick it and choose an outfit with it. The outfit changes when all its files are there.
 - The key goes only to the server it belongs to. A redirect is refused, and a change of connection takes off what came from the old server.
 - When your folder and the server have an item with the same id, or an animation with the same id, the one from the folder is used and the panel names it.

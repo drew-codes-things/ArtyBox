@@ -275,6 +275,87 @@ describe("the server changed during an outfit", () => {
     expectNothingLeft(rig);
   });
 
+  it.each([
+    ["the connection ends", null],
+    ["another server is chosen", AWAY],
+  ])("keeps the worn outfit whole until the next one is there when %s", async (_how, server) => {
+    const rig = await wearing("royal");
+    void rig.browser.chooseOutfit("scarfed");
+    await settle();
+    rig.state.server = server;
+    rig.browser.connectionChanged();
+    await settle();
+    await rig.browser.toggleItem("cape", false);
+    run(rig.avatar, 0.5);
+    expect(worn(rig.avatar)).toEqual([false, ["crown", "top-hat"]]);
+    await arrive(rig, "scarf");
+    run(rig.avatar, 0.3);
+    expect([rig.avatar.isChanging, worn(rig.avatar)]).toEqual([true, [false, ["crown", "top-hat"]]]);
+    run(rig.avatar, 2.5);
+    expect([worn(rig.avatar), rig.browser.outfitId]).toEqual([[true, ["scarf"]], "scarfed"]);
+    expectNothingLeft(rig);
+  });
+
+  it("keeps the worn outfit whole through a second change of the server", async () => {
+    const rig = await wearing("royal");
+    void rig.browser.chooseOutfit("scarfed");
+    await settle();
+    for (const server of [AWAY, null]) {
+      rig.state.server = server;
+      rig.browser.connectionChanged();
+      await settle();
+      expect(worn(rig.avatar)).toEqual([false, ["crown", "top-hat"]]);
+    }
+    await arrive(rig, "scarf");
+    run(rig.avatar, 2.5);
+    expect([worn(rig.avatar), rig.browser.outfitId]).toEqual([[true, ["scarf"]], "scarfed"]);
+    expectNothingLeft(rig);
+  });
+
+  it("takes an item off at once that was ticked and is no part of the worn outfit", async () => {
+    const rig = await wearing("hatted");
+    rig.hold(false);
+    await rig.browser.toggleItem("crown", true);
+    run(rig.avatar, 2.5);
+    rig.hold(true);
+    expect(worn(rig.avatar)).toEqual([true, ["crown", "top-hat"]]);
+    void rig.browser.chooseOutfit("scarfed");
+    await settle();
+    rig.browser.connectionChanged();
+    expect(worn(rig.avatar)).toEqual([true, ["top-hat"]]);
+  });
+
+  it("takes the item of the new server in place of the kept one when that is ticked", async () => {
+    const rig = await wearing("royal");
+    void rig.browser.chooseOutfit("scarfed");
+    await settle();
+    rig.state.server = AWAY;
+    rig.browser.connectionChanged();
+    await settle();
+    void rig.browser.toggleItem("crown", true);
+    await arrive(rig, "crown");
+    run(rig.avatar, 2.5);
+    await arrive(rig, "scarf");
+    run(rig.avatar, 2.5);
+    expect(worn(rig.avatar)).toEqual([true, ["crown", "scarf"]]);
+    expect(rig.attached.at(-2)).toEqual({ id: "crown", host: "away.test" });
+    expectNothingLeft(rig);
+  });
+
+  it("does not stay in the old server's item when the next outfit fails after the new list came", async () => {
+    const rig = await wearing("royal");
+    void rig.browser.chooseOutfit("scarfed");
+    await settle();
+    rig.state.server = AWAY;
+    rig.browser.connectionChanged();
+    await settle();
+    rig.file("scarf").fail();
+    await settle();
+    expect([worn(rig.avatar), rig.browser.outfitId]).toEqual([[true, []], null]);
+    expect(rig.elements.status.textContent).toMatch(/^The outfit was taken off/);
+    expectNothingLeft(rig);
+  });
+
   it("does not go back to an outfit of the old server when the next one fails", async () => {
     const rig = await wearing("royal");
     void rig.browser.chooseOutfit("scarfed");
@@ -432,6 +513,32 @@ describe("what is said and shown while items load", () => {
     expect(rig.elements.status.textContent).toBe("");
   });
 
+  it.each([
+    ["crown", "cape", "cape", "Loading Crown from the server."],
+    ["crown", "cape", "crown", "Loading Cape from the server."],
+    ["scarf", "crown", "crown", "Loading Scarf."],
+    ["crown", "scarf", "crown", "Loading Scarf."],
+  ])("names the item that still loads when %s and %s load and %s is unticked", async (first, second, unticked, note) => {
+    const rig = await wearing(null);
+    void rig.browser.toggleItem(first, true);
+    void rig.browser.toggleItem(second, true);
+    await settle();
+    await rig.browser.toggleItem(unticked, false);
+    expect(rig.elements.status.textContent).toBe(note);
+    await arrive(rig, unticked === first ? second : first);
+    expect(rig.elements.status.textContent).toBe("");
+  });
+
+  it("does not speak of an item of the folder that loads alone", async () => {
+    const rig = await wearing(null);
+    rig.elements.status.textContent = "summary";
+    void rig.browser.toggleItem("scarf", true);
+    await settle();
+    expect(rig.elements.status.textContent).toBe("summary");
+    await arrive(rig, "scarf");
+    expect(rig.elements.status.textContent).toBe("summary");
+  });
+
   it("plays one change for an item that was ticked again and again", async () => {
     const rig = await wearing(null);
     const play = vi.spyOn(rig.avatar, "playChange");
@@ -505,29 +612,3 @@ describe("an outfit of the folder with an item of the server", () => {
     expect([worn(rig.avatar), rig.elements.status.textContent]).toEqual([[true, ["top-hat"]], ""]);
   });
 });
-  it.each([
-    ["crown", "cape", "cape", "Loading Crown from the server."],
-    ["crown", "cape", "crown", "Loading Cape from the server."],
-    ["scarf", "crown", "crown", "Loading Scarf."],
-    ["crown", "scarf", "crown", "Loading Scarf."],
-  ])("names the item that still loads when %s and %s load and %s is unticked", async (first, second, unticked, note) => {
-    const rig = await wearing(null);
-    void rig.browser.toggleItem(first, true);
-    void rig.browser.toggleItem(second, true);
-    await settle();
-    await rig.browser.toggleItem(unticked, false);
-    expect(rig.elements.status.textContent).toBe(note);
-    await arrive(rig, unticked === first ? second : first);
-    expect(rig.elements.status.textContent).toBe("");
-  });
-
-  it("does not speak of an item of the folder that loads alone", async () => {
-    const rig = await wearing(null);
-    rig.elements.status.textContent = "summary";
-    void rig.browser.toggleItem("scarf", true);
-    await settle();
-    expect(rig.elements.status.textContent).toBe("summary");
-    await arrive(rig, "scarf");
-    expect(rig.elements.status.textContent).toBe("summary");
-  });
-

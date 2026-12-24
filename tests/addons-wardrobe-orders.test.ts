@@ -14,7 +14,6 @@ const ORDERS = 1500;
 const ORDERS_PER_RIG = 100;
 const MOST_STEPS = 14;
 const ORDERS_PER_NEW_CHARACTER = 25;
-const SERVED_IDS = ["crown", "cape"];
 const OUTFIT_IDS = [null, ...Object.keys(OUTFIT_ITEMS)];
 
 giveRoomOnABusyMachine();
@@ -83,8 +82,7 @@ const ROUGH_STEPS: Record<string, Step> = {
     if (rig.open().length > 0) pick(rig.open()).fail();
   },
   leave: ({ rig }) => rig.browser.leaveRoom(),
-  changeServer: ({ rig, switched, pick }) => {
-    for (const id of SERVED_IDS) switched.add(id);
+  changeServer: ({ rig, pick }) => {
     rig.state.server = pick([HOME, AWAY]);
     rig.browser.connectionChanged();
   },

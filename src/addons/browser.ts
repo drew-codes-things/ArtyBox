@@ -135,6 +135,7 @@ export class AddonBrowser {
   private readonly servedChoices = new LatestOnly();
   private readonly itemLoads = new Map<string, ItemLoad>();
   private wantedItems = new Set<string>();
+  private readonly keptItems = new Set<string>();
   private readonly loadingClips = new Map<string, Promise<void>>();
   private playProblem = "";
   private readonly store: HandleStore | null;
@@ -194,7 +195,8 @@ export class AddonBrowser {
 
   private takeOffLostOutfit(): void {
     const { outfitId } = this;
-    if (outfitId === null || this.nextOutfit || this.offeredOutfits().some((outfit) => outfit.id === outfitId)) return;
+    if (outfitId === null || this.nextOutfit) return;
+    if (this.keptItems.size === 0 && this.offeredOutfits().some((outfit) => outfit.id === outfitId)) return;
     this.say(OUTFIT_LOST);
     void this.chooseOutfit(null, WORN_ON_ARRIVAL);
   }
@@ -203,18 +205,21 @@ export class AddonBrowser {
     const { items, animations } = unclaimedBy(this.library, this.served.offer);
     if (items.length + animations.length === 0) return;
     const avatar = this.hooks.avatar();
+    const attached = new Set(avatar?.attachedItemIds());
+    const wornOutfit = this.offeredOutfits().find((outfit) => outfit.id === this.outfitId);
     for (const { id } of items) {
       this.stopItemLoad(id);
-      avatar?.detachItem(id);
+      if (wornOutfit?.itemIds.includes(id) && attached.has(id)) this.keptItems.add(id);
+      else avatar?.detachItem(id);
     }
     for (const { id } of items) if (avatar && this.isWanted(id)) this.loseServedItem(avatar, id);
     const clips = new Set(animations.map((animation) => animation.id));
+    for (const id of clips) this.loadingClips.delete(this.clipKey(avatar, id));
     avatar?.clearUserClips((id) => !clips.has(id));
   }
 
   private loseServedItem(avatar: Avatar, id: string): void {
     const isPartOfNext = this.nextOutfit !== null && this.isPartOf(this.nextOutfit, id);
-    for (const id of clips) this.loadingClips.delete(this.clipKey(avatar, id));
     this.loseItem(avatar, id, isPartOfNext ? SERVER_CHANGED : "");
   }
 
@@ -418,7 +423,7 @@ export class AddonBrowser {
   }
 
   private attachedItemIds(): Set<string> {
-    return new Set(this.hooks.avatar()?.attachedItemIds() ?? []);
+    return new Set(this.hooks.avatar()?.attachedItemIds().filter((id) => !this.keptItems.has(id)));
   }
 
   private forgetStaleCharacter(): void {
@@ -582,11 +587,12 @@ export class AddonBrowser {
   }
 
   private dress(avatar: Avatar): void {
-    for (const id of avatar.attachedItemIds()) if (!this.isWanted(id)) avatar.detachItem(id);
+    for (const id of this.attachedItemIds()) if (!this.isWanted(id)) avatar.detachItem(id);
     for (const { entry, scene } of [...this.itemLoads.values()]) {
       if (!this.isWanted(entry.id)) this.stopItemLoad(entry.id);
       else if (scene && !this.isLeftToOutfit(entry.id)) {
         this.itemLoads.delete(entry.id);
+        this.keptItems.delete(entry.id);
         if (avatar.attachItem(entry.id, scene, entry.attach)) continue;
         this.wantedItems.delete(entry.id);
         avatar.discardItemScene(scene);
@@ -598,6 +604,7 @@ export class AddonBrowser {
   private forgetItems(): void {
     for (const id of [...this.itemLoads.keys()]) this.stopItemLoad(id);
     this.wantedItems.clear();
+    this.keptItems.clear();
     this.nextOutfit = null;
   }
 
@@ -710,6 +717,7 @@ export class AddonBrowser {
     const { outfit, itemIds } = next;
     this.nextOutfit = null;
     this.wantedItems = itemIds;
+    this.keptItems.clear();
     this.outfitId = outfit?.id ?? null;
     avatar.applyVisibilityRules(outfit ? visibilityRules(outfit, this.library.version) : null);
     this.dress(avatar);
