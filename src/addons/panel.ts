@@ -1,6 +1,7 @@
 import type { AddonLibrary } from "./library";
 import type { SkippedEntry } from "./manifest";
 import { outfitsFor } from "./switcher";
+import { counted } from "./served";
 
 export interface PanelView {
   library: AddonLibrary;
@@ -42,7 +43,8 @@ function actionButton(documentRef: Document, label: string, onClick: () => void)
 
 export function summaryText(library: AddonLibrary): string {
   const source = library.source === "manifest" ? `manifest version ${library.version}` : "folders without a manifest";
-  return `Read ${source}: ${library.avatars.length} avatars, ${library.animations.length} animations, ${library.items.length} items, ${library.outfits.length} outfits.`;
+  const { avatars, animations, items, outfits } = library;
+  return `Read ${source}: ${counted(avatars.length, "avatar")}, ${counted(animations.length, "animation")}, ${counted(items.length, "item")}, ${counted(outfits.length, "outfit")}.`;
 }
 
 function section(container: HTMLElement, title: string): HTMLElement {

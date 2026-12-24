@@ -35,7 +35,7 @@ export function withServed(library: AddonLibrary, offer: ServerOffer): AddonLibr
   };
 }
 
-function counted(count: number, noun: string): string {
+export function counted(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
