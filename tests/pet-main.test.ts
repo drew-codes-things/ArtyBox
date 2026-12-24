@@ -1,0 +1,334 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatCommand, MovedChat, PetLook, PetReport } from "../src/pet/bridge";
+import { installFakeDom } from "./helpers/fake-dom";
+
+const seen = vi.hoisted(() => ({
+  mics: [] as { open: boolean }[],
+  micFailure: null as string | null,
+  drawn: 0,
+  frames: 0,
+  backdrops: [] as string[],
+  cameras: [] as string[],
+  sceneries: 0,
+  avatars: [] as { isNapping: boolean }[],
+  requests: [] as { model: string; messages: { content: string }[]; key: string | null }[],
+}));
+
+vi.mock("../src/micinput", async (original) => ({
+  ...(await original<typeof import("../src/micinput")>()),
+  BrowserMic: class {
+    state = { open: false };
+    async open(): Promise<void> {
+      if (seen.micFailure) throw new DOMException("no", seen.micFailure);
+      this.state.open = true;
+      seen.mics.push(this.state);
+    }
+    close(): void {
+      this.state.open = false;
+    }
+  },
+}));
+
+vi.mock("../src/room", async () => {
+  const { Group } = await vi.importActual<typeof import("three")>("three");
+  return {
+    Room: class {
+      scene = new Group();
+      appliedBackground = { id: "starry", clearColor: 0, failure: null, defaultAlsoFailed: false };
+      setPhotoBackdrop = (backdrop: string) => void seen.backdrops.push(backdrop);
+      standOnTheEdge = () => void seen.cameras.push("edge");
+      setScenery = () => void (seen.sceneries += 1);
+      setAmbience = () => undefined;
+      setMood = () => undefined;
+      setWaving = () => undefined;
+      mode = () => "full";
+      resize = () => undefined;
+      frame = () => undefined;
+      render = () => void (seen.drawn += 1);
+    },
+  };
+});
+
+vi.mock("../src/avatar", async () => {
+  const { Group } = await vi.importActual<typeof import("three")>("three");
+  return {
+    Avatar: class {
+      root = new Group();
+      vrm: unknown = null;
+      isReady = true;
+      hasModel = false;
+      isNapping = false;
+      constructor() {
+        seen.avatars.push(this);
+      }
+      reserveLoad = () => 1;
+      isCurrentLoad = () => true;
+      loadFromUrl = async () => (this.hasModel = true);
+      isWaving = () => false;
+      headHeight = () => 1.4;
+      bodyHeight = () => 1.6;
+      verticalExtent = () => ({ bottom: 0, top: 1.7 });
+      hasClip = () => false;
+      loadClip = async () => undefined;
+      canShowMoves = () => false;
+      triggerGesture = () => true;
+      setState = () => undefined;
+      setMouth = () => undefined;
+      setFeeling = () => undefined;
+      setSpeech = () => undefined;
+      stopSpeechMotion = () => undefined;
+      stopMove = () => undefined;
+      settleInIdle = () => undefined;
+      releasePose = () => undefined;
+      update = () => undefined;
+    },
+  };
+});
+
+const direction = vi.hoisted(() => ({ ticks: 0, commands: [] as string[] }));
+vi.mock("../src/directorpanel", () => ({
+  wireDirection: () => ({
+    tick: () => void (direction.ticks += 1),
+    command: (text: string) => direction.commands.push(text) > 0 && text === "walk around",
+    halt: vi.fn(), figureLoaded: vi.fn(), viewChanged: vi.fn(), motionChanged: vi.fn(), cameraTouched: vi.fn(),
+  }),
+}));
+vi.mock("../src/helper/setup", () => ({ setupJobHelper: () => ({ connectionChanged: vi.fn() }) }));
+vi.mock("../src/together/panel", () => ({
+  setupTogether: () => ({
+    filmAudible: () => false, holdFilm: () => ({ release: vi.fn() }), personSaid: vi.fn(), interrupt: vi.fn(), followSpeech: vi.fn(), animate: vi.fn(), close: vi.fn(),
+  }),
+}));
+vi.mock("../src/mirror/controls", () => ({
+  setupStream: () => ({ tick: vi.fn(), spoke: vi.fn(), replyStarted: vi.fn(), clearCaption: vi.fn(), characterHidden: vi.fn(), switchOff: vi.fn(), closePanel: vi.fn() }),
+}));
+
+class FakeRecognition {
+  start(): void {}
+  stop(): void {}
+  abort(): void {}
+}
+
+class FakeAudioContext {
+  state = "running";
+  destination = {};
+  resume = async () => undefined;
+  close = async () => undefined;
+  createAnalyser = () => ({ fftSize: 0, connect: () => undefined, getFloatTimeDomainData: () => undefined });
+  createGain = () => ({ gain: { value: 1 }, connect: () => undefined });
+}
+
+const SERVER = "https://brain.example";
+const CHAT: MovedChat = { messages: [{ role: "user", content: "hello" }, { role: "assistant", content: "hi there" }], listens: true, isMuted: false, model: "", key: null };
+const FRAMES_MS = 200;
+
+let dom: ReturnType<typeof installFakeDom>;
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.useFakeTimers();
+  dom = installFakeDom();
+  Object.assign(seen, { mics: [], micFailure: null, drawn: 0, frames: 0, backdrops: [], cameras: [], sceneries: 0, avatars: [], requests: [] });
+  Object.assign(direction, { ticks: 0, commands: [] });
+  for (const id of ["exited", "pet-away", "pet-panel", "pet-toggle"]) dom.element(id).hidden = true;
+  localStorage.setItem("artybox.base-url", SERVER);
+  localStorage.setItem("artybox.status-badge", "0");
+  vi.stubGlobal("AudioContext", FakeAudioContext);
+  vi.stubGlobal("ResizeObserver", class { observe(): void {} });
+  vi.stubGlobal("requestAnimationFrame", (callback: (now: number) => void) => {
+    seen.frames += 1;
+    return setTimeout(() => callback(performance.now()), 16);
+  });
+  vi.stubGlobal("cancelAnimationFrame", (handle: ReturnType<typeof setTimeout>) => clearTimeout(handle));
+  vi.stubGlobal("fetch", async (url: unknown, init?: RequestInit) => {
+    if (!String(url).endsWith("/chat/completions")) return new Response("{}", { status: 404 });
+    const body = JSON.parse(String(init?.body)) as { model: string; messages: { content: string }[] };
+    const headers = init?.headers as Record<string, string>;
+    seen.requests.push({ model: body.model, messages: body.messages, key: headers.Authorization ?? null });
+    return new Response('data: {"choices":[{"delta":{"content":"Yes."}}]}\n\ndata: [DONE]\n\n', { headers: { "content-type": "text/event-stream" } });
+  });
+});
+
+afterEach(async () => {
+  await vi.advanceTimersByTimeAsync(FRAMES_MS);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+async function boot({ view = "", isChatHere = true, keepsKeys = true }: { view?: string; isChatHere?: boolean; keepsKeys?: boolean } = {}) {
+  const events: string[] = [];
+  const reports: PetReport[] = [];
+  const answers: { chat?: MovedChat; problem?: string }[] = [];
+  let command: (given: ChatCommand) => void = () => undefined;
+  let look: (given: PetLook) => void = () => undefined;
+  const ask = vi.fn(() => null as string | null);
+  const settings = { switches: { isOpen: false, walks: false, naps: false, letsClicksThrough: false, fades: false }, size: "normal", limits: [], unavailable: [], problem: "" };
+  dom.window.location.search = view;
+  for (const id of ["health", "health-panel", "handsfree", "captions", "notice"]) Object.assign(dom.element(id), { getBoundingClientRect: () => ({ x: 0, y: 0, width: 10, height: 10 }) });
+  Object.assign(dom.window, {
+    SpeechRecognition: FakeRecognition,
+    ArtyBoxShell: { ask, openServer: async () => (events.push("server opened"), null), saveKey: async () => keepsKeys },
+    ArtyBoxPet: {
+      isChatHere: async () => isChatHere,
+      ready: async () => void events.push("ready"),
+      answer: async (_id: number, result: { chat?: MovedChat; problem?: string }) => void answers.push(result),
+      report: async (report: PetReport) => void reports.push(report),
+      read: async () => settings,
+      change: async () => settings,
+      onChat: (listener: typeof command) => void (command = listener),
+      onLook: (listener: typeof look) => void (look = listener),
+      onSettings: () => undefined,
+    },
+  });
+  await import("../src/main");
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(dom.document.body.dataset.ready).toBe("true");
+  const tell = async (given: ChatCommand): Promise<{ chat?: MovedChat; problem?: string } | undefined> => {
+    answers.length = 0;
+    command(given);
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+    return answers[0];
+  };
+  const say = async (text: string): Promise<void> => {
+    dom.element("message").value = text;
+    dom.element("composer").dispatch("submit");
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+  };
+  const isDrawing = async (): Promise<boolean> => {
+    const before = seen.drawn;
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+    return seen.drawn > before;
+  };
+  const isResting = async (): Promise<boolean> => {
+    const before = seen.frames;
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+    return seen.frames === before;
+  };
+  return { events, reports, ask, tell, say, isDrawing, isResting, look: (given: PetLook) => look(given) };
+}
+
+const openMics = (): number => seen.mics.filter((mic) => mic.open).length;
+
+describe("the full window beside the pet", () => {
+  it("hands over a chat without the microphone open, then rests", async () => {
+    const page = await boot();
+    expect(page.events).toEqual(["server opened", "ready"]);
+    expect(dom.element("pet-toggle").hidden).toBe(false);
+    dom.element("handsfree").click();
+    await page.say("how are you");
+    expect(openMics()).toBe(1);
+    const answer = await page.tell({ kind: "take", id: 1 });
+    expect(openMics()).toBe(0);
+    expect(answer?.chat?.listens).toBe(true);
+    expect(answer?.chat?.messages[0]).toEqual({ role: "user", content: "how are you" });
+    expect([dom.element("pet-away").hidden, dom.element("exited").hidden]).toEqual([false, true]);
+    expect(await page.isDrawing()).toBe(false);
+    await page.say("still there?");
+    dom.element("handsfree").click();
+    expect([seen.requests.length, dom.element("bottom").inert]).toEqual([1, true]);
+  });
+
+  it("takes the chat back with its history, sound and microphone", async () => {
+    const page = await boot({ isChatHere: false });
+    expect([dom.element("pet-away").hidden, await page.isDrawing(), await page.isResting()]).toEqual([false, false, true]);
+    expect(await page.tell({ kind: "give", id: 1, chat: { ...CHAT, model: "other-model" }, isShown: true })).toEqual({});
+    expect([dom.element("pet-away").hidden, openMics(), await page.isDrawing()]).toEqual([true, 1, true]);
+    await page.say("go on");
+    expect(seen.requests[0].messages.map(({ content }) => content)).toEqual(["hello", "hi there", "go on"]);
+    expect(seen.requests[0].model).toBe("other-model");
+  });
+
+  it("keeps the chat even when the microphone does not come back", async () => {
+    const page = await boot({ isChatHere: false });
+    seen.micFailure = "NotReadableError";
+    expect(await page.tell({ kind: "give", id: 1, chat: CHAT, isShown: true })).toEqual({});
+    expect([dom.element("pet-away").hidden, dom.element("health").dataset.status]).toEqual([true, "trouble"]);
+  });
+
+  it("does not listen while it is hidden", async () => {
+    const page = await boot({ isChatHere: false });
+    dom.document.hidden = true;
+    expect(await page.tell({ kind: "give", id: 1, chat: CHAT, isShown: false })).toEqual({});
+    expect(openMics()).toBe(0);
+  });
+
+  it("carries on with its own chat when the move was called off", async () => {
+    const page = await boot();
+    dom.element("handsfree").click();
+    await page.say("one");
+    await page.tell({ kind: "take", id: 1 });
+    await page.tell({ kind: "carry-on" });
+    expect([dom.element("pet-away").hidden, openMics()]).toEqual([true, 1]);
+    await page.say("two");
+    expect(seen.requests.at(-1)!.messages[0].content).toBe("one");
+  });
+
+  it("asks nothing while the chat is elsewhere", async () => {
+    const away = await boot({ isChatHere: false });
+    expect(away.ask).not.toHaveBeenCalled();
+    vi.resetModules();
+    const here = await boot();
+    expect(here.ask).toHaveBeenCalled();
+  });
+
+  it("passes on a key the computer could not keep", async () => {
+    const page = await boot({ isChatHere: false, keepsKeys: false });
+    await page.tell({ kind: "give", id: 1, chat: { ...CHAT, listens: false, key: "made-up-key" }, isShown: true });
+    await page.say("go on");
+    expect(seen.requests[0].key).toBe("Bearer made-up-key");
+    expect((await page.tell({ kind: "take", id: 2 }))?.chat?.key).toBe("made-up-key");
+  });
+});
+
+describe("the pet's own page", () => {
+  const PET = { view: "?view=pet", isChatHere: false };
+
+  it("draws nothing until it has the chat, then only the character", async () => {
+    const page = await boot(PET);
+    expect(dom.document.body.dataset.view).toBe("pet");
+    expect(await page.isDrawing()).toBe(false);
+    expect(await page.tell({ kind: "give", id: 1, chat: CHAT, isShown: true })).toEqual({});
+    expect([await page.isDrawing(), openMics()]).toEqual([true, 1]);
+    expect([seen.backdrops, seen.cameras, seen.sceneries, direction.ticks]).toEqual([["clear"], ["edge"], 0, 0]);
+    expect(page.ask).not.toHaveBeenCalled();
+  });
+
+  it("refuses the chat when it cannot listen, and closes the microphone", async () => {
+    const page = await boot(PET);
+    seen.micFailure = "NotAllowedError";
+    expect(await page.tell({ kind: "give", id: 1, chat: CHAT, isShown: true })).toEqual({ problem: "The microphone is blocked." });
+    expect([openMics(), await page.isDrawing()]).toEqual([0, false]);
+  });
+
+  it("takes over a muted chat muted", async () => {
+    const page = await boot(PET);
+    await page.tell({ kind: "give", id: 1, chat: { ...CHAT, listens: false, isMuted: true }, isShown: true });
+    expect((await page.tell({ kind: "take", id: 2 }))?.chat).toMatchObject({ isMuted: true, listens: false });
+  });
+
+  it("fades and naps as it is told, but leaves its light clear", async () => {
+    const page = await boot(PET);
+    await page.tell({ kind: "give", id: 1, chat: CHAT, isShown: true });
+    page.look({ activity: "nap", direction: 0, opacity: 0.25 });
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+    expect([dom.element("stage").style.opacity, dom.element("health").style.opacity]).toEqual(["0.25", undefined]);
+    expect(seen.avatars[0].isNapping).toBe(true);
+  });
+
+  it("reports talking, reduced motion and its solid parts", async () => {
+    localStorage.setItem("artybox.reduced-motion", "1");
+    const page = await boot(PET);
+    await page.tell({ kind: "give", id: 1, chat: { ...CHAT, listens: false }, isShown: true });
+    expect(page.reports.at(-1)).toMatchObject({ isTalking: false, isMotionReduced: true, solid: Array(5).fill({ x: 0, y: 0, width: 10, height: 10 }) });
+    dom.element("message").value = "hello";
+    dom.element("composer").dispatch("submit");
+    expect(page.reports.at(-1)?.isTalking).toBe(true);
+  });
+
+  it("sends words that would move the character in the full window to the brain", async () => {
+    const page = await boot(PET);
+    await page.tell({ kind: "give", id: 1, chat: { ...CHAT, listens: false }, isShown: true });
+    await page.say("walk around");
+    expect([direction.commands, seen.requests.length]).toEqual([[], 1]);
+  });
+});

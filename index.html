@@ -38,6 +38,7 @@
         <button type="button" id="stream-toggle" aria-expanded="false" aria-controls="stream-panel">Stream</button>
         <button type="button" id="together-toggle" aria-expanded="false" aria-controls="together">Together</button>
         <button type="button" id="connection">Connection</button>
+        <button type="button" id="pet-toggle" aria-expanded="false" aria-controls="pet-panel" hidden>Desktop pet</button>
         <label class="check"><input type="checkbox" id="status-badge-setting" /> Status badge</label>
         <button type="button" id="photo-open">Photo mode</button>
         <button type="button" id="room-view" hidden>Put me in your room</button>
@@ -82,6 +83,21 @@
     <div id="status-badge" class="status-badge" aria-hidden="true" hidden></div>
     <section id="stream-panel" class="addons" role="region" aria-label="Stream output" hidden></section>
     <section id="gestures-panel" class="addons" role="region" aria-label="Moves" hidden></section>
+
+    <section id="pet-panel" class="addons" role="region" aria-label="Desktop pet" hidden>
+      <div id="pet-choices" class="pet-choices">
+        <p class="addons-note">The pet is a small see-through window with only the character. The chat moves into it, and comes back when you close it. It listens and speaks through the same microphone and speaker as this window: the ones your system uses.</p>
+        <label class="check"><input type="checkbox" id="pet-open" /> Show the pet</label>
+        <label class="check"><input type="checkbox" id="pet-walks" /> Walk along the taskbar</label>
+        <label class="check"><input type="checkbox" id="pet-naps" /> Nap when the computer is left alone</label>
+        <label class="check"><input type="checkbox" id="pet-clicks" /> Let clicks pass through</label>
+        <label class="check"><input type="checkbox" id="pet-fades" /> Fade when the mouse comes near</label>
+        <label class="check">Size <select id="pet-size"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select></label>
+        <p class="addons-note">Drag the pet to move it. While clicks pass through it cannot be dragged. Reduce motion keeps it from walking.</p>
+        <div id="pet-limits" class="addons-note"></div>
+        <p id="pet-problem" class="addons-status" role="alert" hidden></p>
+      </div>
+    </section>
 
     <main class="bottom" id="bottom">
       <p id="notice" class="notice" role="alert" hidden></p>
@@ -168,6 +184,15 @@
         <h1>You left ArtyBox</h1>
         <p>The conversation stopped, the voice is silent and the microphone is released.</p>
         <button type="button" id="reenter">Come back in</button>
+      </div>
+    </section>
+
+    <section id="pet-away" class="exited" hidden>
+      <div>
+        <h1>The chat is with the pet</h1>
+        <p>This window rests: it does not listen, speak or draw.</p>
+        <div id="pet-away-choices"></div>
+        <button type="button" id="pet-return">Bring the chat back here</button>
       </div>
     </section>
 

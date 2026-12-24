@@ -241,6 +241,10 @@ label.check:has(select) { padding: 0; background: none; border: 0; }
   background: #05060f;
 }
 
+.pet-choices { display: grid; gap: 0.5rem; justify-items: start; text-align: left; }
+#pet-away { overflow: auto; padding: 1rem; }
+#pet-away-choices .pet-choices { max-width: 26rem; margin: 1rem auto; }
+
 .status-badge {
   position: fixed;
   top: 0;
@@ -510,3 +514,14 @@ body[data-room="ar"] :is(#camera-controls, #camera-toggle, #stream-toggle, #room
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+html:has(body[data-view="pet"]), body[data-view="pet"] { background: transparent; }
+body[data-view="pet"] { app-region: drag; }
+body[data-view="pet"] > :not(#stage, #portrait, #bar, #health-panel, #bottom) { display: none !important; }
+body[data-view="pet"] #portrait { background: transparent; }
+body[data-view="pet"] #bar { left: auto; padding: 0.4rem; background: none; }
+body[data-view="pet"] #bar > :not(.title), body[data-view="pet"] .title > :not(#health) { display: none !important; }
+body[data-view="pet"] #health, body[data-view="pet"] #health-panel, body[data-view="pet"] #bottom > * { app-region: no-drag; }
+body[data-view="pet"] #health-panel { top: 3.4rem; left: 0.4rem; right: 0.4rem; width: auto; max-height: 45vh; overflow: auto; font-size: 0.8rem; }
+body[data-view="pet"] #bottom > :not(#captions, #notice, #handsfree) { display: none !important; }
+body[data-view="pet"]:not(:has(#health[aria-expanded="true"])) #bottom { display: none; }
