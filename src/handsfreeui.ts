@@ -22,13 +22,14 @@ export interface HandsFreeButtonDeps extends PageHooks {
 
 export interface HandsFreeSwitch {
   isOn(): boolean;
+  on(): Promise<boolean>;
   off(): void;
   skipFilmLine(): void;
 }
 
 export function setupHandsFree(deps: HandsFreeButtonDeps): HandsFreeSwitch {
   const Recognition = recognitionConstructor();
-  if (!Recognition) return { isOn: () => false, off: () => undefined, skipFilmLine: () => undefined };
+  if (!Recognition) return { isOn: () => false, on: async () => false, off: () => undefined, skipFilmLine: () => undefined };
   const handsFree = new HandsFree({
     ...deps,
     createMic: () => new BrowserMic(),
@@ -41,19 +42,23 @@ export function setupHandsFree(deps: HandsFreeButtonDeps): HandsFreeSwitch {
     },
   });
   const off = (): void => handsFree.stop();
+  const on = async (): Promise<boolean> => {
+    if (document.hidden) return false;
+    deps.unlockAudio();
+    deps.note.hidden = true;
+    localStorage.setItem(NOTE_SEEN_KEY, "1");
+    await handsFree.start();
+    return handsFree.isOn();
+  };
   deps.button.hidden = false;
   deps.note.hidden = localStorage.getItem(NOTE_SEEN_KEY) !== null;
   deps.button.addEventListener("click", () => {
     if (handsFree.isOn()) return off();
-    if (document.hidden) return;
-    deps.unlockAudio();
-    deps.note.hidden = true;
-    localStorage.setItem(NOTE_SEEN_KEY, "1");
-    void handsFree.start();
+    void on();
   });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) off();
   });
   window.addEventListener("pagehide", off);
-  return { isOn: () => handsFree.isOn(), off, skipFilmLine: () => handsFree.skipFilmLine() };
+  return { isOn: () => handsFree.isOn(), on, off, skipFilmLine: () => handsFree.skipFilmLine() };
 }

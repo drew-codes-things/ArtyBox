@@ -42,3 +42,8 @@ test("no look can loosen the page's locks", () => {
     { contextIsolation: true, sandbox: true, nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, navigateOnDragDrop: false, preload: "preload.cjs" },
   );
 });
+
+test("a window has the common session unless it is given its own", () => {
+  assert.equal("partition" in lockedOptions({}, "preload.cjs").webPreferences, false);
+  assert.equal(lockedOptions({}, "preload.cjs", "pet").webPreferences.partition, "pet");
+});

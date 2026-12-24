@@ -61,6 +61,17 @@ export function fullLengthFraming(bottomY: number, topY: number, fovDegrees: num
   return { lookY: (bottomY + topY) / 2 - (windowCentre - 0.5) * visibleHeight, distance };
 }
 
+const EDGE_TOP_INSET = 0.12;
+const EDGE_BOTTOM_INSET = 0.02;
+const EDGE_WIDTH_SHARE = 0.5;
+
+export function edgeFraming(bottomY: number, topY: number, fovDegrees: number, aspect: number): FullLengthFraming {
+  const height = topY - bottomY;
+  const visibleHeight = Math.max(height / (1 - EDGE_TOP_INSET - EDGE_BOTTOM_INSET), (EDGE_WIDTH_SHARE * height) / aspect);
+  const halfFov = (fovDegrees / 2) * (Math.PI / 180);
+  return { lookY: bottomY + (0.5 - EDGE_BOTTOM_INSET) * visibleHeight, distance: visibleHeight / 2 / Math.tan(halfFov) };
+}
+
 export function fullLengthDistance(bodyHeight: number, fovDegrees: number, aspect: number): number {
   return fullLengthFraming(0, bodyHeight, fovDegrees, aspect).distance;
 }

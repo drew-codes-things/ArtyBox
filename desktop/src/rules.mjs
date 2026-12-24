@@ -93,6 +93,10 @@ export function shellPage(host) {
   return `${SCHEME}://${host}/`;
 }
 
+export function petPage() {
+  return `${shellPage(APP_HOST)}?view=pet`;
+}
+
 export function isShellPage(address, host = APP_HOST) {
   const url = parse(address);
   return url !== null && url.protocol === `${SCHEME}:` && url.host === host && url.username === "" && url.password === "";

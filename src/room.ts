@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { BackgroundHost, applyBackground, type AppliedBackground, type BackgroundFrame, type BackgroundId } from "./backgrounds";
-import { avatarClearDistance, closeUpFraming, easeBetween, fullLengthFraming, stepWaveEase } from "./framing";
+import { avatarClearDistance, closeUpFraming, easeBetween, edgeFraming, fullLengthFraming, stepWaveEase } from "./framing";
 import { visibleArea } from "./visiblearea";
 import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type CameraPose, type OrbitState } from "./orbit";
 import { takePicture, type PhotoBackdrop } from "./photo";
@@ -56,6 +56,7 @@ export class Room {
   private spot: Spot = { x: 0, z: 0 };
   private topInset = 0;
   private passthrough = false;
+  private isOnEdge = false;
   private readonly backgroundFrame: BackgroundFrame = { clock: 0, delta: 0, ambience: 0, reduced: false };
   appliedBackground!: AppliedBackground;
 
@@ -119,6 +120,12 @@ export class Room {
 
   setCameraMode(mode: CameraMode): void {
     this.orbit = { ...this.orbit, zoom: mode === "close" ? CLOSE_ZOOM : FULL_ZOOM };
+  }
+
+  standOnTheEdge(): void {
+    this.isOnEdge = true;
+    this.setCameraMode("full");
+    this.snapCamera();
   }
 
   mode(): CameraMode {
@@ -214,7 +221,7 @@ export class Room {
 
   private orbitPose(): CameraPose {
     const closeUp = closeUpFraming(this.focusHeight, this.bodyHeight, FOV, this.camera.aspect);
-    const full = fullLengthFraming(this.footY, this.topY, FOV, this.camera.aspect);
+    const full = (this.isOnEdge ? edgeFraming : fullLengthFraming)(this.footY, this.topY, FOV, this.camera.aspect);
     return cameraPose(
       { lookY: closeUp.lookY, distance: easeBetween(closeUp.distance, closeUp.waveDistance, this.waveEase), rise: closeUp.cameraY - closeUp.lookY },
       { lookY: full.lookY, distance: full.distance, rise: 0 },

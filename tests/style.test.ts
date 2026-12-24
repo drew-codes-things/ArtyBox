@@ -196,3 +196,30 @@ describe("job helper", () => {
     expect(main.match(/jobHelper\?\.connectionChanged\(\);/g)).toHaveLength(4);
   });
 });
+
+describe("the pet's window", () => {
+  const PET = 'body[data-view="pet"]';
+  const rules = [...CSS.matchAll(/(?:^|\n)(body\[data-view="pet"\][^{]*)\{([^}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
+  const hiding = rules.filter(({ body }) => /display:\s*none/.test(body)).map(({ selector }) => selector);
+  const underClosedLight = hiding.filter((selector) => selector.includes('#health[aria-expanded="true"]'));
+
+  it("hides the microphone button only while no microphone is open", () => {
+    expect(underClosedLight).toEqual([`${PET}:not(:has(#health[aria-expanded="true"])) :is(#captions, #handsfree[data-state="off"])`]);
+    const others = hiding.filter((selector) => !underClosedLight.includes(selector));
+    for (const selector of others) expect(selector.replace(/:not\([^()]*\)/g, "")).not.toMatch(/#handsfree|#bottom(?! >)/);
+    expect(others).toContain(`${PET} #bottom > :not(#notice, #captions, #composer, #handsfree, .helper, .sr-only)`);
+  });
+
+  it("marks every state with an open microphone and keeps the mark at the lower edge", () => {
+    expect(ruleBody(`${PET} #handsfree`)).toMatch(/order:\s*1;\s*flex:\s*none/);
+    expect(ruleBody(`${PET} #handsfree:not([data-state="off"])`)).toMatch(/background:\s*var\(--panel-solid\)/);
+    expect(ruleBody(`${PET} #handsfree:not([data-state="off"])::before`)).toMatch(/content:.*color:\s*var\(--danger\)/);
+    expect(ruleBody(`${PET} #bottom`)).toMatch(/justify-content:\s*flex-end;\s*overflow:\s*hidden/);
+  });
+
+  it("shows words that were not sent and jobs that wait, without the light", () => {
+    expect(hiding).toContain(`${PET} #composer:not(:has(#message:not(:placeholder-shown)))`);
+    expect(hiding).toContain(`${PET} .helper:is([data-waiting="0"], :not([data-waiting]))`);
+    expect(ruleBody(`${PET} .helper`)).toMatch(/position:\s*static;\s*visibility:\s*visible/);
+  });
+});

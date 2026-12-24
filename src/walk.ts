@@ -12,7 +12,7 @@ export const MAX_HEADING = Math.PI / 3;
 const WANDER_STOPS = 4;
 const TURN_SMOOTHING = 4;
 const HEADING_SETTLED = 0.002;
-const STRIDE_RADIANS_PER_METRE = 14;
+export const STRIDE_RADIANS_PER_METRE = 14;
 const HIP_SWING = 0.28;
 const KNEE_BEND = 0.45;
 

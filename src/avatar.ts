@@ -51,6 +51,8 @@ const SHIFT_HIPS_ROLL = 0.025;
 const SHIFT_SPINE_COUNTER = 0.015;
 const SHIFT_CHEST_COUNTER = 0.01;
 const SHIFT_HEAD_COUNTER = 0.012;
+const NAP_HEAD_DROP = 0.38;
+const NAP_CHEST_DROP = 0.06;
 const MIN_BODY_SCALE = 0.5;
 const MOUTH_SHAPES = ["aa", "ih", "ou", "ee", "oh"] as const;
 const PHOTO_WAVE_PROGRESS = 0.5;
@@ -111,6 +113,7 @@ export class Avatar {
   lookYaw = 0;
   bodyMotionStrength = 1;
   bodyHeld = false;
+  isNapping = false;
   onReadyChange: () => void = () => undefined;
 
   private readonly itemBlobs = new WeakMap<THREE.Object3D, Blob>();
@@ -790,11 +793,12 @@ export class Avatar {
     }
     this.blinkAge += deltaSeconds;
     const progress = this.blinkAge / BLINK_DURATION_S;
-    expressions.setValue("blink", progress <= 1 ? bell(progress) : 0);
+    const blink = progress <= 1 ? bell(progress) : 0;
+    expressions.setValue("blink", this.isNapping ? 1 : blink);
   }
 
   private updateGlance(deltaSeconds: number): void {
-    const allowed = !this.reducedMotion && this.state !== "speaking";
+    const allowed = !this.reducedMotion && !this.isNapping && this.state !== "speaking";
     if (!allowed) {
       this.glanceTarget.set(0, 0);
     } else if (this.glanceHold > 0) {
@@ -861,6 +865,10 @@ export class Avatar {
     const head = target.rotations.get("head")!;
     head.y += this.glance.x + this.lookYaw;
     head.x += this.glance.y;
+    if (this.isNapping) {
+      head.x += NAP_HEAD_DROP;
+      target.rotations.get("chest")!.x += NAP_CHEST_DROP;
+    }
     if (this.state === "thinking") {
       head.x += -0.05;
       head.z += 0.04;

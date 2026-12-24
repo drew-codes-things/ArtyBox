@@ -1,13 +1,14 @@
 export class Microphone {
   #isOn = false;
-  #isEnding = false;
+  #ending = null;
   #hasInnerFrame = false;
   #contents = null;
 
-  constructor({ isShown, onChange, onPageEnded }) {
+  constructor({ isShown, onChange, onPageEnded, onPageLost = () => undefined }) {
     this.isShown = isShown;
     this.onChange = onChange;
     this.onPageEnded = onPageEnded;
+    this.onPageLost = onPageLost;
   }
 
   watch(contents) {
@@ -26,7 +27,7 @@ export class Microphone {
   }
 
   mayStart() {
-    return this.isShown() && !this.#hasInnerFrame && !this.#isEnding;
+    return this.isShown() && !this.#hasInnerFrame && this.#ending === null;
   }
 
   started() {
@@ -34,17 +35,28 @@ export class Microphone {
   }
 
   endPageThatHadIt() {
-    if (!this.#isOn || this.#isEnding || this.#contents.isDestroyed()) return;
-    this.#isEnding = true;
+    return this.#isOn ? this.endPage() : Promise.resolve();
+  }
+
+  endPage() {
+    if (this.#ending !== null) return this.#ending.promise;
+    if (this.#contents.isDestroyed()) return Promise.resolve();
+    this.#ending = Promise.withResolvers();
     this.#contents.forcefullyCrashRenderer();
+    return this.#ending.promise;
   }
 
   #processGone() {
     this.#show(false);
-    if (!this.#isEnding) return;
-    this.#isEnding = false;
+    if (this.#ending === null) {
+      this.onPageLost();
+      return;
+    }
+    const { resolve } = this.#ending;
+    this.#ending = null;
     this.onPageEnded();
     this.#contents.reload();
+    resolve();
   }
 
   #show(isOn) {

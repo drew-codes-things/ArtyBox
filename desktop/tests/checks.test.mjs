@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { connectBridge } from "../src/bridge.mjs";
-import { checkedAnswer, checkedKey, checkedOrigin, checkedQuestion, MAX_ADDRESS, MAX_KEY, MAX_QUESTION } from "../src/checks.mjs";
+import { checkedAnswer, checkedChat, checkedKey, checkedOrigin, checkedPetChange, checkedPetReport, checkedQuestion, checkedStored, MAX_ADDRESS, MAX_CHAT_MESSAGES, MAX_CHAT_TEXT, MAX_KEY, MAX_MODEL, MAX_QUESTION, MAX_SOLID_BOXES, MAX_STORED_ENTRIES, MAX_STORED_TEXT } from "../src/checks.mjs";
 
 const NOT_TEXT = [undefined, null, 7, {}, ["https://a.example"], true];
 
@@ -109,4 +109,40 @@ test("a question always gets a reply, so the page never hangs", async () => {
   const failed = { senderFrame: broken.mainFrame };
   await assert.rejects(broken.handlers["shell:ask"](failed, "Address?", ""));
   assert.equal(failed.returnValue, null);
+});
+
+test("a moved chat keeps only what it needs and refuses anything odd", () => {
+  const message = { role: "user", content: "hi" };
+  const chat = { messages: [message, { role: "assistant", content: "yes", passedOn: true }], listens: true, isMuted: false, model: "arty", key: null };
+  assert.deepEqual(checkedChat({ ...chat, messages: [{ ...message, extra: 1 }, chat.messages[1]], more: 1 }), chat);
+  const odd = [null, {}, { messages: "x" }, { listens: 1 }, { isMuted: "no" }, { model: 5 }, { key: 7 }, { messages: [{ role: "system", content: "x" }] }, { messages: [{ role: "user" }] }, { messages: Array(MAX_CHAT_MESSAGES + 1).fill(message) }];
+  for (const change of odd) assert.throws(() => checkedChat(change && Object.keys(change).length > 0 ? { ...chat, ...change } : change));
+});
+
+test("a pet report holds two answers and a few boxes", () => {
+  const box = { x: 1, y: 2, width: 3, height: 4 };
+  const report = { isTalking: true, isMotionReduced: false, solid: [box] };
+  assert.deepEqual(checkedPetReport({ ...report, solid: [{ ...box, more: 1 }] }), report);
+  for (const change of [{ isTalking: 1 }, { isMotionReduced: null }, { solid: {} }, { solid: [null] }, { solid: [{ ...box, x: NaN }] }, { solid: Array(MAX_SOLID_BOXES + 1).fill(box) }]) assert.throws(() => checkedPetReport({ ...report, ...change }));
+  assert.throws(() => checkedPetReport(null));
+});
+
+test("only known pet settings can be changed", () => {
+  assert.deepEqual(checkedPetChange("walks", true), { walks: true });
+  assert.deepEqual(checkedPetChange("size", "large"), { size: "large" });
+  for (const [name, value] of [["walks", 1], ["bounds", true], ["size", "huge"], ["size", "toString"], ["size", true], ["__proto__", true]]) assert.throws(() => checkedPetChange(name, value));
+});
+
+test("what a page stored is a few short names with text", () => {
+  assert.deepEqual(checkedStored({ "artybox.portrait": "1", "artybox.model": "" }), { "artybox.portrait": "1", "artybox.model": "" });
+  const crowd = Object.fromEntries(Array.from({ length: MAX_STORED_ENTRIES + 1 }, (_none, index) => [`name ${index}`, ""]));
+  for (const odd of [null, undefined, "x", ["x"], { a: 1 }, { a: "x".repeat(MAX_STORED_TEXT + 1) }, crowd]) assert.throws(() => checkedStored(odd));
+});
+
+test("a moved chat has a limit for each message and for the model's name", () => {
+  const chat = (content, model) => ({ messages: [{ role: "user", content }], listens: false, isMuted: false, model, key: null });
+  const longest = chat("x".repeat(MAX_CHAT_TEXT), "m".repeat(MAX_MODEL));
+  assert.deepEqual(checkedChat(longest), longest);
+  assert.throws(() => checkedChat(chat("x".repeat(MAX_CHAT_TEXT + 1), "arty")), /longer than/);
+  assert.throws(() => checkedChat(chat("hi", "m".repeat(MAX_MODEL + 1))), /longer than/);
 });

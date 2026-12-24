@@ -133,6 +133,7 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
     }
     bubbles.replaceChildren(...view.bubbles.map((text) => paragraph(text, "helper-bubble")));
     figure.setMood(view.mood);
+    root.dataset.waiting = String(waiting);
     badge.textContent = String(waiting);
     badge.setAttribute("aria-label", `${waiting} waiting for you. Show the list`);
     panel.replaceChildren(...view.jobs.map((text) => paragraph(text)));

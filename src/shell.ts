@@ -45,6 +45,15 @@ export class ShellSession implements KeyValueStore {
     return this.notKept ? CHAT_AND_KEY_LOST_ON_HIDE_NOTICE : CHAT_LOST_ON_HIDE_NOTICE;
   }
 
+  unkeptKey(): string | null {
+    return this.notKept ? this.getItem(STORED_API_KEY_KEY) : null;
+  }
+
+  takeUnkeptKey(key: string): void {
+    this.values.set(STORED_API_KEY_KEY, key);
+    this.notKept = true;
+  }
+
   getItem(key: string): string | null {
     return this.values.get(key) ?? null;
   }

@@ -79,6 +79,11 @@ import type { ChatMessage } from "./brain";
 import { sampleLights } from "./mirror/lights";
 import { MixedReality } from "./mixed/session";
 import { keepFocus, offerRoomView, wireRoomView } from "./mixed/setup";
+import { PetBody } from "./pet/body";
+import { isPetView, petBridge, type MovedChat } from "./pet/bridge";
+import { connectChat, untilShown } from "./pet/chatlink";
+import { PetReporter, solidBoxes } from "./pet/reporter";
+import { setupPetSettings, type PetSettingsPanel } from "./pet/settings";
 
 const REDUCED_MOTION_KEY = "artybox.reduced-motion";
 const PORTRAIT_KEY = "artybox.portrait";
@@ -88,6 +93,8 @@ const FACE_GUESS_KEY = "artybox.face-guess";
 const HOSTED = import.meta.env.VITE_ARTYBOX_HOSTED === "1";
 const AUTH_MODE = authMode(HOSTED, window.location.search);
 const SHELL = HOSTED ? null : shellBridge(window as unknown as Record<string, unknown>);
+const PET_BRIDGE = SHELL ? petBridge(window as unknown as Record<string, unknown>) : null;
+const IS_PET = isPetView(PET_BRIDGE, window.location.search);
 const OWN_AVATARS = ownAvatarAllowance(AUTH_MODE, window as unknown as Record<string, unknown>);
 const BYTES_PER_MB = 1024 * 1024;
 const HOSTED_REFUSED_NOTICE = "Arty refused the key, so the character was not loaded.";
@@ -96,6 +103,7 @@ const CLIP_DIRECTORY = "/local-assets/clips";
 const CLIP_MANIFEST_URL = `${CLIP_DIRECTORY}/manifest.json`;
 const CLIP_NAMES = ["idle", "wave", "tilt", "bounce"] as const;
 const LITE_TICK_MS = 100;
+const NAP_FRAME_MS = 100;
 const MAX_FRAME_SECONDS = 0.1;
 const GREETING = "Hello, I'm Arty, how can I help you today?";
 const PLAIN_GREETING = "Hello, how can I help you today?";
@@ -112,6 +120,8 @@ const UNPLAYABLE_MOVE_NOTICE = "Not played: the character is busy, or the move i
 const PLAIN_NOTICE = "Plain chat server mode: the Arty-only extras are off.";
 const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type one if the server needs it.";
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
+const CHAT_NOT_HERE = "This window does not have the chat.";
+const PET_CANNOT_LISTEN = "The pet could not use the microphone.";
 const HELD_FILM_NOTICE = "Not sent: the file was audible, so this may be its sound. Press Send or Drop beside that line.";
 const HELD_SPEECH_NOTICE = "Not sent yet: that may include the reply's own voice or be cut short. Check the message box, then press Send.";
 const FORGOTTEN_NOTICE = "Connection forgotten. Use the Connection button to set a new one.";
@@ -216,10 +226,16 @@ let config: RoomConfig | null = null;
 let lastFrame = performance.now();
 let frameHandle = 0;
 let liteTimer = 0;
+let napTimer: ReturnType<typeof setTimeout> | undefined;
 let greeted = false;
 let modelSelection: ModelSelection | null = null;
 let modelListVersion = 0;
 let characterChanged = (): void => undefined;
+let isChatAway = IS_PET;
+let movedModel = "";
+let lastTakenChat: MovedChat | null = null;
+let petSettings: PetSettingsPanel | null = null;
+let cancelHold = (): void => undefined;
 let addons: AddonBrowser | null = null;
 
 const shellSession = SHELL ? new ShellSession(SHELL, () => localStorage.getItem(STORED_BASE_URL_KEY) ?? config?.baseUrl ?? "", () => showConnectionNotice(dom.notice.textContent)) : null;
@@ -240,6 +256,7 @@ function warnThatHidingLosesTheChat(): void {
 const PAGE_QUESTION_NOTICE = "Left your room because ArtyBox had a question for you that only the page can show.";
 
 function ask(message: string, initial = ""): string | null {
+  if (isChatAway || IS_PET) return null;
   mixed.leave(PAGE_QUESTION_NOTICE);
   return SHELL ? SHELL.ask(message, initial) : window.prompt(message, initial);
 }
@@ -271,6 +288,7 @@ const photo = new PhotoMode(
 );
 const reducedMotion = { value: storedFlag(REDUCED_MOTION_KEY, prefersReducedMotion()) };
 const portraitOnly = { value: storedFlag(PORTRAIT_KEY, false) };
+const petBody = new PetBody();
 const backgroundChoice: { value: BackgroundId } = { value: parseBackground(localStorage.getItem(BACKGROUND_KEY)) };
 
 const continuing = setupContinue({
@@ -305,6 +323,7 @@ function setState(state: AvatarState): void {
   dom.stop.hidden = !conversation.isBusy();
   continuing.changed();
   together?.followSpeech();
+  petReporter?.tell();
 }
 
 async function* recoverFromRefusedKey<Event>(source: AsyncIterable<Event>): AsyncGenerator<Event> {
@@ -345,7 +364,7 @@ function voiceKey(): string | null {
 }
 
 function askableOutfitIds(): string[] {
-  if (!stage || portraitOnly.value) return [];
+  if (!stage || portraitOnly.value || IS_PET) return [];
   return folderWardrobe.ids(stage.avatar.modelGeneration);
 }
 
@@ -505,7 +524,12 @@ const outfitAsk = new OutfitAsk(
 
 function frame(now: number): void {
   advance(now, true);
-  frameHandle = requestAnimationFrame(frame);
+  if (isNapping()) napTimer = setTimeout(() => frame(performance.now()), NAP_FRAME_MS);
+  else frameHandle = requestAnimationFrame(frame);
+}
+
+function isNapping(): boolean {
+  return IS_PET && petBody.look.activity === "nap";
 }
 
 function advance(now: number, draw: boolean): void {
@@ -518,7 +542,8 @@ function advance(now: number, draw: boolean): void {
     stage.avatar.setMouth(result.mouth);
     stage.avatar.setFeeling(result);
     if (!photo.active) {
-      direction.tick(deltaSeconds);
+      if (IS_PET) petBody.tick(stage.avatar, deltaSeconds);
+      else direction.tick(deltaSeconds);
       together?.animate(stage.avatar, stage.room, deltaSeconds, reducedMotion.value);
     }
     mixed.lookAtPerson(stage.avatar);
@@ -529,7 +554,7 @@ function advance(now: number, draw: boolean): void {
     stage.room.setWaving(stage.avatar.isWaving());
     stage.room.render(deltaSeconds, draw);
     showCameraMode(stage.room);
-    if (draw && !mixed.active) badge.frame(now, stage.avatar, stage.room.camera, dom.canvas);
+    if (draw && !mixed.active && !IS_PET) badge.frame(now, stage.avatar, stage.room.camera, dom.canvas);
   }
   streamOutput.tick();
 }
@@ -546,6 +571,7 @@ function showMouthSource(): void {
 
 function startLoops(): void {
   stopLoops();
+  if (!presence.inRoom) return;
   lastFrame = performance.now();
   if (portraitOnly.value) {
     liteTimer = window.setInterval(() => {
@@ -563,6 +589,7 @@ function stopLoops(): void {
   cancelAnimationFrame(frameHandle);
   badge.hide();
   window.clearInterval(liteTimer);
+  clearTimeout(napTimer);
 }
 
 async function loadClips(avatar: Avatar): Promise<void> {
@@ -593,7 +620,8 @@ function ensureStage(): Stage | null {
     const requested = backgroundChoice.value;
     const room = new Room(dom.canvas, reducedMotion.value, requested);
     if (room.appliedBackground.id !== requested) commitBackground(room.appliedBackground, requested);
-    room.setScenery(storedScenery(localStorage));
+    if (IS_PET) showOnlyTheCharacter(room);
+    else room.setScenery(storedScenery(localStorage));
     const avatar = new Avatar({ reducedMotion: reducedMotion.value });
     avatar.onReadyChange = () => {
       if (!avatar.isReady) mixed.characterChanging();
@@ -608,6 +636,11 @@ function ensureStage(): Stage | null {
     setPortraitMode(true);
     return null;
   }
+}
+
+function showOnlyTheCharacter(room: Room): void {
+  room.setPhotoBackdrop("clear", "");
+  room.standOnTheEdge();
 }
 
 function frameModel(active: Stage): void {
@@ -850,6 +883,7 @@ function selectAiModel(): void {
     if (config) dom.aiModel.value = config.model;
     return;
   }
+  movedModel = "";
   const name = dom.aiModel.selectedOptions[0]?.textContent || config.model;
   showAssistantName(name);
   showNotice(`Now talking to ${name}. Started a new conversation.`);
@@ -868,6 +902,7 @@ function applyReducedMotion(on: boolean): void {
     stage.room.reducedMotion = on;
   }
   direction.motionChanged();
+  petReporter?.tell();
 }
 
 const spoken = new SpokenBox(dom.message);
@@ -882,7 +917,7 @@ function canSend(): boolean {
 }
 
 const submit = presence.whenPresent((text: string): void => {
-  if (direction.command(text)) {
+  if (!IS_PET && direction.command(text)) {
     dom.message.value = "";
     return;
   }
@@ -980,7 +1015,7 @@ function setupComments(): Together {
   });
 }
 
-function setupVoiceSwitch(cancelHold: () => void): void {
+function setupVoiceSwitch(): void {
   handsFree = setupHandsFree({
     button: dom.handsFree,
     note: dom.handsFreeNote,
@@ -997,6 +1032,7 @@ function setupVoiceSwitch(cancelHold: () => void): void {
       else if (light.health.micProblem() === "muted") light.health.setMic(null);
     },
     onSwitch: (on) => {
+      petReporter?.tell();
       if (on) cancelHold();
       dom.ptt.disabled = on;
       if (on) return;
@@ -1107,17 +1143,22 @@ function setupPushToTalk(): () => void {
   };
 }
 
-function leaveRoom(): void {
+function quietDown(): void {
   mixed.leave();
   streamOutput.switchOff();
   streamOutput.closePanel();
   moves.closePanel();
+  petSettings?.close();
   together?.close();
   handsFree?.off();
   stopReply("exit");
   presence.leave();
   audio.stop();
   stopLoops();
+}
+
+function leaveRoom(): void {
+  quietDown();
   dom.exited.hidden = false;
   dom.reenter.focus();
 }
@@ -1130,6 +1171,71 @@ function enterRoom(): void {
   setState("listening");
   startLoops();
   dom.message.focus();
+}
+
+function sendChatAway(): void {
+  isChatAway = true;
+  cancelHold();
+  addons?.leaveRoom();
+  quietDown();
+  dom.exited.hidden = true;
+  petSettings?.showAway(true);
+}
+
+function takeChat(): MovedChat {
+  if (isChatAway) {
+    if (!lastTakenChat) throw new Error(CHAT_NOT_HERE);
+    return lastTakenChat;
+  }
+  const listens = handsFree?.isOn() ?? false;
+  sendChatAway();
+  lastTakenChat = { messages: [...conversation.history], listens, isMuted: audio.isMuted(), model: config?.model ?? "", key: shellSession?.unkeptKey() ?? null };
+  return lastTakenChat;
+}
+
+function useMovedModel(): boolean {
+  if (!config || !movedModel || movedModel === config.model) return false;
+  config.model = movedModel;
+  dom.aiModel.value = movedModel;
+  showAssistantName(movedModel);
+  return true;
+}
+
+function useMovedKey(key: string | null): void {
+  if (key === null) return;
+  shellSession?.takeUnkeptKey(key);
+  useKey(key);
+}
+
+async function takeUpChat(chat: MovedChat, isShown: boolean): Promise<void> {
+  lastTakenChat = null;
+  resetModelConversation();
+  conversation.history.push(...chat.messages);
+  useMovedKey(chat.key);
+  movedModel = chat.model;
+  useMovedModel();
+  setMuted(chat.isMuted);
+  isChatAway = false;
+  petSettings?.showAway(false);
+  enterRoom();
+  audio.unlock();
+  if (!chat.listens || !isShown) return;
+  const isPageShown = await untilShown(document);
+  if (isChatAway) return;
+  const isListening = isPageShown && (await handsFree?.on());
+  if (isListening || isChatAway || !IS_PET) return;
+  const problem = light.health.micProblem();
+  sendChatAway();
+  throw new Error(problem ? micTrouble(problem).what : PET_CANNOT_LISTEN);
+}
+
+function setMuted(muted: boolean): void {
+  audio.setMuted(muted);
+  if (muted) {
+    handsFree?.off();
+    conversation.silence();
+  } else audio.unlock();
+  dom.mute.setAttribute("aria-pressed", String(muted));
 }
 
 function changeOrbit(change: (state: OrbitState) => OrbitState): void {
@@ -1214,15 +1320,7 @@ function wireControls(): void {
   dom.heardDrop.addEventListener("click", dropHeardLine);
   dom.exit.addEventListener("click", leaveRoom);
   dom.reenter.addEventListener("click", enterRoom);
-  dom.mute.addEventListener("click", () => {
-    const muted = !audio.isMuted();
-    audio.setMuted(muted);
-    if (muted) {
-      handsFree?.off();
-      conversation.silence();
-    } else audio.unlock();
-    dom.mute.setAttribute("aria-pressed", String(muted));
-  });
+  dom.mute.addEventListener("click", () => setMuted(!audio.isMuted()));
   dom.camera.addEventListener("click", () => {
     const active = ensureStage();
     if (!active) return;
@@ -1306,6 +1404,7 @@ function wireControls(): void {
       browser.close();
       streamOutput.closePanel();
       moves.closePanel();
+      petSettings?.close();
     }
   });
   dom.exit.addEventListener("click", () => browser.leaveRoom());
@@ -1321,6 +1420,11 @@ function wireControls(): void {
 
 type ConnectionEdit = "saved" | "forgotten" | "cancelled";
 
+function useKey(apiKey: string): void {
+  if (config) config = { ...config, apiKey };
+  jobHelper?.connectionChanged();
+}
+
 function promptForKey(): boolean {
   const entered = ask(API_KEY_PROMPT);
   if (entered === null) {
@@ -1329,8 +1433,7 @@ function promptForKey(): boolean {
   }
   const apiKey = entered.trim();
   saveKey(sessionKeys, apiKey);
-  if (config) config = { ...config, apiKey };
-  jobHelper?.connectionChanged();
+  useKey(apiKey);
   void light.check();
   return true;
 }
@@ -1397,7 +1500,9 @@ async function settleServerKind(base: RoomConfig, version: number): Promise<void
     const adapted = await adaptToServer(base);
     if (version !== connectVersion || !config) return;
     config = { ...adapted.config, apiKey: config.apiKey };
+    const isModelMoved = useMovedModel();
     showConnected(config, adapted.models);
+    if (isModelMoved) showAssistantName(config.model);
   } catch (error) {
     if (version !== connectVersion) return;
     showConnectionNotice(`Server check failed: ${(error as Error).message}`);
@@ -1408,6 +1513,7 @@ async function settleServerKind(base: RoomConfig, version: number): Promise<void
 async function connect(): Promise<void> {
   showNotice("");
   const version = ++connectVersion;
+  movedModel = "";
   try {
     if (config) resetModelConversation();
     config = null;
@@ -1450,6 +1556,61 @@ async function changeConnection(): Promise<void> {
   await connect();
 }
 
+const petParts = [dom.health, dom.healthPanel, dom.handsFree, dom.captions, dom.notice, dom.composer];
+const petReporter =
+  PET_BRIDGE && IS_PET
+    ? new PetReporter(PET_BRIDGE, () => ({
+        isTalking: presence.inRoom && (document.body.dataset.state !== "listening" || dom.handsFree.dataset.state === "hearing"),
+        isMotionReduced: reducedMotion.value,
+        solid: solidBoxes(petParts),
+      }))
+    : null;
+
+function becomeThePet(): void {
+  document.body.dataset.view = "pet";
+  PET_BRIDGE?.onLook((look) => {
+    const wasNapping = isNapping();
+    petBody.look = look;
+    if (wasNapping && !isNapping()) startLoops();
+    for (const picture of [dom.canvas, dom.portrait]) picture.style.opacity = String(look.opacity);
+  });
+  const layout = new ResizeObserver(() => petReporter?.tell());
+  for (const part of petParts) layout.observe(part);
+}
+
+async function setupPet(): Promise<void> {
+  if (!PET_BRIDGE) return;
+  connectChat(PET_BRIDGE, {
+    take: takeChat,
+    give: takeUpChat,
+    carryOn: () => {
+      if (lastTakenChat) void takeUpChat(lastTakenChat, !document.hidden);
+    },
+  });
+  if (IS_PET) becomeThePet();
+  else {
+    petSettings = await setupPetSettings(PET_BRIDGE, {
+      toggle: element<HTMLButtonElement>("pet-toggle"),
+      panel: element("pet-panel"),
+      choices: element("pet-choices"),
+      switches: {
+        isOpen: element<HTMLInputElement>("pet-open"),
+        walks: element<HTMLInputElement>("pet-walks"),
+        naps: element<HTMLInputElement>("pet-naps"),
+        letsClicksThrough: element<HTMLInputElement>("pet-clicks"),
+        fades: element<HTMLInputElement>("pet-fades"),
+      },
+      size: element<HTMLSelectElement>("pet-size"),
+      limits: element("pet-limits"),
+      problem: element("pet-problem"),
+      away: element("pet-away"),
+      awayChoices: element("pet-away-choices"),
+      comeBack: element<HTMLButtonElement>("pet-return"),
+    });
+  }
+  if (!(await PET_BRIDGE.isChatHere())) sendChatAway();
+}
+
 async function boot(): Promise<void> {
   if (HOSTED) {
     seedSession(window.location, localStorage, sessionKeys, (cleanUrl) => window.history.replaceState(null, "", cleanUrl));
@@ -1457,7 +1618,8 @@ async function boot(): Promise<void> {
   }
   fillBackgroundChoices();
   wireControls();
-  setupVoiceSwitch(setupPushToTalk());
+  cancelHold = setupPushToTalk();
+  setupVoiceSwitch();
   together = setupComments();
   jobHelper = setupJobHelper({ config: () => config, settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS), inRoom: () => presence.inRoom, announced: (news) => mixed.say(news) });
   void offerRoomView(window, { enter: element<HTMLButtonElement>("room-view"), secureNote: element("room-secure") });
@@ -1467,7 +1629,9 @@ async function boot(): Promise<void> {
   conversation.cues.guessesFromWords = dom.faceGuess.checked;
   showCaption(dom.captions, GREETING);
   announce([GREETING]);
+  await setupPet();
   await connect();
+  void PET_BRIDGE?.ready();
   continuing.announce();
   setPortraitMode(portraitOnly.value);
   if (!portraitOnly.value && config) await loadModel(config.vrmUrl, null, OWN_AVATARS.model);

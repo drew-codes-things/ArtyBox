@@ -8,8 +8,9 @@ import { answerFile } from "./files.mjs";
 import { KeyStore } from "./keystore.mjs";
 import { Microphone } from "./microphone.mjs";
 import { ServerGate, switchOffNameLookups } from "./network.mjs";
+import { PET_SESSION, setupPet } from "./pet.mjs";
 import { MIN_SIZE, placeWindow } from "./place.mjs";
-import { APP_HOST, ASK_HOST, holdsPermission, mayAskForPermission, SCHEME } from "./rules.mjs";
+import { APP_HOST, ASK_HOST, holdsPermission, mayAskForPermission, SCHEME, shellPage } from "./rules.mjs";
 import { allowServer, readSettings, saveBounds } from "./settings.mjs";
 import { createTray } from "./tray.mjs";
 import { createShellWindow } from "./window.mjs";
@@ -17,20 +18,22 @@ import { createShellWindow } from "./window.mjs";
 const PRELOAD = fileURLToPath(new URL("./preload.cjs", import.meta.url));
 const ASK_ROOT = fileURLToPath(new URL("../ask", import.meta.url));
 const SETTINGS_FILE = "settings.json";
+const PET_FILE = "pet.json";
 const KEY_FILE = "connection.sealed";
 const SYSTEM_PROXY_SESSION = "system-proxy";
 const QUIT_WAIT_MS = 3000;
 const MAC_MENU = [{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }];
 
-function guardSession(target, { gate, microphone, webRoot }) {
+function guardSession(target, { gate, microphoneOf, webRoot }) {
   const roots = { [APP_HOST]: webRoot, [ASK_HOST]: ASK_ROOT };
   target.protocol.handle(SCHEME, (request) => answerFile(request, roots));
-  target.setPermissionRequestHandler((_contents, permission, done, details) => {
-    const isAllowed = mayAskForPermission(permission, details) && microphone.mayStart();
+  target.setPermissionRequestHandler((contents, permission, done, details) => {
+    const microphone = microphoneOf(contents);
+    const isAllowed = mayAskForPermission(permission, details) && microphone !== null && microphone.mayStart();
     if (isAllowed) microphone.started();
     done(isAllowed);
   });
-  target.setPermissionCheckHandler((_contents, permission, origin, details) => holdsPermission(permission, origin, details) && microphone.mayStart());
+  target.setPermissionCheckHandler((contents, permission, origin, details) => holdsPermission(permission, origin, details) && microphoneOf(contents)?.mayStart() === true);
   return gate.guard(target);
 }
 
@@ -44,9 +47,12 @@ async function openShell({ webRoot, mayShow }) {
   const gate = new ServerGate((origin) => session.fromPartition(SYSTEM_PROXY_SESSION).resolveProxy(origin));
   const keys = new KeyStore({ file: join(app.getPath("userData"), KEY_FILE), vault: safeStorage, platform: process.platform });
   const isShown = () => window.isVisible() && !window.isMinimized();
-  const microphone = new Microphone({ isShown, onChange: (isOn) => tray.showMicrophone(isOn), onPageEnded: () => questions.abandon() });
+  const showMicrophone = () => tray.showMicrophone(microphone.isOn() || pet.isListening());
+  const microphone = new Microphone({ isShown: () => pet.mayFullListen() && isShown(), onChange: showMicrophone, onPageEnded: () => questions.abandon() });
+  const microphoneOf = (contents) => (contents === window.webContents ? microphone : pet.microphoneOf(contents));
   const pass = new ClickPass();
   let quitting = false;
+  let isMuted = false;
 
   const questions = new QuestionDesk((question, signal) => (quitting ? null : askPerson({ parent: window, question, reveal: revealOverWindow, signal })));
   const unlessQuitting = async (answering) => {
@@ -58,11 +64,11 @@ async function openShell({ webRoot, mayShow }) {
   const openLink = createLinkOpener({ pass, holdsKey: (link) => keys.appearsIn(link), confirm: (message, address) => unlessQuitting(questions.confirmLink(message, address)), open: (link) => system.openExternal(link) });
 
   Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate(MAC_MENU) : null);
-  await guardSession(session.defaultSession, { gate, microphone, webRoot });
+  for (const target of [session.defaultSession, session.fromPartition(PET_SESSION)]) await guardSession(target, { gate, microphoneOf, webRoot });
 
   const place = placeWindow(settings.bounds, screen.getAllDisplays().map((display) => display.workArea));
   const { window, loaded } = createShellWindow({
-    host: APP_HOST,
+    page: shellPage(APP_HOST),
     preload: PRELOAD,
     look: { ...place, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height, title: "ArtyBox" },
     openOutside: (address) => void openLink(address),
@@ -96,8 +102,8 @@ async function openShell({ webRoot, mayShow }) {
     event.preventDefault();
     void leaveWindow();
   });
-  window.on("hide", () => microphone.endPageThatHadIt());
-  window.on("minimize", () => microphone.endPageThatHadIt());
+  window.on("hide", () => void microphone.endPageThatHadIt());
+  window.on("minimize", () => void microphone.endPageThatHadIt());
   app.on("before-quit", () => {
     if (quitting) return;
     quitting = true;
@@ -106,7 +112,23 @@ async function openShell({ webRoot, mayShow }) {
   app.on("second-instance", show);
   app.on("activate", show);
 
-  const tray = createTray({ show, setMuted: (muted) => window.webContents.setAudioMuted(muted), quit: () => app.quit() });
+  const pet = setupPet({
+    file: join(app.getPath("userData"), PET_FILE),
+    preload: PRELOAD,
+    connection: { gate, door, keys },
+    full: { window, microphone, isShown },
+    mayShow,
+    isQuitting: () => quitting,
+    isMuted: () => isMuted,
+    onChange: () => tray.refresh(),
+    onMicrophone: showMicrophone,
+  });
+  const setMuted = (muted) => {
+    isMuted = muted;
+    window.webContents.setAudioMuted(muted);
+    pet.setMuted(muted);
+  };
+  const tray = createTray({ show, setMuted, quit: () => app.quit(), pet });
   app.once("will-quit", () => tray.destroy());
   if (!settings.startHidden || !(await tray.works())) show();
   return { window, loaded, microphone };

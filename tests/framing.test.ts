@@ -9,6 +9,7 @@ import {
   TOP_MARGIN,
   closeUpFraming,
   easeBetween,
+  edgeFraming,
   fullLengthFraming,
   stepWaveEase,
 } from "../src/framing";
@@ -102,6 +103,22 @@ describe("fullLengthFraming", () => {
     const framing = fullLengthFraming(0, 1.7, FOV, aspect);
     const visibleWidth = 2 * framing.distance * Math.tan((FOV / 2) * (Math.PI / 180)) * aspect;
     expect(visibleWidth).toBeGreaterThan(1.7 * FULL_LENGTH_WIDTH_SHARE);
+  });
+});
+
+describe("edgeFraming", () => {
+  const share = (y: number, framing: { lookY: number; distance: number }): number => 0.5 + (y - framing.lookY) / (2 * framing.distance * Math.tan((FOV / 2) * (Math.PI / 180)));
+
+  it.each([200 / 300, 280 / 420, 400 / 600, 0.3])("stands the feet on the bottom edge of a window of shape %s", (aspect) => {
+    const framing = edgeFraming(0.1, 1.8, FOV, aspect);
+    expect(share(0.1, framing)).toBeGreaterThan(0);
+    expect(share(0.1, framing)).toBeLessThan(0.03);
+    expect(share(1.8, framing)).toBeLessThanOrEqual(0.88 + 1e-9);
+  });
+
+  it("fills a pet window with the character", () => {
+    const framing = edgeFraming(0, 1.7, FOV, 280 / 420);
+    expect(share(1.7, framing)).toBeGreaterThan(0.85);
   });
 });
 
