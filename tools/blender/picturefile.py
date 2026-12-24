@@ -1,0 +1,94 @@
+import struct
+import tempfile
+from pathlib import Path
+
+PNG_START = b"\x89PNG\r\n\x1a\n"
+JPEG_START = b"\xff\xd8"
+PNG_SIZE_OFFSET = 16
+PNG_LEAST_BYTES = 24
+JPEG_FRAMES = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
+JPEG_WITHOUT_LENGTH = frozenset({0x01, *range(0xD0, 0xD9)})
+JPEG_SCAN, JPEG_END, JPEG_FILL = 0xDA, 0xD9, 0xFF
+MOST_JPEG_SEGMENTS = 64
+JPEG_QUALITY = 90
+MOST_PIXELS_OPENED = 16384 * 8192
+
+
+class PictureError(Exception):
+    pass
+
+
+def picture_kind(data):
+    if bytes(data[: len(PNG_START)]) == PNG_START:
+        return "PNG"
+    return "JPEG" if bytes(data[: len(JPEG_START)]) == JPEG_START else None
+
+
+def picture_size(data):
+    kind = picture_kind(data)
+    if kind == "PNG" and len(data) >= PNG_LEAST_BYTES:
+        return struct.unpack_from(">II", data, PNG_SIZE_OFFSET)
+    return jpeg_size(data) if kind == "JPEG" else None
+
+
+def jpeg_size(data):
+    offset = len(JPEG_START)
+    for _ in range(MOST_JPEG_SEGMENTS):
+        if offset + 9 > len(data) or data[offset] != JPEG_FILL:
+            return None
+        marker = data[offset + 1]
+        if marker == JPEG_FILL:
+            offset += 1
+        elif marker in JPEG_WITHOUT_LENGTH:
+            offset += 2
+        elif marker in (JPEG_SCAN, JPEG_END):
+            return None
+        elif marker in JPEG_FRAMES:
+            height, width = struct.unpack_from(">HH", data, offset + 5)
+            return width, height
+        else:
+            offset += 2 + struct.unpack_from(">H", data, offset + 2)[0]
+    return None
+
+
+def smaller_size(size, largest):
+    longest = max(size)
+    return tuple(max(1, round(side * largest / longest)) for side in size)
+
+
+def can_scale_pictures():
+    try:
+        import bpy
+    except ImportError:
+        return False
+    return hasattr(bpy, "data")
+
+
+def scaled_picture(data, size):
+    import bpy
+
+    before = picture_size(data)
+    if before is None or before[0] * before[1] > MOST_PIXELS_OPENED:
+        raise PictureError("it is too large to open safely")
+    picture = bpy.data.images.new("artybox-texture", 1, 1)
+    try:
+        picture.pack(data=bytes(data), data_len=len(data))
+        picture.source = "FILE"
+        picture.colorspace_settings.is_data = True
+        picture.alpha_mode = "CHANNEL_PACKED"
+        if tuple(picture.size) != tuple(before):
+            raise PictureError("it is damaged")
+        picture.scale(*size)
+        return saved_picture(picture, picture_kind(data))
+    except RuntimeError as error:
+        raise PictureError("Blender cannot open it") from error
+    finally:
+        bpy.data.images.remove(picture)
+
+
+def saved_picture(picture, kind):
+    with tempfile.TemporaryDirectory(prefix="artybox-") as folder:
+        target = Path(folder) / "picture"
+        picture.file_format = kind
+        picture.save(filepath=str(target), quality=JPEG_QUALITY)
+        return target.read_bytes()
