@@ -163,7 +163,7 @@ describe("the pet's report", () => {
 
   it("is sent only when something changed", () => {
     const report = vi.fn(async () => undefined);
-    const now = { isTalking: false, isMotionReduced: false, solid: [] };
+    const now = { isTalking: false, isMotionReduced: false, isDraftSent: false, solid: [] };
     const reporter = new PetReporter({ report }, () => ({ ...now }));
     reporter.tell();
     reporter.tell();

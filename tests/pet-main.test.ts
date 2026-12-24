@@ -119,6 +119,7 @@ const CHECKS_MODULE = pathToFileURL(join(import.meta.dirname, "..", "desktop", "
 class FakeRecognition {
   static latest: FakeRecognition | null = null;
   onresult: ((event: object) => void) | null = null;
+  onend: (() => void) | null = null;
   constructor() {
     FakeRecognition.latest = this;
   }
@@ -533,6 +534,25 @@ describe("the pet's own page", () => {
     await page.tell({ kind: "give", id: 2, chat: { ...CHAT, listens: false, draft: "and then" }, isShown: true });
     expect((await page.tell({ kind: "take", id: 3 }))?.chat?.draft).toBe("and then what");
     expect(dom.element("message").value).toBe("");
+  });
+
+  it("tells the app that a draft was sent, not that other words were, and forgets that with the chat", async () => {
+    const page = await boot(PET);
+    const isDraftSent = () => page.reports.at(-1)!.isDraftSent;
+    const chat = { ...CHAT, listens: false, draft: "and then" };
+    await page.tell({ kind: "give", id: 1, chat, isShown: true });
+    dom.element("ptt").dispatch("pointerdown", { pointerId: 1, preventDefault: () => undefined });
+    FakeRecognition.latest!.onresult?.({ results: [{ 0: { transcript: "see you" }, isFinal: true }] });
+    dom.element("ptt").dispatch("pointerup", { pointerId: 1 });
+    FakeRecognition.latest!.onend?.();
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+    expect([seen.requests.length, dom.element("message").value, isDraftSent()]).toEqual([1, "and then", false]);
+    dom.element("composer").dispatch("submit");
+    expect([dom.element("message").value, isDraftSent()]).toEqual(["", true]);
+    await page.tell({ kind: "take", id: 2 });
+    expect(isDraftSent()).toBe(false);
+    await page.tell({ kind: "give", id: 3, chat, isShown: true });
+    expect(isDraftSent()).toBe(false);
   });
 
   it("gives back words it heard and did not send", async () => {

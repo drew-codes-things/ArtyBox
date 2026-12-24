@@ -33,6 +33,7 @@ export interface SolidBox {
 export interface PetReport {
   isTalking: boolean;
   isMotionReduced: boolean;
+  isDraftSent: boolean;
   solid: SolidBox[];
 }
 

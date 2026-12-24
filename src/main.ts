@@ -246,6 +246,7 @@ let isChatAway = IS_PET;
 let movedModel = "";
 let lastTakenChat: MovedChat | null = null;
 let timesTakenUp = 0;
+let isDraftSent = false;
 let petSettings: PetSettingsPanel | null = null;
 let cancelHold = (): void => undefined;
 let addons: AddonBrowser | null = null;
@@ -1219,6 +1220,7 @@ function enterRoom(): void {
 
 function sendChatAway(): void {
   isChatAway = true;
+  isDraftSent = false;
   cancelHold();
   addons?.leaveRoom();
   quietDown();
@@ -1236,6 +1238,13 @@ function putBackDraft({ draft, isDraftCut }: MovedChat): void {
   if (dom.message.value) return;
   dom.message.value = draft;
   if (isDraftCut) showNotice(DRAFT_CUT);
+}
+
+function sendTyped(): void {
+  submit(dom.message.value);
+  if (dom.message.value) return;
+  isDraftSent = true;
+  petReporter?.tell();
 }
 
 function takeChat(): MovedChat {
@@ -1376,7 +1385,7 @@ function wireControls(): void {
   dom.composer.addEventListener("submit", (event) => {
     event.preventDefault();
     if (presence.inRoom) audio.unlock();
-    submit(dom.message.value);
+    sendTyped();
   });
   dom.stop.addEventListener("click", presence.whenPresent(() => stopReply("stop")));
   window.addEventListener("keydown", (event) => {
@@ -1638,6 +1647,7 @@ const petReporter =
     ? new PetReporter(PET_BRIDGE, () => ({
         isTalking: presence.inRoom && (document.body.dataset.state !== "listening" || dom.handsFree.dataset.state === "hearing"),
         isMotionReduced: reducedMotion.value,
+        isDraftSent,
         solid: solidBoxes(petParts),
       }))
     : null;

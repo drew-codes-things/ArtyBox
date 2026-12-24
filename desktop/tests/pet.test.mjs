@@ -419,5 +419,20 @@ test("what a page says about the pet is checked before it is used", async () => 
   for (const [name, value] of [["bounds", { x: 1 }], ["walks", "yes"], ["size", "huge"]]) assert.throws(() => fullPage.call("pet:change", name, value));
   assert.equal((await fullPage.call("pet:read")).switches.walks, false);
   for (const stored of [null, "x", { "artybox.portrait": 1 }]) assert.throws(() => fullPage.call("pet:stored", stored));
-  for (const report of [null, { isTalking: "yes", isMotionReduced: false, solid: [] }, { isTalking: false, isMotionReduced: false, solid: [{ x: "0" }] }]) assert.throws(() => pages[0].call("pet:report", report));
+  for (const report of [null, { isTalking: "yes", isMotionReduced: false, isDraftSent: false, solid: [] }, { isTalking: false, isMotionReduced: false, isDraftSent: false, solid: [{ x: "0" }] }]) assert.throws(() => pages[0].call("pet:report", report));
+});
+
+test("after a crash of the pet the full window gets back only a draft that was not sent", async () => {
+  for (const [isDraftSent, draft] of [[false, "and then"], [true, ""]]) {
+    freshElectron();
+    const { fullPage, pages } = await start();
+    fullPage.chat = madeUpChat({ draft: "and then" });
+    await fullPage.call("pet:change", "isOpen", true);
+    await settled();
+    assert.equal(pages[0].chat.draft, "and then");
+    await pages[0].call("pet:report", { isTalking: true, isMotionReduced: false, isDraftSent, solid: [] });
+    petWindows()[0].webContents.emit("render-process-gone");
+    await settled();
+    assert.deepEqual([petWindows().length, fullPage.chat.draft], [0, draft]);
+  }
 });

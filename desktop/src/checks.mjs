@@ -83,6 +83,7 @@ export function checkedPetReport(report) {
   return {
     isTalking: checkedFlag(report?.isTalking, "Talking"),
     isMotionReduced: checkedFlag(report.isMotionReduced, "Reduced motion"),
+    isDraftSent: checkedFlag(report.isDraftSent, "Sent text"),
     solid: checkedList(report.solid, MAX_SOLID_BOXES, "The solid parts").map(checkedBox),
   };
 }

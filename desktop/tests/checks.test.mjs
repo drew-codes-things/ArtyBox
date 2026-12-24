@@ -119,11 +119,11 @@ test("a moved chat keeps only what it needs and refuses anything odd", () => {
   for (const change of odd) assert.throws(() => checkedChat(change && Object.keys(change).length > 0 ? { ...chat, ...change } : change));
 });
 
-test("a pet report holds two answers and a few boxes", () => {
+test("a pet report holds three answers and a few boxes", () => {
   const box = { x: 1, y: 2, width: 3, height: 4 };
-  const report = { isTalking: true, isMotionReduced: false, solid: [box] };
+  const report = { isTalking: true, isMotionReduced: false, isDraftSent: false, solid: [box] };
   assert.deepEqual(checkedPetReport({ ...report, solid: [{ ...box, more: 1 }] }), report);
-  for (const change of [{ isTalking: 1 }, { isMotionReduced: null }, { solid: {} }, { solid: [null] }, { solid: [{ ...box, x: NaN }] }, { solid: Array(MAX_SOLID_BOXES + 1).fill(box) }]) assert.throws(() => checkedPetReport({ ...report, ...change }));
+  for (const change of [{ isTalking: 1 }, { isMotionReduced: null }, { isDraftSent: undefined }, { solid: {} }, { solid: [null] }, { solid: [{ ...box, x: NaN }] }, { solid: Array(MAX_SOLID_BOXES + 1).fill(box) }]) assert.throws(() => checkedPetReport({ ...report, ...change }));
   assert.throws(() => checkedPetReport(null));
 });
 

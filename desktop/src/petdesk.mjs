@@ -36,6 +36,10 @@ export class PetDesk {
     return this.#work;
   }
 
+  draftIsSent() {
+    if (this.#chat.draft !== "") Object.assign(this.#chat, { draft: "", isDraftCut: false });
+  }
+
   petIsGone(pet) {
     this.#work = this.#work
       .then(async () => {

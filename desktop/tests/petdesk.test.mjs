@@ -306,6 +306,29 @@ test("a draft that was not sent comes back to the full window after the pet is l
   assert.equal(lastGiven().draft, "and then");
 });
 
+test("a draft that the pet sent does not come back, and the chat does", async () => {
+  const { desk, petPlace, lastGiven } = rig({ full: { handOver: async () => madeUpChat({ draft: "and then", isDraftCut: true }) } });
+  await desk.refresh();
+  desk.draftIsSent();
+  await desk.petIsGone(petPlace);
+  assert.deepEqual(lastGiven(), madeUpChat({ listens: false }));
+});
+
+test("a draft sent while the pet still started does not come back when the start fails", async () => {
+  const all = rig({
+    full: { handOver: async () => madeUpChat({ draft: "and then" }) },
+    pet: {
+      receive: async () => {
+        all.desk.draftIsSent();
+        throw new Error("no microphone");
+      },
+    },
+  });
+  await all.desk.refresh();
+  assert.deepEqual(all.lastGiven(), madeUpChat());
+});
+
 test("the chat before any chat is one the app takes, with nothing in it", () => {
   assert.deepEqual(checkedChat(EMPTY_CHAT), { messages: [], listens: false, isMuted: false, model: "", key: null, draft: "", isDraftCut: false });
+  assert.doesNotThrow(() => rig().desk.draftIsSent());
 });
