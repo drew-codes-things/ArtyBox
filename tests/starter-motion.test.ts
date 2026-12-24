@@ -112,6 +112,15 @@ describe("the shaking of the laugh", () => {
   });
 });
 
+describe("the beat of the dances", () => {
+  it.each([["dance-sway", 4], ["dance-step", 2], ["dance-twist", 1.6]] as const)("brings the hips of %s back every %f seconds and not sooner", (name, seconds) => {
+    const hips = frames(name, "hips");
+    const furthestAfter = (apart: number) => Math.max(...hips.slice(apart).map((pose, index) => degreesBetween(pose, hips[index]!)));
+    expect(furthestAfter(seconds * FRAME_RATE)).toBeLessThan(SEAM_DEGREES);
+    expect(furthestAfter((seconds * FRAME_RATE) / 2)).toBeGreaterThan(1);
+  });
+});
+
 describe("the starter pack files", () => {
   it("are exactly the pinned clips, by name and checksum", () => {
     expect(readdirSync(PACK_DIR).sort()).toEqual(BUNDLED_ANIMATIONS.map((pin) => pin.path.slice("animations/".length)).sort());
