@@ -20,6 +20,15 @@ function readObject(file) {
   return parseObject(readIfPresent(file)?.toString("utf8") ?? "{}");
 }
 
+function readObjectOrNothing(file) {
+  try {
+    return readObject(file);
+  } catch (error) {
+    console.error("ArtyBox could not read the pet's settings:", error.code ?? error.message);
+    return {};
+  }
+}
+
 function writeObject(file, value) {
   writeWhole(file, `${JSON.stringify(value, null, 2)}\n`);
 }
@@ -34,7 +43,7 @@ function saveSettings(file, changes) {
 }
 
 export function readPetSettings(file) {
-  const raw = readObject(file);
+  const raw = readObjectOrNothing(file);
   return { ...parsePetSwitches(raw), bounds: parseBounds(raw.bounds) };
 }
 

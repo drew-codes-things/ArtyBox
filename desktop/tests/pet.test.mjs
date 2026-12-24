@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
@@ -252,4 +252,18 @@ test("closing a pet that hangs with the microphone on puts the tray's sign out",
   }
   await settled();
   assert.deepEqual([petWindows().length, seen.trays[0].text], [0, "ArtyBox"]);
+});
+
+test("settings of the pet that cannot be read or written stop neither the start nor the pet", async () => {
+  mkdirSync(join(petFile(), "in-the-way"), { recursive: true });
+  const { fullPage } = await start();
+  assert.equal((await fullPage.call("pet:read")).switches.isOpen, false);
+  const { switches, problem } = await fullPage.call("pet:change", "isOpen", true);
+  assert.equal(switches.isOpen, true);
+  assert.match(problem, /could not be saved/);
+  await settled();
+  assert.equal(petWindows().length, 1);
+  petWindows()[0].close();
+  await settled();
+  assert.equal(petWindows().length, 0);
 });

@@ -15,6 +15,7 @@ import { createShellWindow } from "./window.mjs";
 
 const PET_LOAD_WAIT_MS = 20000;
 const FULL_SCREEN_ANSWER_WAIT_MS = 10000;
+const NOT_SAVED = "The pet's settings could not be saved, so they are forgotten when you quit.";
 const DISPLAY_CHANGES = ["display-added", "display-removed", "display-metrics-changed"];
 
 const workAreas = () => mainAreaFirst(screen.getPrimaryDisplay(), screen.getAllDisplays());
@@ -40,7 +41,13 @@ export function setupPet({ file, preload, connection, full, mayShow, isQuitting,
   };
   const keep = (changes) => {
     kept = { ...kept, ...changes };
-    savePetSettings(file, changes);
+    try {
+      savePetSettings(file, changes);
+    } catch (error) {
+      console.error("ArtyBox could not save the pet's settings:", error.code ?? error.message);
+      problem = NOT_SAVED;
+      tell();
+    }
   };
 
   async function openPet() {
