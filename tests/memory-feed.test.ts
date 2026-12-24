@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RoomConfig } from "../src/config";
-import { FACTS_PATH, MAX_FACTS, MEMORY_PATH, MEMORY_TIMEOUT_MS, UNDO_PATH, describeDate, fetchFacts, fetchOffer, parseFacts, parseOffer, sendChange } from "../src/memory/feed";
+import { HELD_BODY_HEADER } from "../src/hosted";
+import { FACTS_PATH, MAX_FACTS, MAX_UNDO_LENGTH, MEMORY_PATH, MEMORY_TIMEOUT_MS, UNDO_PATH, describeDate, fetchFacts, fetchOffer, parseFacts, parseOffer, sendChange } from "../src/memory/feed";
 
 const CONFIG: RoomConfig = { baseUrl: "https://arty.example", apiKey: "made-up", model: "arty", vrmUrl: "/x.vrm" };
 
@@ -44,6 +45,21 @@ describe("the list of facts", () => {
     expect(textOf("\u{1F469}\u200D\u{1F680} <b>hi</b>")).toBe("\u{1F469}\u200D\u{1F680} <b>hi</b>");
   });
 
+  it("drops marks of direction and counts a fact of only unseen characters as unreadable", () => {
+    expect(textOf("a\u200Fb\u061Cc\u200Ed\u200Be\uFEFFf\uD800")).toBe("abcdef");
+    expect(textOf("one\u2028two\u2029three")).toBe("one\ntwo\nthree");
+    expect(textOf("\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645")).toBe("\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645");
+    for (const unseen of ["\u200B", "\u200D", "\u200C \u2060", "\u200F\u061C", "\u3164", "\u2800", "\uFE0F"]) {
+      expect(parseFacts({ facts: [{ id: "a", text: unseen }] })).toMatchObject({ facts: [], unreadable: 1 });
+    }
+  });
+
+  it("keeps a date only when it is a real one with a year, a month and a day, and a time only with its zone", () => {
+    const dateOf = (learned_at: unknown) => parseFacts({ facts: [{ id: "a", text: "x", learned_at }] })?.facts[0].learnedAt;
+    for (const date of ["2026-12-03", "2026-12-03T18:20Z", "2026-12-03T18:20:01.5+01:00"]) expect(dateOf(date)).toBe(date);
+    for (const date of ["2026-13-03", "2026-12-03T25:00Z", "2026-12-03T18:20:00", "2026", "2026-12", "3 December 2026", 20261203, " 2026-12-03"]) expect(dateOf(date), String(date)).toBeNull();
+  });
+
   it("reads a limited number and says it was cut", () => {
     const facts = Array.from({ length: MAX_FACTS + 1 }, (_, index) => ({ id: `f${index}`, text: "x" }));
     expect(parseFacts({ facts })).toMatchObject({ isCut: true, unreadable: 0 });
@@ -76,6 +92,28 @@ describe("requests about memory", () => {
       ["DELETE", `${FACTS_PATH}/f1`, undefined],
       ["POST", UNDO_PATH, '{"undo":"u1"}'],
     ]);
+    const headers = fetchImpl.mock.calls.map(([, init]) => init.headers);
+    const key = { Authorization: "Bearer made-up" };
+    expect(headers).toEqual([{ ...key, "Content-Type": "application/json" }, { ...key }, { ...key, "Content-Type": "application/json" }]);
+  });
+
+  it("hand each body to the app that holds it, and nothing when there is no body", async () => {
+    const fetchImpl = answering(200, "{}");
+    const holdBody = vi.fn(() => "held-5");
+    const held = { ...CONFIG, holdBody };
+    await sendChange(held, { kind: "edit", id: "f1", text: "new" }, fetchImpl);
+    await sendChange(held, { kind: "undo", undo: "u1" }, fetchImpl);
+    await sendChange(held, { kind: "forget", id: "f1" }, fetchImpl);
+    expect(holdBody.mock.calls).toEqual([['{"text":"new"}'], ['{"undo":"u1"}']]);
+    expect(fetchImpl.mock.calls.map(([, init]) => (init.headers as Record<string, string>)[HELD_BODY_HEADER])).toEqual(["held-5", "held-5", undefined]);
+    await sendChange({ ...CONFIG, holdBody: () => "" }, { kind: "undo", undo: "u1" }, fetchImpl);
+    expect(fetchImpl.mock.lastCall![1].headers).not.toHaveProperty(HELD_BODY_HEADER);
+  });
+
+  it("keep an undo of the longest length and no longer one", async () => {
+    const undoFor = async (length: number) => sendChange(CONFIG, { kind: "undo", undo: "u" }, answering(200, JSON.stringify({ undo: "u".repeat(length) })));
+    expect(await undoFor(MAX_UNDO_LENGTH)).toEqual({ kind: "changed", undo: "u".repeat(MAX_UNDO_LENGTH) });
+    expect(await undoFor(MAX_UNDO_LENGTH + 1)).toEqual({ kind: "changed", undo: null });
   });
 
   it("offer no undo when the brain sends none", async () => {

@@ -1,5 +1,5 @@
 import type { RoomConfig } from "../config";
-import { keyedInit } from "../hosted";
+import { HELD_BODY_HEADER, keyedInit } from "../hosted";
 
 export const MEMORY_PATH = "/v1/artybox/memory";
 export const FACTS_PATH = `${MEMORY_PATH}/facts`;
@@ -15,8 +15,9 @@ const ABSENT_STATUSES: readonly number[] = [404, 405, 501];
 const FACT_ID = /^[A-Za-z0-9_-]+$/;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_AND_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
-const LINE_ENDS = /\r\n?/g;
-const MISLEADING = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/g;
+const LINE_ENDS = /\r\n?|[\u2028\u2029]/g;
+const MISLEADING = /[\p{Cs}\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/gu;
+const UNSEEN = /[\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]+/gu;
 
 export interface MemoryOffer {
   isOwners: boolean;
@@ -69,7 +70,9 @@ function parsed(text: string): unknown {
 }
 
 function readableText(value: unknown): string {
-  return typeof value === "string" ? value.replace(LINE_ENDS, "\n").replace(MISLEADING, "").trim() : "";
+  if (typeof value !== "string") return "";
+  const text = value.replace(LINE_ENDS, "\n").replace(MISLEADING, "").trim();
+  return text.replace(UNSEEN, "") ? text : "";
 }
 
 function readableDate(value: unknown): string | null {
@@ -108,15 +111,22 @@ function parseUndo(raw: unknown): string | null {
   return typeof undo === "string" && undo !== "" && undo.length <= MAX_UNDO_LENGTH ? undo : null;
 }
 
+function bodyOf(config: RoomConfig, body?: object): RequestInit {
+  if (!body) return {};
+  const sent = JSON.stringify(body);
+  const headers: Record<string, string> = { ...keyedInit(config).headers, "Content-Type": "application/json" };
+  const heldId = config.holdBody?.(sent);
+  if (heldId) headers[HELD_BODY_HEADER] = heldId;
+  return { headers, body: sent };
+}
+
 async function ask(config: RoomConfig, { method, path, body }: Question, fetchImpl: MemoryFetch, stop?: AbortSignal): Promise<{ kind: "answer"; body: unknown } | Trouble> {
   const request = new AbortController();
   const abandon = (): void => request.abort();
   const timeout = setTimeout(abandon, MEMORY_TIMEOUT_MS);
   stop?.addEventListener("abort", abandon);
-  const init = keyedInit(config);
-  const sent = body && { headers: { ...init.headers, "Content-Type": "application/json" }, body: JSON.stringify(body) };
   try {
-    const response = await fetchImpl(config.baseUrl + path, { ...init, ...sent, method, signal: request.signal });
+    const response = await fetchImpl(config.baseUrl + path, { ...keyedInit(config), ...bodyOf(config, body), method, signal: request.signal });
     if (response.ok) return { kind: "answer", body: parsed(await response.text()) };
     abandon();
     if (REFUSED_STATUSES.includes(response.status)) return { kind: "refused" };
