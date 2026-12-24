@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutfitChange } from "../src/addons/change";
 import { Avatar } from "../src/avatar";
+import { veilShade } from "../src/changecover";
 import { EXAMPLE_MOVES } from "../src/moves/examples";
 import { fittedTo } from "../src/moves/player";
 import { exampleFile, installProgressEvent, makeRig, placeholderVrm } from "./helpers/addon-rig";
@@ -155,6 +156,11 @@ describe("a change on the character", () => {
     expect(veil.position.y + veil.scale.y / 2).toBeGreaterThan(body.max.y);
     expect(veil.position.y - veil.scale.y / 2).toBeLessThan(body.min.y);
     expect(veil.renderOrder).toBeGreaterThan(50);
+    const size = body.getSize(new THREE.Vector3());
+    const [headUp, feetDown] = [body.max.y, body.min.y].map((height) => (height - veil.position.y) / (veil.scale.y / 2));
+    const shoulder = size.y / 7 / (veil.scale.x / 2);
+    for (const [across, up] of [[0, headUp], [0, feetDown], [shoulder, headUp / 2], [shoulder, feetDown]]) expect(veilShade(across, up)).toBeGreaterThan(0.9);
+    expect(veilShade(1, 1)).toBe(0);
   });
 });
 

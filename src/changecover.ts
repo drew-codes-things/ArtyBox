@@ -4,19 +4,21 @@ import type { CoverFrame } from "./swapgate";
 
 const VEIL_COLOR = 0x3a3350;
 const GLITTER_COLOR = 0xffe2a8;
-const VEIL_WIDTH = 1.5;
-const VEIL_HEIGHT = 1.45;
+const VEIL_WIDTH = 1.35;
+const VEIL_HEIGHT = 1.6;
 const VEIL_PIXELS = 64;
-const VEIL_EDGE = 0.25;
+const VEIL_EDGE = 0.35;
+const VEIL_ROUNDNESS = 2.6;
 const ABOVE_CHARACTER = 100;
 const GLITTER_COUNT = 60;
-const GLITTER_SIZE = 0.035;
+const GLITTER_SIZE = 0.05;
 const GLITTER_REACH = 0.9;
 const GLITTER_RISE_PER_SECOND = 0.15;
 const GLITTER_SEED = 19;
 
-function edgeShade(share: number): number {
-  return THREE.MathUtils.smoothstep(1 - Math.abs(share), 0, VEIL_EDGE);
+export function veilShade(across: number, up: number): number {
+  const reach = (Math.abs(across) ** VEIL_ROUNDNESS + Math.abs(up) ** VEIL_ROUNDNESS) ** (1 / VEIL_ROUNDNESS);
+  return THREE.MathUtils.smoothstep(1 - reach, 0, VEIL_EDGE);
 }
 
 function veilTexture(): THREE.DataTexture {
@@ -24,7 +26,7 @@ function veilTexture(): THREE.DataTexture {
   const half = VEIL_PIXELS / 2;
   for (let row = 0; row < VEIL_PIXELS; row += 1) {
     for (let column = 0; column < VEIL_PIXELS; column += 1) {
-      const alpha = edgeShade((row + 0.5 - half) / half) * edgeShade((column + 0.5 - half) / half);
+      const alpha = veilShade((column + 0.5 - half) / half, (row + 0.5 - half) / half);
       data.set([255, 255, 255, Math.round(alpha * 255)], (row * VEIL_PIXELS + column) * 4);
     }
   }
