@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { FACTS_PATH, MAX_FACTS, MAX_FACT_ID_LENGTH, MAX_TEXT_LENGTH, MAX_UNDO_LENGTH, MAX_VERSION_LENGTH, MEMORY_PATH, MEMORY_TIMEOUT_MS, UNDO_PATH, VERSION_HEADER, parseFacts, parseOffer, readableText } from "../src/memory/feed";
+import type { AppName } from "../src/appname";
+import { APP_HEADER, FACTS_PATH, MAX_FACTS, MAX_FACT_ID_LENGTH, MAX_TEXT_LENGTH, MAX_UNDO_LENGTH, MAX_VERSION_LENGTH, MEMORY_PATH, MEMORY_TIMEOUT_MS, UNDO_PATH, VERSION_HEADER, parseFacts, parseOffer, readableText } from "../src/memory/feed";
 
 const BRAIN_MODULE = pathToFileURL(join(import.meta.dirname, "..", "scripts", "fake-brain.mjs")).href;
 
@@ -12,8 +13,14 @@ describe("docs/memory.md", () => {
 
   it("has examples that the client reads in full", () => {
     expect(parseOffer(offer)).toEqual({ isOwners: true, canEdit: true, canForget: true });
-    const read = parseFacts(list)?.facts.map(({ id, version, text, learnedAt, source }) => ({ id, version, text, ...(learnedAt && { learned_at: learnedAt }), ...(source && { source }) }));
+    const read = parseFacts(list)?.facts.map(({ id, version, entity, text, learnedAt, source }) => ({ id, version, entity, text, ...(learnedAt && { learned_at: learnedAt }), ...(source && { source }) }));
     expect(read).toEqual(list.facts);
+  });
+
+  it("names the header and every app that ArtyBox can say it is", () => {
+    const apps: Record<AppName, true> = { web: true, desktop: true, android: true, iphone: true };
+    expect(DOC).toContain(`\`${APP_HEADER}\``);
+    for (const app of Object.keys(apps)) expect(DOC).toContain(`| \`${app}\` |`);
   });
 
   it("states the routes and numbers the code uses", () => {
@@ -28,7 +35,7 @@ describe("docs/memory.md", () => {
   });
 
   it("lists the characters that the client takes out and the fake brain refuses", async () => {
-    const listed = DOC.slice(DOC.indexOf("These are not:"), DOC.indexOf("The joiners"));
+    const listed = DOC.slice(DOC.indexOf("These are not allowed:"), DOC.indexOf("The joiners"));
     const ranges = [...listed.matchAll(/U\+([0-9A-F]{4})(?: to U\+([0-9A-F]{4}))?/g)].map(([, first, last = first]) => [parseInt(first, 16), parseInt(last, 16)]);
     expect(ranges.length).toBeGreaterThan(10);
     const { createFakeMemory } = (await import(BRAIN_MODULE)) as { createFakeMemory(facts: object[], session: string): { answer(method: string, path: string, body: object, match: string): [number, object] } };
