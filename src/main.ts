@@ -1677,6 +1677,12 @@ async function changeConnection(): Promise<void> {
   }
   saveServerChoice(localStorage, askServerChoice());
   await connect();
+  await showMissingCharacter();
+}
+
+async function showMissingCharacter(): Promise<void> {
+  if (portraitOnly.value || !config || stage?.avatar.hasModel || stage?.avatar.isLoading) return;
+  await loadModel(config.vrmUrl, null, OWN_AVATARS.model);
 }
 
 const petParts = [dom.health, dom.healthPanel, dom.handsFree, dom.captions, dom.notice, dom.composer];

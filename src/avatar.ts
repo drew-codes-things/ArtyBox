@@ -212,13 +212,17 @@ export class Avatar {
     return ticket;
   }
 
+  get isLoading(): boolean {
+    return !this.loads.isLatest(this.settledLoad);
+  }
+
   settleLoad(ticket: number): void {
     if (this.loads.isLatest(ticket)) this.settledLoad = ticket;
     this.onReadyChange();
   }
 
   get isReady(): boolean {
-    return this.vrm !== null && this.loads.isLatest(this.settledLoad);
+    return this.vrm !== null && !this.isLoading;
   }
 
   isCurrentLoad(ticket: number): boolean {
