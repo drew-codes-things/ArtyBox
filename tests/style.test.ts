@@ -116,7 +116,7 @@ describe("memory", () => {
 
   it("keeps the line breaks of a fact and breaks long words", () => {
     expect(ruleBody(".memory-text")).toMatch(/white-space: pre-wrap;\s*overflow-wrap: anywhere/);
-    expect(ruleBody(".memory-origin")).toMatch(/overflow-wrap: anywhere/);
+    for (const selector of [".memory-origin", ".memory-subject", ".memory-question p"]) expect(ruleBody(selector)).toMatch(/overflow-wrap: anywhere/);
   });
 });
 

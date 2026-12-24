@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseFacts, type Fact, type FactList, type MemoryChange } from "../src/memory/feed";
 import { outcomeOf, type SettledAnswer } from "../src/memory/outcome";
 
-const BEFORE: Fact = { id: "f1", version: "1", text: "Prefers tea", learnedAt: null, source: null };
+const BEFORE: Fact = { id: "f1", version: "1", text: "Prefers tea", entity: null, learnedAt: null, source: null };
 const EDIT: MemoryChange = { kind: "edit", id: "f1", version: "1", text: "Prefers cocoa" };
 const FORGET: MemoryChange = { kind: "forget", id: "f1", version: "1" };
 const UNDO: MemoryChange = { kind: "undo", undo: "u1" };

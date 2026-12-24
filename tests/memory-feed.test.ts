@@ -27,9 +27,15 @@ describe("the list of facts", () => {
   it("keeps when and from what a fact was learned only when the brain says so", () => {
     const raw = { facts: [{ id: "a", version: "7", text: "Likes tea", learned_at: "2026-12-03T18:20:00Z", source: "A chat" }, { id: "b", text: "Has a cat", learned_at: "last week", source: 4 }] };
     expect(parseFacts(raw)?.facts).toEqual([
-      { id: "a", version: "7", text: "Likes tea", learnedAt: "2026-12-03T18:20:00Z", source: "A chat" },
-      { id: "b", version: null, text: "Has a cat", learnedAt: null, source: null },
+      { id: "a", version: "7", text: "Likes tea", entity: null, learnedAt: "2026-12-03T18:20:00Z", source: "A chat" },
+      { id: "b", version: null, text: "Has a cat", entity: null, learnedAt: null, source: null },
     ]);
+  });
+
+  it("keeps whom a fact is about on one line, without unseen characters, and only when it is text", () => {
+    const entityOf = (entity: unknown) => parseFacts({ facts: [{ id: "a", text: "x", entity }] })?.facts[0].entity;
+    expect([entityOf("Biscuit"), entityOf(" Aunt\n Jo\u202E\u200B ")]).toEqual(["Biscuit", "Aunt Jo"]);
+    for (const entity of [undefined, null, 7, "", " \u200B", ["Biscuit"]]) expect(entityOf(entity), String(entity)).toBeNull();
   });
 
   it("skips and counts entries that could reach another path, repeat an id or hold no text", () => {

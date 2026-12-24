@@ -114,8 +114,32 @@ function originOf({ learnedAt, source }: Fact): string {
   return [learnedAt && `Learned ${describeDate(learnedAt)}.`, source && `From: ${source}`].filter(Boolean).join(" ");
 }
 
-function matches({ text, source }: Fact, searched: string): boolean {
-  return [text, source ?? ""].some((part) => part.toLocaleLowerCase().includes(searched));
+function isolated(name: string): HTMLElement {
+  const made = document.createElement("bdi");
+  made.textContent = name;
+  return made;
+}
+
+function withSubject(words: string, { entity }: Fact): string {
+  return entity ? `${words} about ${entity}` : words;
+}
+
+function subjectLine({ entity }: Fact): HTMLElement[] {
+  if (!entity) return [];
+  const made = paragraph("addons-note memory-subject", "About ");
+  made.append(isolated(entity));
+  return [made];
+}
+
+function forgetQuestion({ entity }: Fact): HTMLElement {
+  if (!entity) return paragraph("", "Forget this?");
+  const made = paragraph("", "Forget this about ");
+  made.append(isolated(entity), "?");
+  return made;
+}
+
+function matches({ text, entity, source }: Fact, searched: string): boolean {
+  return [text, entity ?? "", source ?? ""].some((part) => part.toLocaleLowerCase().includes(searched));
 }
 
 function summary({ facts, unreadable, isCut }: FactList, shown: number, isSearching: boolean): string {
@@ -186,7 +210,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
   function draftBox(handling: Handling): HTMLTextAreaElement {
     const box = document.createElement("textarea");
     Object.assign(box, { className: "memory-draft", value: handling.draft, rows: 3 });
-    box.setAttribute("aria-label", "What it should say");
+    box.setAttribute("aria-label", withSubject("What it should say", handling.fact));
     box.setAttribute("dir", "auto");
     box.addEventListener("input", () => {
       handling.draft = box.value;
@@ -218,7 +242,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
       canEdit && isChangeable(fact) && button("Edit", () => handle(session, { fact, step: "typing", draft: fact.text, isOvertaken: false })),
       canForget && isChangeable(fact) && button("Forget", () => handle(session, { fact, step: "confirming forget", draft: "", isOvertaken: false })),
     ].filter((made) => made !== false);
-    for (const made of buttons) made.setAttribute("aria-label", `${made.textContent}: ${fact.text}`);
+    for (const made of buttons) made.setAttribute("aria-label", `${withSubject(made.textContent, fact)}: ${fact.text}`);
     const origin = originOf(fact);
     const actions = document.createElement("div");
     actions.className = "addons-actions";
@@ -232,7 +256,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     if (handling.step === "typing") return typingRow(session, handling);
     const { id, version } = handling.fact;
     if (handling.step === "confirming forget") {
-      return questionRow(session, fact, [paragraph("", "Forget this?")], "Yes, forget it", { kind: "forget", id, version }, null);
+      return questionRow(session, fact, [forgetQuestion(fact)], "Yes, forget it", { kind: "forget", id, version }, null);
     }
     const edit: MemoryChange = { kind: "edit", id, version, text: handling.draft };
     return questionRow(session, fact, [paragraph("", "Change it to this?"), factText(handling.draft)], "Yes, change it", edit, { ...handling, step: "typing" });
@@ -241,15 +265,15 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
   function show(session: Opened): Map<string, HTMLElement> {
     const { handling } = session;
     const focusable = new Map<string, HTMLElement>();
-    const addRow = (id: string, { parts, focus }: Row): HTMLElement => {
+    const addRow = (fact: Fact, { parts, focus }: Row): HTMLElement => {
       const item = document.createElement("li");
-      item.dataset.fact = id;
-      item.append(...parts);
-      if (focus) focusable.set(id, focus);
+      item.dataset.fact = fact.id;
+      item.append(...subjectLine(fact), ...parts);
+      if (focus) focusable.set(fact.id, focus);
       return item;
     };
-    const rows = shownFacts(session).map((fact) => addRow(fact.id, rowFor(session, fact)));
-    const alone = handling?.step === "keeping draft" ? [addRow(handling.fact.id, draftRow(session, handling))] : [];
+    const rows = shownFacts(session).map((fact) => addRow(fact, rowFor(session, fact)));
+    const alone = handling?.step === "keeping draft" ? [addRow(handling.fact, draftRow(session, handling))] : [];
     list.replaceChildren(...alone, ...rows);
     undoButton.hidden = session.undo === null;
     return focusable;

@@ -221,6 +221,52 @@ describe("the list", () => {
   });
 });
 
+describe("whom a fact is about", () => {
+  const TWICE = [
+    { id: "f1", text: "Likes tea", entity: "Sam" },
+    { id: "f2", text: "Likes tea", entity: "<b>Jo</b>" },
+    { id: "f3", text: "Has a cat" },
+  ];
+  const subjects = () => rows().map((row) => row.descendants().find((made) => made.className.includes("memory-subject"))?.textContent);
+
+  beforeEach(async () => {
+    await rebuild({ facts: TWICE });
+    await open();
+  });
+
+  it("is shown with each fact that says so, as the words it is", () => {
+    expect(subjects()).toEqual(["About Sam", "About <b>Jo</b>", undefined]);
+    expect(panel().descendants().map((made) => made.markup).join("")).toBe("");
+    expect(rows()[1].find((made) => made.tag === "bdi").textContent).toBe("<b>Jo</b>");
+  });
+
+  it("is in the question before forgetting, and still beside the fact", () => {
+    press("Forget", rows()[1]);
+    const question = rows()[1].find((made) => made.attributes.get("role") === "group");
+    expect(question.textContent).toContain("Forget this about <b>Jo</b>?");
+    expect(question.attributes.get("aria-label")).toBe("Forget this about <b>Jo</b>?");
+    expect(subjects()[1]).toBe("About <b>Jo</b>");
+  });
+
+  it("tells two facts of the same words apart for a screen reader", () => {
+    const labels = rows().flatMap((row) => row.descendants().filter((made) => made.tag === "button").map((made) => made.attributes.get("aria-label")));
+    expect(labels).toEqual(["Edit about Sam: Likes tea", "Forget about Sam: Likes tea", "Edit about <b>Jo</b>: Likes tea", "Forget about <b>Jo</b>: Likes tea", "Edit: Has a cat", "Forget: Has a cat"]);
+    press("Edit", rows()[0]);
+    expect([draft().attributes.get("aria-label"), subjects()[0]]).toEqual(["What it should say about Sam", "About Sam"]);
+  });
+
+  it("stays beside a draft whose fact went away", async () => {
+    elsewhere("DELETE", "f1");
+    await edit(0, "Likes cocoa");
+    expect([draft().value, subjects()[0]]).toEqual(["Likes cocoa", "About Sam"]);
+  });
+
+  it("can be searched for", () => {
+    search("sam");
+    expect(subjects()).toEqual(["About Sam"]);
+  });
+});
+
 describe("forgetting", () => {
   it("asks first, keeps the fact on No and starts on No", async () => {
     await open();

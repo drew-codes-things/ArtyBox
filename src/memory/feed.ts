@@ -24,6 +24,7 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_AND_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const LINE_ENDS = /\r\n?|[\u2028\u2029]/g;
 const MISLEADING = /[\p{Cs}\u0000-\u0008\u000B-\u001F\u007F-\u009F\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/gu;
+const LINE_BREAKS = /\s*[\n\t]\s*/g;
 const UNSEEN = /[\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]+/gu;
 
 export interface MemoryOffer {
@@ -36,6 +37,7 @@ export interface Fact {
   id: string;
   version: string | null;
   text: string;
+  entity: string | null;
   learnedAt: string | null;
   source: string | null;
 }
@@ -94,6 +96,10 @@ export function readableText(value: unknown): string {
   return text.replace(UNSEEN, "") ? text : "";
 }
 
+export function onOneLine(text: string): string {
+  return text.replace(LINE_BREAKS, " ");
+}
+
 function readableVersion(value: unknown): string | null {
   return typeof value === "string" && value.length <= MAX_VERSION_LENGTH && VERSION.test(value) ? value : null;
 }
@@ -122,11 +128,11 @@ export function parseFacts(raw: unknown): FactList | null {
   const listedIds = new Set<string>();
   const read = entries.slice(0, MAX_FACTS);
   for (const entry of read) {
-    const { id, version, text: rawText, learned_at: learnedAt, source } = fieldsOf(entry);
+    const { id, version, text: rawText, entity, learned_at: learnedAt, source } = fieldsOf(entry);
     const text = readableText(rawText);
     if (typeof id === "string") listedIds.add(id);
     if (typeof id !== "string" || id.length > MAX_FACT_ID_LENGTH || !FACT_ID.test(id) || facts.has(id) || !text) continue;
-    facts.set(id, { id, version: readableVersion(version), text, learnedAt: readableDate(learnedAt), source: readableText(source) || null });
+    facts.set(id, { id, version: readableVersion(version), text, entity: onOneLine(readableText(entity)) || null, learnedAt: readableDate(learnedAt), source: readableText(source) || null });
   }
   return { facts: [...facts.values()], listedIds, unreadable: read.length - facts.size, isCut: entries.length > MAX_FACTS };
 }
