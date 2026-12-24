@@ -164,7 +164,7 @@ async function boot({ view = "", isChatHere = true, keepsKeys = true }: { view?:
   const ask = vi.fn(() => null as string | null);
   const settings = { switches: { isOpen: false, walks: false, naps: false, letsClicksThrough: false, fades: false }, size: "normal", limits: [], unavailable: [], problem: "" };
   dom.window.location.search = view;
-  for (const id of ["health", "health-panel", "handsfree", "captions", "notice"]) Object.assign(dom.element(id), { getBoundingClientRect: () => ({ x: 0, y: 0, width: 10, height: 10 }) });
+  for (const id of ["health", "health-panel", "handsfree", "captions", "notice", "composer"]) Object.assign(dom.element(id), { getBoundingClientRect: () => ({ x: 0, y: 0, width: 10, height: 10 }) });
   Object.assign(dom.window, {
     SpeechRecognition: FakeRecognition,
     ArtyBoxShell: { ask, openServer: async () => (events.push("server opened"), null), saveKey: async () => keepsKeys },
@@ -370,7 +370,7 @@ describe("the pet's own page", () => {
     localStorage.setItem("artybox.reduced-motion", "1");
     const page = await boot(PET);
     await page.tell({ kind: "give", id: 1, chat: { ...CHAT, listens: false }, isShown: true });
-    expect(page.reports.at(-1)).toMatchObject({ isTalking: false, isMotionReduced: true, solid: Array(5).fill({ x: 0, y: 0, width: 10, height: 10 }) });
+    expect(page.reports.at(-1)).toMatchObject({ isTalking: false, isMotionReduced: true, solid: Array(6).fill({ x: 0, y: 0, width: 10, height: 10 }) });
     dom.element("message").value = "hello";
     dom.element("composer").dispatch("submit");
     expect(page.reports.at(-1)?.isTalking).toBe(true);

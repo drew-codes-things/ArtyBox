@@ -111,6 +111,16 @@ describe("job helper on the page", () => {
     expect(byId["jobs-panel"].children.map((line) => line.textContent)).toEqual([`${world.title}: ${PHRASES.running}`]);
   });
 
+  it("says on the helper how many jobs wait for the person", async () => {
+    const { world, start, root } = page();
+    start();
+    await pass(0);
+    expect(root().dataset.waiting).toBe("0");
+    world.state = "approval";
+    await pass(ACTIVE_POLL_MS);
+    expect(root().dataset.waiting).toBe("1");
+  });
+
   it("speaks an approval once while its title keeps changing", async () => {
     const { world, start, announcer } = page();
     start();

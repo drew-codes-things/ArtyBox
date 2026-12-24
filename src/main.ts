@@ -1556,7 +1556,7 @@ async function changeConnection(): Promise<void> {
   await connect();
 }
 
-const petParts = [dom.health, dom.healthPanel, dom.handsFree, dom.captions, dom.notice];
+const petParts = [dom.health, dom.healthPanel, dom.handsFree, dom.captions, dom.notice, dom.composer];
 const petReporter =
   PET_BRIDGE && IS_PET
     ? new PetReporter(PET_BRIDGE, () => ({
