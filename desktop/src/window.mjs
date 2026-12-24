@@ -1,6 +1,6 @@
 import { app, BrowserWindow } from "electron";
 import { lockedOptions } from "./windowoptions.mjs";
-import { shellPage, staysInWindow } from "./rules.mjs";
+import { staysInWindow } from "./rules.mjs";
 
 const QUIT_KEY = "q";
 
@@ -31,9 +31,9 @@ export function lockContents(contents, openOutside) {
   });
 }
 
-export function createShellWindow({ host, preload, look, openOutside = () => undefined }) {
+export function createShellWindow({ page, preload, look, openOutside = () => undefined }) {
   const window = new BrowserWindow(lockedOptions(look, preload));
   lockContents(window.webContents, openOutside);
-  const loaded = window.loadURL(shellPage(host));
+  const loaded = window.loadURL(page);
   return { window, loaded };
 }

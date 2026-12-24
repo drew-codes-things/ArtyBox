@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { checkedAnswer, requireOwnPage } from "./checks.mjs";
-import { ASK_HOST, hostEnd } from "./rules.mjs";
+import { ASK_HOST, hostEnd, shellPage } from "./rules.mjs";
 import { createShellWindow } from "./window.mjs";
 
 const PRELOAD = fileURLToPath(new URL("./ask-preload.cjs", import.meta.url));
@@ -11,7 +11,7 @@ export function askPerson({ parent, question, reveal, signal }) {
   return new Promise((resolve, reject) => {
     const size = question.address === undefined ? TEXT_SIZE : ADDRESS_SIZE;
     const { window, loaded } = createShellWindow({
-      host: ASK_HOST,
+      page: shellPage(ASK_HOST),
       preload: PRELOAD,
       look: { ...size, useContentSize: true, parent, modal: true, resizable: false, minimizable: false, maximizable: false, title: "ArtyBox" },
     });

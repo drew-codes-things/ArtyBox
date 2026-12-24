@@ -50,9 +50,10 @@ async function answer(given) {
 
 function askForMicrophone() {
   const { request, check } = electron.session.defaultSession;
+  const [{ webContents }] = seen.windows;
   let isAllowed;
-  request(null, "media", (value) => (isAllowed = value), SOUND_REQUEST);
-  assert.equal(check(null, "media", "artybox://app/", { mediaType: "audio", isMainFrame: true }), isAllowed);
+  request(webContents, "media", (value) => (isAllowed = value), SOUND_REQUEST);
+  assert.equal(check(webContents, "media", "artybox://app/", { mediaType: "audio", isMainFrame: true }), isAllowed);
   return isAllowed;
 }
 

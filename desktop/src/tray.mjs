@@ -2,6 +2,7 @@ import { Menu, Tray } from "electron";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { PET_HABITS } from "./petrules.mjs";
 
 const icon = (name) => fileURLToPath(new URL(`../icons/${name}.png`, import.meta.url));
 const QUIET = { icon: icon("tray"), text: "ArtyBox" };
@@ -36,13 +37,21 @@ function openTray() {
   }
 }
 
-export function createTray({ show, setMuted, quit, platform = process.platform }) {
+export function petItems({ read, change }) {
+  const { switches, unavailable } = read();
+  const item = (name, label) => ({ label, type: "checkbox", checked: switches[name], enabled: !unavailable.includes(name), click: ({ checked }) => change({ [name]: checked }) });
+  const habits = Object.entries(PET_HABITS).map(([name, label]) => item(name, label));
+  return [item("isOpen", "Desktop pet"), { label: "Pet habits", submenu: habits }];
+}
+
+export function createTray({ show, setMuted, quit, pet = null, platform = process.platform }) {
   const tray = openTray();
   let isMuted = false;
-  const showMicrophone = (isOn) => {
+  let isMicrophoneOn = false;
+  const refresh = () => {
     if (tray === null || tray.isDestroyed()) return;
-    const look = isOn ? LISTENING : QUIET;
-    const microphone = isOn ? [{ label: "Microphone is on", enabled: false }] : [];
+    const look = isMicrophoneOn ? LISTENING : QUIET;
+    const microphone = isMicrophoneOn ? [{ label: "Microphone is on", enabled: false }] : [];
     const mute = (item) => {
       isMuted = item.checked;
       setMuted(isMuted);
@@ -50,13 +59,18 @@ export function createTray({ show, setMuted, quit, platform = process.platform }
     tray.setImage(look.icon);
     tray.setToolTip(look.text);
     tray.setContextMenu(
-      Menu.buildFromTemplate([...microphone, { label: "Show", click: show }, { label: "Mute", type: "checkbox", checked: isMuted, click: mute }, { label: "Quit", click: quit }]),
+      Menu.buildFromTemplate([...microphone, { label: "Show", click: show }, { label: "Mute", type: "checkbox", checked: isMuted, click: mute }, ...(pet === null ? [] : petItems(pet)), { label: "Quit", click: quit }]),
     );
   };
-  showMicrophone(false);
+  const showMicrophone = (isOn) => {
+    isMicrophoneOn = isOn;
+    refresh();
+  };
+  refresh();
   tray?.on("click", show);
   return {
     showMicrophone,
+    refresh,
     works: async () => tray !== null && (await desktopShowsTrays(platform)),
     destroy: () => tray?.destroy(),
   };
