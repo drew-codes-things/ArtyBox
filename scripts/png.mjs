@@ -10,6 +10,8 @@ const FILTER_UP = 2;
 const PERCEPTUAL_INTENT = 0;
 const DEFLATE_LEVEL = 9;
 const OPAQUE = 255;
+const HEADER_LENGTH = 13;
+export const MAX_PNG_SIDE = 8192;
 
 export class UnsupportedPngError extends Error {}
 
@@ -119,14 +121,25 @@ function fromPalette(indices, palette, alpha) {
   return pixels;
 }
 
-export function decodePng(bytes) {
-  const chunks = readChunks(bytes);
-  const dataOf = (type) => chunks.find((entry) => entry.type === type)?.data;
-  const header = dataOf("IHDR");
-  if (!header) throw new Error("the PNG has no header");
+function headerOf([first]) {
+  if (first?.type !== "IHDR" || first.data.length !== HEADER_LENGTH) throw new Error("the PNG does not start with its header");
+  return first.data;
+}
+
+function sizeOf(header) {
   const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
   const width = view.getUint32(0);
   const height = view.getUint32(4);
+  if (Math.min(width, height) === 0) throw new Error("the PNG has no pixels");
+  if (Math.max(width, height) > MAX_PNG_SIDE) throw new Error(`the PNG is ${width} by ${height} pixels, larger than ${MAX_PNG_SIDE}`);
+  return { width, height };
+}
+
+export function decodePng(bytes) {
+  const chunks = readChunks(bytes);
+  const dataOf = (type) => chunks.find((entry) => entry.type === type)?.data;
+  const header = headerOf(chunks);
+  const { width, height } = sizeOf(header);
   const colorType = header[9];
   const stored = CHANNELS_BY_COLOR_TYPE[colorType];
   if (header[8] !== BIT_DEPTH || !stored || header[12] !== 0) throw new UnsupportedPngError("only plain 8-bit PNG files can be drawn");

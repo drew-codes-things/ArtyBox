@@ -1,5 +1,6 @@
-import { inflateSync } from "node:zlib";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { MAX_TEXTURE_SIDE } from "../src/addons/modelguard";
 
 const PNG_SCRIPT = "../scripts/png.mjs";
 interface PixelImage {
@@ -9,7 +10,7 @@ interface PixelImage {
   colorSpace: "srgb" | "linear";
   pixels: Uint8Array;
 }
-const { decodePng, encodePng } = (await import(PNG_SCRIPT)) as { decodePng(bytes: Uint8Array): PixelImage; encodePng(image: PixelImage): Uint8Array };
+const { decodePng, encodePng, MAX_PNG_SIDE } = (await import(PNG_SCRIPT)) as { decodePng(bytes: Uint8Array): PixelImage; encodePng(image: PixelImage): Uint8Array; MAX_PNG_SIDE: number };
 
 const TEXTURES_SCRIPT = "../scripts/textures.mjs";
 interface TextureOptions {
@@ -43,6 +44,27 @@ function chunkTypes(png: Uint8Array): string[] {
   const types: string[] = [];
   for (let offset = 8; offset < png.length; offset += 12 + view.getUint32(offset)) types.push(new TextDecoder().decode(png.subarray(offset + 4, offset + 8)));
   return types;
+}
+
+function pngChunk(type: string, data: Uint8Array): Buffer {
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const check = Buffer.alloc(4);
+  check.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, check]);
+}
+
+function greyHeader(width: number, height: number): Buffer {
+  const data = Buffer.alloc(13);
+  data.writeUInt32BE(width, 0);
+  data.writeUInt32BE(height, 4);
+  data[8] = 8;
+  return pngChunk("IHDR", data);
+}
+
+function pngOf(...chunks: Buffer[]): Uint8Array {
+  return new Uint8Array(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ...chunks, pngChunk("IEND", new Uint8Array(0))]));
 }
 
 function pixelAt(image: PixelImage, x: number, y: number): number[] {
@@ -154,5 +176,26 @@ describe("the PNG writer", () => {
     const png = encodePng(image);
     png[png.length - 20]! ^= 0xff;
     expect(() => decodePng(png)).toThrow(/damaged/);
+  });
+
+  it("reads a hand-made file, and refuses one whose header does not come first", () => {
+    const rows = pngChunk("IDAT", deflateSync(Uint8Array.of(0, 77)));
+    expect([...decodePng(pngOf(greyHeader(1, 1), rows)).pixels]).toEqual([77]);
+    const label = pngChunk("tEXt", Buffer.from("Title\0small"));
+    expect(() => decodePng(pngOf(label, greyHeader(1, 1), rows))).toThrow(/does not start with its header/);
+    expect(() => decodePng(pngOf())).toThrow(/does not start with its header/);
+  });
+
+  it("refuses a size the app would refuse before it unpacks anything", () => {
+    expect(MAX_PNG_SIDE).toBe(MAX_TEXTURE_SIDE);
+    const notPacked = pngChunk("IDAT", Uint8Array.of(1, 2, 3));
+    expect(() => decodePng(pngOf(greyHeader(MAX_PNG_SIDE + 1, 1), notPacked))).toThrow(/8193 by 1 pixels, larger than 8192/);
+    expect(() => decodePng(pngOf(greyHeader(1, MAX_PNG_SIDE + 1), notPacked))).toThrow(/1 by 8193 pixels, larger than 8192/);
+    expect(() => decodePng(pngOf(greyHeader(0, 1), notPacked))).toThrow(/no pixels/);
+  });
+
+  it("stops unpacking once it has more bytes than the size asks for", () => {
+    const tooMuch = pngChunk("IDAT", deflateSync(new Uint8Array(1024 * 1024)));
+    expect(() => decodePng(pngOf(greyHeader(1, 1), tooMuch))).toThrow(/larger than 2 bytes/);
   });
 });
