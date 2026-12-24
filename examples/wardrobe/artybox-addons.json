@@ -9,13 +9,27 @@
       "id": "casual",
       "name": "Casual",
       "avatar": "wardrobe",
-      "hideMeshes": ["goth.skirt", "goth.boots", "goth.Body"]
+      "hideMeshes": ["goth.skirt", "goth.boots", "goth.Body"],
+      "change": { "animation": "starter:shrug", "seconds": 2.5, "swapAt": 0.5, "cover": "fade" }
     },
     {
       "id": "goth",
       "name": "Goth",
       "avatar": "wardrobe",
-      "hideMeshes": ["casual.shorts", "casual.sweater", "casual.Body"]
+      "hideMeshes": ["casual.shorts", "casual.sweater", "casual.Body"],
+      "change": {
+        "move": {
+          "name": "Look down and up",
+          "steps": [
+            { "seconds": 0.8, "leftHand": "hip", "rightHand": "chest", "head": { "nod": 25 } },
+            { "seconds": 0.6 },
+            { "seconds": 0.8, "rightHand": "hip", "head": { "nod": -5, "tilt": 8 } }
+          ]
+        },
+        "seconds": 3,
+        "swapAt": 0.5,
+        "cover": "turn"
+      }
     }
   ]
 }

@@ -122,3 +122,17 @@ describe("a change animation that is not in the folder", () => {
     expect(library.outfits[0].change?.animationId).toBeNull();
   });
 });
+
+describe("the example wardrobe", () => {
+  const manifest = JSON.parse(readFileSync(join(import.meta.dirname, "..", "examples", "wardrobe", "artybox-addons.json"), "utf8"));
+
+  it("shows a change with a clip and one with a move, and loads with nothing skipped", async () => {
+    expect(validateAgainstSchema(schema, manifest)).toEqual([]);
+    const { outfits, skipped } = await loadAddonLibrary([manifestFile(manifest), glbFile("Avatars/wardrobe.vrm")]);
+    expect(skipped).toEqual([]);
+    expect(outfits.map(({ change }) => [change?.animationId, change?.move?.name, change?.cover])).toEqual([
+      ["starter:shrug", undefined, "fade"],
+      [null, "Look down and up", "turn"],
+    ]);
+  });
+});
