@@ -7,6 +7,8 @@ export class PetDesk {
   #listener = "full";
   #chat = EMPTY_CHAT;
   #isStranded = false;
+  #landing = null;
+  #turn = 0;
   #pet = null;
   #work = Promise.resolve();
 
@@ -49,10 +51,10 @@ export class PetDesk {
 
   async #settle() {
     if (this.isQuitting()) return;
+    if (this.#isStranded) await this.#landInFull();
     if (this.isWanted() && this.#pet === null) await this.#open();
     else if (!this.isWanted() && this.#pet !== null) await this.#close();
     if (this.#pet !== null) await this.#followPet();
-    if (this.#isStranded) await this.#landInFull();
   }
 
   async #followPet() {
@@ -76,7 +78,7 @@ export class PetDesk {
       return;
     }
     this.#pet = pet;
-    const { place, problems } = await this.mover.move(this.#giver("full", this.full), this.#taker("pet", pet));
+    const { place, problems } = await this.#moveAskingTwice(this.#giver("full", this.full), this.#taker("pet", pet));
     if (place === "moved") {
       this.#home = "pet";
       return;
@@ -84,51 +86,73 @@ export class PetDesk {
     this.#dropPet();
     this.setWanted(false);
     this.tellProblem(`The chat stayed in the full window. ${problems.join(" ")}`);
-    if (place === "unknown") this.#carryOnInFull();
+    if (place === "unknown") await this.#keepInFull();
     if (place === "nowhere") await this.#landInFull();
   }
 
   async #close() {
-    const { place, problems } = await this.mover.move(this.#giver("pet", this.#pet), this.#taker("full", this.full));
+    const { place, problems } = await this.#moveAskingTwice(this.#giver("pet", this.#pet), this.#taker("full", this.full));
     if (place === "restored") {
       this.setWanted(true);
       this.tellProblem(`The chat stayed with the pet. ${problems.join(" ")}`);
       return;
     }
+    const areLastWordsLost = place === "unknown" && this.#pet.given() === null;
     this.#dropPet();
     if (place === "moved") {
       this.#home = "full";
       this.#isStranded = false;
       return;
     }
-    this.tellProblem(`The chat was put back without its last words. ${problems.join(" ")}`);
+    this.tellProblem(`The chat was put back${areLastWordsLost ? " without its last words" : ""}. ${problems.join(" ")}`);
     await this.#landInFull();
   }
 
-  #carryOnInFull() {
+  async #moveAskingTwice(from, to) {
+    const first = await this.mover.move(from, to);
+    return first.place === "unknown" ? this.mover.move(from, to) : first;
+  }
+
+  async #keepInFull() {
+    const given = this.full.given();
+    if (given !== null) {
+      this.#chat = given;
+      return this.#landInFull();
+    }
+    this.#turn += 1;
     this.#listener = "full";
     this.full.carryOn();
   }
 
   async #landInFull() {
+    this.#turn += 1;
     this.#home = null;
     this.#listener = "full";
     this.#isStranded = true;
-    await withinTime(() => this.full.receive({ ...this.#chat, listens: false }), this.waitMs, "The chat could not be put back yet.");
+    this.#landing ??= this.#giveBackToFull().finally(() => (this.#landing = null));
+    await withinTime(() => this.#landing, this.waitMs, "The chat could not be put back yet.");
+  }
+
+  async #giveBackToFull() {
+    await this.full.receive({ ...this.#chat, listens: false });
     this.#isStranded = false;
     this.#home = "full";
   }
 
   #dropPet() {
-    this.#pet?.destroy();
+    if (this.#pet === null) return;
+    this.#chat = this.#pet.given() ?? this.#chat;
+    this.#pet.destroy();
     this.#pet = null;
   }
 
   #start(name, place) {
     return async (chat) => {
+      this.#turn += 1;
+      const turn = this.#turn;
       this.#listener = name;
       await place.receive(chat);
-      this.#home = name;
+      if (turn === this.#turn) this.#home = name;
     };
   }
 
@@ -136,8 +160,12 @@ export class PetDesk {
     return {
       start: this.#start(name, place),
       stop: async () => {
+        this.#turn += 1;
+        const turn = this.#turn;
         this.#listener = null;
-        this.#chat = await place.handOver();
+        const chat = await place.handOver();
+        if (turn !== this.#turn) throw new Error("The chat came too late.");
+        this.#chat = chat;
         this.#home = null;
         return this.#chat;
       },
@@ -148,6 +176,7 @@ export class PetDesk {
     return {
       start: this.#start(name, place),
       stop: async () => {
+        this.#turn += 1;
         this.#listener = null;
         await place.discard();
       },

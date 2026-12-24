@@ -6,6 +6,7 @@ import { setImmediate as settle } from "node:timers/promises";
 import { electron, freshElectron, seen } from "./helpers/electron.mjs";
 import { HELLO, livePage, madeUpChat } from "./helpers/petpage.mjs";
 
+const { CHAT_MOVE_WAIT_MS } = await import("../src/chatmove.mjs");
 const { startShell } = await import("../src/shell.mjs");
 
 const SERVER = "https://brain.example";
@@ -217,4 +218,22 @@ test("each habit has its own switch in the menu, and the size is kept", async ()
   const { naps, walks, bounds } = saved();
   assert.deepEqual([naps, walks, bounds.width, bounds.height], [true, false, 200, 300]);
   assert.equal((await fullPage.call("pet:read")).size, "small");
+});
+
+test("a full page that listens and answers too late keeps its chat, its microphone and its life", async (context) => {
+  const { full, fullPage } = await start();
+  assert.equal(mayListen(full), true);
+  fullPage.answers.take = () => "nothing";
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  await fullPage.call("pet:change", "isOpen", true);
+  for (let ask = 0; ask < 2; ask += 1) {
+    await settled();
+    assert.equal(petWindows().length, 1);
+    context.mock.timers.tick(CHAT_MOVE_WAIT_MS);
+  }
+  await settled();
+  assert.deepEqual([petWindows().length, fullPage.kinds()], [0, ["take", "take", "carry-on"]]);
+  for (const { id } of fullPage.commands.slice(0, 2)) await fullPage.call("pet:answer", id, { chat: madeUpChat() });
+  await settled();
+  assert.deepEqual([full.webContents.crashes, await fullPage.call("pet:is-chat-here"), mayListen(full)], [0, true, true]);
 });

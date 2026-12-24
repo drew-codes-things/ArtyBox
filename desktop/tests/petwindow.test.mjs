@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, mock, test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
+import { CHAT_MOVE_WAIT_MS } from "../src/chatmove.mjs";
 import { NAP_AFTER_SECONDS, parsePetSwitches, petSupport } from "../src/petrules.mjs";
 import { MOVE_SETTLES_MS, PetWindow, TICK_MS } from "../src/petwindow.mjs";
 import { madeUpChat } from "./helpers/petpage.mjs";
@@ -53,6 +54,7 @@ function rig({ habits = {}, support = petSupport({ platform: "win32" }), page = 
     page: {
       handOver: async () => (state.events.push(`given back while ${window.visible ? "shown" : "hidden"}`), madeUpChat()),
       receive: async (chat) => void state.given.push(chat),
+      given: () => null,
       ...page,
     },
     support,
@@ -270,4 +272,26 @@ test("closing keeps the place and ends every watch", async () => {
   const { length } = window.calls;
   pass(1000);
   assert.deepEqual([state.saved, state.stops, window.calls.length], [[PLACE], 1, length]);
+});
+
+test("a page too slow to rest is asked again before the pet gives up", async () => {
+  let asked = 0;
+  const { pet, state } = await opened({ page: { handOver: () => ((asked += 1) === 1 ? new Promise(() => undefined) : Promise.resolve(madeUpChat({ model: "newest" }))) } });
+  state.fullScreen = "yes";
+  const resting = pet.follow();
+  for (const ms of [300, CHAT_MOVE_WAIT_MS]) {
+    await settle();
+    mock.timers.tick(ms);
+  }
+  assert.equal((await resting).model, "newest");
+  assert.equal(asked, 2);
+});
+
+test("the pet names the chat its page gave, or the one it rests with", async () => {
+  const given = madeUpChat({ model: "from the page" });
+  const { pet, state } = await opened({ page: { given: () => given } });
+  assert.deepEqual(pet.given(), given);
+  state.fullScreen = "yes";
+  await pet.follow();
+  assert.deepEqual(pet.given(), madeUpChat());
 });

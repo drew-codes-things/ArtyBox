@@ -20,6 +20,7 @@ function rig({ full = {}, pet = {}, openPet } = {}) {
     },
     receive: async (given) => void events.push([`${name} gets`, given]),
     discard: async () => void events.push(`${name} discarded`),
+    given: () => null,
     ...changes,
   });
   const petPlace = place("pet", madeUpChat({ model: "from-pet" }), { follow: async () => null, destroy: () => void events.push("pet closed"), ...pet });
@@ -147,4 +148,93 @@ test("nothing moves while the app quits, and an old pet's end changes nothing", 
   state.isWanted = false;
   await desk.refresh();
   assert.deepEqual([names(), listeners()], [["full gives", "pet gets"], ["pet"]]);
+});
+
+const settled = () => new Promise((resolve) => setTimeout(resolve, WAIT_MS / 2));
+
+test("an answer that comes after the full window carried on changes nothing", async () => {
+  const late = Promise.withResolvers();
+  const { desk, names, listeners } = rig({ full: { handOver: () => late.promise } });
+  await desk.refresh();
+  late.resolve(madeUpChat({ model: "late" }));
+  await settled();
+  assert.deepEqual([names(), listeners(), desk.isHere("full")], [["pet closed", "full carries on"], ["full"], true]);
+});
+
+test("a slow full window is asked again before the pet is closed", async () => {
+  let asked = 0;
+  const { desk, state, problems, listeners, lastGiven } = rig({ full: { handOver: () => ((asked += 1) === 1 ? never() : Promise.resolve(madeUpChat({ model: "second" }))) } });
+  await desk.refresh();
+  assert.deepEqual([asked, listeners(), state.isWanted, desk.isHere("pet"), problems], [2, ["pet"], true, true, []]);
+  assert.equal(lastGiven().model, "second");
+});
+
+test("a slow pet is asked again before it is closed, so its last words are kept", async () => {
+  let asked = 0;
+  const { desk, state, problems, lastGiven } = rig({ pet: { handOver: () => ((asked += 1) === 1 ? never() : Promise.resolve(madeUpChat({ model: "last words" }))) } });
+  await desk.refresh();
+  state.isWanted = false;
+  await desk.refresh();
+  assert.deepEqual([asked, desk.isHere("full"), problems], [2, true, []]);
+  assert.equal(lastGiven().model, "last words");
+});
+
+test("a chat that a window gave before its page ended too slowly is put back, not left behind", async () => {
+  const newest = madeUpChat({ model: "newest" });
+  const slowFull = rig({ full: { handOver: never, given: () => newest } });
+  await slowFull.desk.refresh();
+  assert.deepEqual([slowFull.names(), slowFull.desk.isHere("full")], [["pet closed", "full gets"], true]);
+  assert.deepEqual(slowFull.lastGiven(), { ...newest, listens: false });
+  const slowPet = rig({ pet: { handOver: never, given: () => newest } });
+  await slowPet.desk.refresh();
+  slowPet.state.isWanted = false;
+  await slowPet.desk.refresh();
+  assert.deepEqual(slowPet.lastGiven(), { ...newest, listens: false });
+  assert.doesNotMatch(slowPet.problems[0], /without its last words/);
+});
+
+test("a pet that starts too late does not take the chat over again", async () => {
+  const late = Promise.withResolvers();
+  const { desk, listeners } = rig({ pet: { receive: () => late.promise } });
+  await desk.refresh();
+  late.resolve();
+  await settled();
+  assert.deepEqual([desk.isHere("full"), desk.isHere("pet"), listeners()], [true, false, ["full"]]);
+});
+
+test("a full window that takes a stranded chat late has it, and is not given it twice", async () => {
+  const late = Promise.withResolvers();
+  let given = 0;
+  const { desk, petPlace } = rig({ full: { receive: () => ((given += 1), late.promise) } });
+  await desk.refresh();
+  await desk.petIsGone(petPlace);
+  assert.equal(desk.isHere("full"), false);
+  const again = desk.refresh();
+  late.resolve();
+  await again;
+  await desk.refresh();
+  assert.deepEqual([given, desk.isHere("full")], [1, true]);
+});
+
+test("opening the pet again hands it the stranded chat, not an empty one", async () => {
+  let isBroken = true;
+  const kept = [];
+  const { desk, state, petPlace, lastGiven } = rig({
+    full: {
+      receive: async (chat) => {
+        if (isBroken) throw new Error("gone");
+        kept.push(chat);
+      },
+      handOver: async () => kept.pop() ?? madeUpChat({ messages: [], model: "first" }),
+    },
+  });
+  await desk.refresh();
+  await desk.petIsGone(petPlace);
+  state.isWanted = true;
+  await desk.refresh();
+  assert.deepEqual([desk.isHere("full"), desk.isHere("pet")], [false, false]);
+  isBroken = false;
+  await desk.refresh();
+  assert.equal(desk.isHere("pet"), true);
+  assert.deepEqual(lastGiven(), madeUpChat({ messages: [], model: "first", listens: false }));
 });

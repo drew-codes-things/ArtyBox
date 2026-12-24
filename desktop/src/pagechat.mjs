@@ -1,5 +1,7 @@
 import { checkedChat } from "./checks.mjs";
 
+const ASKED_FOR_SOMETHING_ELSE = "The chat was asked for something else.";
+
 export class PageChat {
   #ready = Promise.withResolvers();
   #isReady = false;
@@ -7,6 +9,7 @@ export class PageChat {
   #count = 0;
   #turn = 0;
   #hasTaken = false;
+  #given = null;
 
   constructor({ contents, microphone }) {
     this.contents = contents;
@@ -43,12 +46,18 @@ export class PageChat {
   }
 
   async handOver() {
-    const chat = await this.take();
+    this.#given ??= await this.take();
+    const chat = this.#given;
     await this.microphone.endPageThatHadIt();
     return chat;
   }
 
+  given() {
+    return this.#given;
+  }
+
   async receive(chat, isShown) {
+    this.#given = null;
     await this.#waitForPage();
     await this.#ask({ kind: "give", chat, isShown }, () => undefined);
     this.#hasTaken = false;
@@ -56,6 +65,7 @@ export class PageChat {
 
   carryOn() {
     this.#turn += 1;
+    this.#callOff(ASKED_FOR_SOMETHING_ELSE);
     if (!this.#hasTaken) return;
     this.#hasTaken = false;
     this.contents.send("pet:chat", { kind: "carry-on" });
@@ -70,21 +80,25 @@ export class PageChat {
     this.#turn += 1;
     const turn = this.#turn;
     await this.#ready.promise;
-    if (turn !== this.#turn) throw new Error("The chat was asked for something else.");
+    if (turn !== this.#turn) throw new Error(ASKED_FOR_SOMETHING_ELSE);
   }
 
   #ask(command, accept) {
-    this.#asked?.reject(new Error("The chat was asked for something else."));
+    this.#callOff(ASKED_FOR_SOMETHING_ELSE);
     this.#count += 1;
     this.#asked = { id: this.#count, accept, ...Promise.withResolvers() };
     this.contents.send("pet:chat", { id: this.#count, ...command });
     return this.#asked.promise;
   }
 
+  #callOff(reason) {
+    this.#asked?.reject(new Error(reason));
+    this.#asked = null;
+  }
+
   #pageIsGone() {
     this.#hasTaken = false;
-    this.#asked?.reject(new Error("The window was loaded again."));
-    this.#asked = null;
+    this.#callOff("The window was loaded again.");
     if (!this.#isReady) return;
     this.#isReady = false;
     this.#ready = Promise.withResolvers();

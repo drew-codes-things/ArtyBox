@@ -22,6 +22,7 @@ export const PET_LOOK = Object.freeze({
   title: "ArtyBox pet",
 });
 
+const restInTime = (work) => withinTime(work, CHAT_MOVE_WAIT_MS, "The pet did not rest in time.");
 const soonest = (work, waitMs) => withinTime(() => work, waitMs, "").catch(() => undefined);
 
 export class PetWindow {
@@ -72,6 +73,10 @@ export class PetWindow {
     return chat;
   }
 
+  given() {
+    return this.#resting ?? this.page.given();
+  }
+
   async discard() {
     this.destroy();
   }
@@ -117,7 +122,7 @@ export class PetWindow {
     const taking = this.page.handOver();
     await soonest(taking, HIDE_WAIT_MS);
     this.#hide();
-    this.#resting = await withinTime(() => taking, CHAT_MOVE_WAIT_MS, "The pet did not rest in time.");
+    this.#resting = await restInTime(() => taking).catch(() => restInTime(() => this.page.handOver()));
   }
 
   async #wake() {

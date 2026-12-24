@@ -104,3 +104,47 @@ test("a page that loads again fails what it was asked and must be ready anew", a
   await settle();
   assert.equal(contents.sent.length, 1);
 });
+
+test("a page that answers after it was told to carry on keeps its chat and its life", async () => {
+  const { contents, microphone, page } = rig({ isMicrophoneOn: true });
+  page.pageIsReady();
+  const taking = outcome(page.handOver());
+  await settle();
+  page.carryOn();
+  page.answer(1, { chat: madeUpChat() });
+  assert.match((await taking).problem, /something else/);
+  assert.deepEqual([contents.crashes, microphone.isOn(), page.given()], [0, true, null]);
+  assert.deepEqual(contents.sent.map(({ kind }) => kind), ["take", "carry-on"]);
+});
+
+test("a chat already given is given again without asking the page that is ending", async () => {
+  const { contents, page } = rig({ isMicrophoneOn: true });
+  page.pageIsReady();
+  void outcome(page.handOver());
+  await settle();
+  page.answer(1, { chat: madeUpChat() });
+  await settle();
+  assert.deepEqual(page.given(), madeUpChat());
+  const again = page.handOver();
+  contents.emit("render-process-gone");
+  assert.deepEqual(await again, madeUpChat());
+  assert.deepEqual([contents.sent.length, contents.crashes], [1, 1]);
+});
+
+test("a chat given earlier is forgotten once the page holds a chat again", async () => {
+  const { page } = rig();
+  page.pageIsReady();
+  const taking = page.handOver();
+  await settle();
+  page.answer(1, { chat: madeUpChat() });
+  await taking;
+  const giving = page.receive(madeUpChat(), true);
+  await settle();
+  page.answer(2, {});
+  await giving;
+  assert.equal(page.given(), null);
+  const next = page.handOver();
+  await settle();
+  page.answer(3, { chat: madeUpChat({ model: "newer" }) });
+  assert.equal((await next).model, "newer");
+});
