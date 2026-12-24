@@ -119,6 +119,7 @@ const UNPLAYABLE_MOVE_NOTICE = "Not played: the character is busy, or the move i
 const PLAIN_NOTICE = "Plain chat server mode: the Arty-only extras are off.";
 const NO_MODEL_NOTICE = "No model name is set. Use the Connection button to type one if the server needs it.";
 const KEY_SAVED_NOTICE = "Key saved. Send your message again.";
+const CHAT_NOT_HERE = "This window does not have the chat.";
 const PET_CANNOT_LISTEN = "The pet could not use the microphone.";
 const HELD_FILM_NOTICE = "Not sent: the file was audible, so this may be its sound. Press Send or Drop beside that line.";
 const HELD_SPEECH_NOTICE = "Not sent yet: that may include the reply's own voice or be cut short. Check the message box, then press Send.";
@@ -1174,6 +1175,10 @@ function sendChatAway(): void {
 }
 
 function takeChat(): MovedChat {
+  if (isChatAway) {
+    if (!lastTakenChat) throw new Error(CHAT_NOT_HERE);
+    return lastTakenChat;
+  }
   const listens = handsFree?.isOn() ?? false;
   sendChatAway();
   lastTakenChat = { messages: [...conversation.history], listens, isMuted: audio.isMuted(), model: config?.model ?? "", key: shellSession?.unkeptKey() ?? null };
@@ -1195,6 +1200,7 @@ function useMovedKey(key: string | null): void {
 }
 
 async function takeUpChat(chat: MovedChat, isShown: boolean): Promise<void> {
+  lastTakenChat = null;
   resetModelConversation();
   conversation.history.push(...chat.messages);
   useMovedKey(chat.key);
@@ -1206,8 +1212,10 @@ async function takeUpChat(chat: MovedChat, isShown: boolean): Promise<void> {
   enterRoom();
   audio.unlock();
   if (!chat.listens || !isShown) return;
-  const isListening = (await untilShown(document)) && (await handsFree?.on());
-  if (isListening || !IS_PET) return;
+  const isPageShown = await untilShown(document);
+  if (isChatAway) return;
+  const isListening = isPageShown && (await handsFree?.on());
+  if (isListening || isChatAway || !IS_PET) return;
   const problem = light.health.micProblem();
   sendChatAway();
   throw new Error(problem ? micTrouble(problem).what : PET_CANNOT_LISTEN);

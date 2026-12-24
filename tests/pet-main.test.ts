@@ -263,6 +263,33 @@ describe("the full window beside the pet", () => {
     expect(seen.requests.at(-1)!.messages[0].content).toBe("one");
   });
 
+  it("gives the same chat, still listening, when it is asked a second time", async () => {
+    const page = await boot();
+    dom.element("handsfree").click();
+    await page.say("one");
+    const first = await page.tell({ kind: "take", id: 1 });
+    expect(first?.chat?.listens).toBe(true);
+    expect(await page.tell({ kind: "take", id: 2 })).toEqual(first);
+    await page.tell({ kind: "carry-on" });
+    expect(openMics()).toBe(1);
+  });
+
+  it("never passes off an empty chat as the one that is elsewhere", async () => {
+    const page = await boot({ isChatHere: false });
+    expect(await page.tell({ kind: "take", id: 1 })).toEqual({ problem: "This window does not have the chat." });
+  });
+
+  it("does not listen when the chat was taken again while it waited to be shown", async () => {
+    const page = await boot({ isChatHere: false });
+    dom.document.hidden = true;
+    await page.tell({ kind: "give", id: 1, chat: CHAT, isShown: true });
+    await page.tell({ kind: "take", id: 2 });
+    dom.document.hidden = false;
+    dom.document.dispatch("visibilitychange");
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+    expect([seen.mics.length, dom.element("pet-away").hidden]).toEqual([0, false]);
+  });
+
   it("asks nothing while the chat is elsewhere", async () => {
     const away = await boot({ isChatHere: false });
     expect(away.ask).not.toHaveBeenCalled();
