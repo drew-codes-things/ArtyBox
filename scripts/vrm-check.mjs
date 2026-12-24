@@ -12,7 +12,8 @@ const ITEM_OWNER = 1;
 const SHORTEST_CHARACTER = 0.3;
 const TALLEST_CHARACTER = 4;
 const LONGEST_QUOTE = 120;
-const VRM1_LICENCE = /^https:\/\/vrm\.dev\/licenses\/1\.0\/?$/;
+const VRM1_LICENCE = "https://vrm.dev/licenses/1.0/";
+const READ_VRM_VERSIONS = ["1.0", "1.0-beta"];
 const ADDRESS = /(?:https?|ftp|file|wss?):\/\/[^\s"']*/i;
 const NETWORK_PATH = /^\/\/[^/]/;
 const KIND_BY_EXTENSION = { ".vrm": "avatar", ".vrma": "animation", ".glb": "item" };
@@ -135,10 +136,33 @@ function modelOf(bytes) {
   }
 }
 
+function newPartFaults(json) {
+  const { specVersion } = recordAt(json, "extensions", "VRMC_vrm");
+  const faults = [];
+  if (!listAt(json, "extensionsUsed").includes("VRMC_vrm")) faults.push("The file's list of used extras (extensionsUsed) leaves out its VRM 1.0 part, so the app does not see that part.");
+  if (specVersion === undefined) faults.push("The VRM 1.0 part does not give its version (specVersion), so the app does not read it.");
+  else if (!READ_VRM_VERSIONS.includes(specVersion)) faults.push(`The VRM part gives its version (specVersion) as "${plainText(specVersion)}", and the app reads only ${READ_VRM_VERSIONS[0]}.`);
+  return faults;
+}
+
+function partRead(json, key) {
+  const vrm1 = recordAt(json, "extensions", "VRMC_vrm");
+  const vrm0 = recordAt(json, "extensions", "VRM");
+  const readsNewPart = Boolean(vrm1[key]) && newPartFaults(json).length === 0;
+  const isOld = !readsNewPart && (Boolean(vrm0[key]) || Object.keys(vrm1).length === 0);
+  return { isOld, part: recordAt(isOld ? vrm0 : vrm1, key) };
+}
+
+function versionFindings(json) {
+  if (Object.keys(recordAt(json, "extensions", "VRMC_vrm")).length === 0) return [];
+  const vrm0 = recordAt(json, "extensions", "VRM");
+  const opensAsOldVrm = Boolean(vrm0.humanoid) && Boolean(vrm0.meta);
+  return newPartFaults(json).map((fault) => (opensAsOldVrm ? note("structure", `${fault} It uses the older VRM part of the file instead.`) : problem("structure", `${fault} Export it again as VRM 1.0.`)));
+}
+
 function boneNodes(json) {
-  const vrm1 = recordAt(json, "extensions", "VRMC_vrm", "humanoid", "humanBones");
-  const vrm0 = listAt(recordAt(json, "extensions", "VRM", "humanoid"), "humanBones");
-  const entries = vrm0.length > 0 ? vrm0.map((entry) => [entry?.bone, entry?.node]) : Object.entries(vrm1).map(([bone, entry]) => [bone, entry?.node]);
+  const { isOld, part } = partRead(json, "humanoid");
+  const entries = isOld ? listAt(part, "humanBones").map((entry) => [entry?.bone, entry?.node]) : Object.entries(recordAt(part, "humanBones")).map(([bone, entry]) => [bone, entry?.node]);
   return new Map(entries.filter(([, node]) => isRecord(json.nodes?.[node])));
 }
 
@@ -231,7 +255,7 @@ function vrm1LicenceFindings(meta) {
   const findings = [];
   if (!isText(meta.name)) findings.push(problem("licence", "The licence part does not give the character's name."));
   if (!listAt(meta, "authors").some(isText)) findings.push(problem("licence", "The licence part does not say who made the character."));
-  if (!VRM1_LICENCE.test(meta.licenseUrl)) findings.push(problem("licence", "The licence part does not point to the VRM licence, https://vrm.dev/licenses/1.0/, which every VRM 1.0 file must do."));
+  if (meta.licenseUrl !== VRM1_LICENCE) findings.push(problem("licence", `The licence part does not point to the VRM licence, ${VRM1_LICENCE}, which every VRM 1.0 file must do, letter for letter.`));
   for (const [field, allowed] of Object.entries(VRM1_PERMISSIONS)) {
     if (meta[field] === undefined) findings.push(note("licence", `The licence part leaves out ${field}. That counts as the strictest answer, ${allowed[0]}.`));
     else if (!allowed.includes(meta[field])) findings.push(problem("licence", `The licence part gives ${field} as "${plainText(meta[field])}", which is not one of ${allowed.join(", ")}.`));
@@ -390,14 +414,10 @@ function animationFindings(json) {
 function characterFindings(json, isSound) {
   const vrm1 = recordAt(json, "extensions", "VRMC_vrm");
   const vrm0 = recordAt(json, "extensions", "VRM");
-  const isVrm1 = Object.keys(vrm1).length > 0;
-  if (!isVrm1 && Object.keys(vrm0).length === 0) return [problem("structure", "This is a plain 3D model, not a VRM character: it has no bones or licence set up for VRM. Export it with a VRM exporter.")];
-  const licence = isVrm1 ? vrm1LicenceFindings(recordAt(vrm1, "meta")) : vrm0LicenceFindings(recordAt(vrm0, "meta"));
-  return [...boneFindings(json, isSound, isVrm1 ? 1 : -1), ...licence];
-}
-
-function isOldVrm(json) {
-  return Object.keys(recordAt(json, "extensions", "VRMC_vrm")).length === 0 && Object.keys(recordAt(json, "extensions", "VRM")).length > 0;
+  if (Object.keys(vrm1).length === 0 && Object.keys(vrm0).length === 0) return [problem("structure", "This is a plain 3D model, not a VRM character: it has no bones or licence set up for VRM. Export it with a VRM exporter.")];
+  const { isOld, part: meta } = partRead(json, "meta");
+  const licence = isOld ? vrm0LicenceFindings(meta) : vrm1LicenceFindings(meta);
+  return [...versionFindings(json), ...boneFindings(json, isSound, isOld ? -1 : 1), ...licence];
 }
 
 export function checkModel(name, bytes, { figureBytes, attach = ITEM_ATTACH, part } = {}) {
@@ -419,7 +439,7 @@ export function checkModel(name, bytes, { figureBytes, attach = ITEM_ATTACH, par
   const skins = skinFindings(model);
   findings.push(...materialFindings(json), ...skins);
   if (skins.length > 0) return { findings, pictures: {} };
-  const turn = isOldVrm(json) ? Math.PI : 0;
+  const turn = partRead(json, "meta").isOld ? Math.PI : 0;
   const drawn = drawnSafely(() => (kind === "item" ? wornPictures(model, figureBytes, attach) : characterPictures(model, turn, part)));
   return { findings: [...findings, ...drawn.findings], pictures: drawn.pictures };
 }
