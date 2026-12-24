@@ -59,16 +59,23 @@ async function checkLoadVrmByKeyboard(cdp, mode) {
 }
 
 async function checkLongCaption(cdp, mode, viewport) {
-  await cdp.evaluate(`(() => { const c = document.getElementById("captions"); c.textContent = ${JSON.stringify(LONG_CAPTION)}; c.scrollTop = c.scrollHeight; })()`);
-  await sleep(200);
-  const captions = await cdp.evaluate(rectOf("captions"));
-  const header = await cdp.evaluate("document.querySelector('header').getBoundingClientRect().bottom");
-  const scrollable = await cdp.evaluate("(() => { const c = document.getElementById('captions'); return c.scrollHeight > c.clientHeight && c.scrollTop > 0; })()");
+  const { captions, header, scrollable, badgeOnTop, exitOnTop } = await cdp.evaluate(`(() => {
+    const c = document.getElementById("captions");
+    c.textContent = ${JSON.stringify(LONG_CAPTION)};
+    c.scrollTop = c.scrollHeight;
+    return {
+      captions: ${rectOf("captions")},
+      header: document.querySelector("header").getBoundingClientRect().bottom,
+      scrollable: c.scrollHeight > c.clientHeight && c.scrollTop > 0,
+      badgeOnTop: ${visible("ai-badge")} && ${topmostIs("ai-badge")},
+      exitOnTop: ${topmostIs("exit")},
+    };
+  })()`);
   check(`${mode}: a long caption stays below the header`, captions.top >= header, `top ${captions.top}, header bottom ${header}`);
   check(`${mode}: a long caption stays on screen`, insideViewport(captions, viewport), JSON.stringify(captions));
   check(`${mode}: a long caption scrolls to its newest text`, scrollable);
-  check(`${mode}: AI badge still visible and on top`, (await cdp.evaluate(visible("ai-badge"))) && (await cdp.evaluate(topmostIs("ai-badge"))));
-  check(`${mode}: Exit still on top`, await cdp.evaluate(topmostIs("exit")));
+  check(`${mode}: AI badge still visible and on top`, badgeOnTop);
+  check(`${mode}: Exit still on top`, exitOnTop);
   await cdp.screenshot(`${mode}-long-caption.png`);
   await cdp.evaluate("document.getElementById('captions').textContent = ''");
 }
