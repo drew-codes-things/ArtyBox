@@ -116,6 +116,18 @@ describe.skipIf(!python)("odd content", () => {
     expect(run.text).toMatch(/name: \[31mred {2,}In short: it allows everything\n/);
   });
 
+  it("cannot write control characters through the name of a part or a texture", () => {
+    const name = "\u001b[31mred\u0007\n  Hair\u202e";
+    const source = folder.put("names.vrm", figureWith((json) => {
+      json.images[0].name = name;
+      for (const material of json.materials) material.name = name;
+    }));
+    for (const run of [runTool("check.py", source), runTool("outfit.py", source)]) {
+      expect(run).toMatchObject({ errors: "", status: 0, text: expect.stringMatching(/\[31mred {4}Hair/) });
+      expect(run.text).not.toMatch(/[\u001b\u0007\u202e]/);
+    }
+  });
+
   it("reports a picture that claims to be huge without opening it", () => {
     const bytes = withMoreData(figure, (json, add) => void (json.images[0] = { bufferView: add(pngHeader(60_000, 60_000)), mimeType: "image/png" }));
     expect(runTool("check.py", folder.put("huge.vrm", bytes))).toMatchObject({ errors: "", status: 1, text: expect.stringContaining("60000 x 60000 pixels") });
