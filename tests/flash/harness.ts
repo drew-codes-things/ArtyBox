@@ -19,8 +19,8 @@ const FRAMES_PER_SECOND = 30;
 const CELL_PIXELS = Number(new URLSearchParams(window.location.search).get("cell") ?? 10);
 const AREA_CELL_PIXELS = CELL_PIXELS / 2;
 const SETTLE_SECONDS = 3;
-const STARTER_SECONDS = 6;
-const LIVELY_CLIPS = new Set(["laugh", "clap", "bow", "stretch", "dance-sway", "dance-step", "dance-twist"].map((name) => `starter:${name}`));
+const STARTER_SECONDS = 7;
+const STARTER_LOOP_SECONDS = 11;
 const OPEN_MOUTH = 0.3;
 const MOUTH_SHAPES = ["aa", "ih", "ou", "ee", "oh"] as const;
 const DEFAULT_AVATAR = "/avatars/default.vrm";
@@ -279,13 +279,13 @@ for (const rate of [10, 4]) {
   };
 }
 
-for (const { id, name, file } of STARTER_CLIPS.filter((clip) => LIVELY_CLIPS.has(clip.id))) {
+for (const { id, name, file, playback } of STARTER_CLIPS) {
   for (const background of BRIGHT_AND_DARK) {
     scenarios[`starter animation ${id.replace("starter:", "")} on ${background}`] = async () => {
       await settle(background, "off");
       await avatar.loadUserClip(name, await file.blob());
-      avatar.playUserClip(name);
-      return measure(STARTER_SECONDS);
+      avatar.playUserClip(name, playback);
+      return measure(playback.loop ? STARTER_LOOP_SECONDS : STARTER_SECONDS);
     };
   }
 }
