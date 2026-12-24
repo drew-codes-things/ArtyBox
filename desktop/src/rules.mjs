@@ -13,7 +13,8 @@ const LABELS_AT_THE_END = 2;
 const MEMORY_ROUTE = ["v1", "artybox", "memory"];
 const MOST_DECODINGS = 8;
 const ESCAPED_LETTER = /%[0-7][0-9a-f]/gi;
-const PARAMETERS = /;.*$/;
+const UNSEEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Z}]/gu;
+const PARAMETERS = /[;?#].*$/;
 const NGROK_REGION = String.raw`(?:(?:ap|au|eu|in|jp|sa|us)\.)?`;
 const AMAZON_SERVICE = String.raw`(?:(?:s3[a-z0-9-]*|dualstack|execute-api|lambda-url|elb|compute(?:-\d)?|[a-z]{2}(?:-gov)?-[a-z]+-\d)\.)*`;
 export const SHARED_HOSTING = {
@@ -146,7 +147,7 @@ function decodedPath(path) {
 
 function passesThroughMemory(path) {
   const walked = [];
-  for (const segment of path.toLowerCase().split(/[/\\]/)) {
+  for (const segment of path.replace(UNSEEN_CHARACTERS, "").toLowerCase().split(/[/\\]/)) {
     const name = segment.replace(PARAMETERS, "");
     if (name === "..") walked.pop();
     else if (name !== "" && name !== ".") walked.push(name);

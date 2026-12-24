@@ -198,3 +198,9 @@ test("a memory route is known in capitals, with dots, with parameters and when i
   for (const path of ["/v1/artybox/%FF", "/v1/artybox/%E0%A4", `/v1/artybox/%${"25".repeat(20)}6Dobs`]) assert.equal(isMemoryRoute(server + path), true, path);
   for (const path of ["/models/100%25.vrm", "/models/caf%C3%A9;v=2.vrm", "/v1/artybox/jobs;of=memory", "/v1/artybox/%256Dobs", "/v1/artybox/x/memory"]) assert.equal(isMemoryRoute(server + path), false, path);
 });
+
+test("a memory route is known with hidden characters, a space or a question mark behind an escape", () => {
+  const server = "https://brain.example";
+  for (const path of ["/v1/artybox/memory;a%0Ab", "/v1/artybox/memory;a%E2%80%A8b/facts", "/v1/artybox/memory%0A", "/v1/artybox/memory%20", "/v1/artybox/memory%3Fx", "/v1/artybox/memory%23x", "/v1/artybox/memory%00", "/v1/artybox/%20memory%09/facts", "/v1/artybox%20/memory", "/v1/artybox/memory%C2%A0", "/v1/artybox/mem%0Aory", "/v1/artybox/x%2F..%0A%2Fmemory", "/v1/artybox/memory%3Fx/..%2F..%2Fjobs"]) assert.equal(isMemoryRoute(server + path), true, path);
+  for (const path of ["/v1/artybox/jobs%0A", "/v1/artybox/jobs%20", "/v1/artybox/jobs%3Fof=memory", "/v1/artybox/memory%20less", "/models/my%20hat.vrm"]) assert.equal(isMemoryRoute(server + path), false, path);
+});
