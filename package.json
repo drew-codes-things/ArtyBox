@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "check:vrm": "node scripts/check-vrm.mjs",
     "smoke": "node scripts/smoke.mjs",
     "smoke:continue": "node scripts/smoke-continue.mjs",
     "flash": "node scripts/flash.mjs",

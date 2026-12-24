@@ -102,7 +102,7 @@ An invalid entry never stops the rest. It is skipped, and the Add-ons panel list
 
 ## Regenerating the example
 
-`node scripts/make-example-addons.mjs` rewrites the example hat and wave animation.
+`node scripts/make-example-addons.mjs` rewrites the example items (hat, glasses, hair bow and belt bag) and the wave animation. `npm run check:vrm -- <file>` says in plain words what is wrong with a character, item or animation file. Both are described in [vrm-by-code.md](vrm-by-code.md).
 
 ## On this server (client ready, switched off)
 
