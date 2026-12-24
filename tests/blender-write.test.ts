@@ -7,7 +7,7 @@ import { encodePng } from "./helpers/made-models";
 giveRoomOnABusyMachine();
 
 const hasFileSizeLimit = process.platform !== "win32";
-const SMALL_LIMIT = "resource.setrlimit(resource.RLIMIT_FSIZE, (4096, resource.RLIM_INFINITY))\nresource.setrlimit(resource.RLIMIT_CORE, (0, 0))";
+const SMALL_LIMIT = "import resource, signal\nresource.setrlimit(resource.RLIMIT_FSIZE, (4096, resource.RLIM_INFINITY))\nresource.setrlimit(resource.RLIMIT_CORE, (0, 0))";
 const WRITE = `
 try:
     glbfile.write_new_file(sys.argv[1], b"new" * 10000)
@@ -20,7 +20,7 @@ describe.skipIf(!python)("writing a new file", () => {
   beforeEach(() => void (folder = new WorkFolder()));
   afterEach(() => folder.remove());
 
-  const write = (before: string): ToolRun => runPython(`import errno, os, resource, signal, builtins, glbfile\n${before}\n${WRITE}`, folder.at("new.vrm"));
+  const write = (before: string): ToolRun => runPython(`import errno, os, builtins, glbfile\n${before}\n${WRITE}`, folder.at("new.vrm"));
 
   it("leaves the whole file and nothing beside it", () => {
     expect(write("")).toMatchObject({ errors: "", text: "written\n" });
