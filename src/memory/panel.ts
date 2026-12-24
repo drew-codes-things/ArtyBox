@@ -12,6 +12,7 @@ const UNREAD = "The list could not be read. Close this and open it again.";
 const NOT_YOURS = "Memory cannot be opened in a shared or guest session.";
 const NO_LONGER_YOURS = "Memory was closed, because this is a shared or guest session now.";
 const CHANGE_UNSENT = "Your change was not sent.";
+const CLOSED_BEFORE_SENDING = "Your change was not sent, because Memory was closed first.";
 const DRAFT_LOST = "The words you typed were not saved.";
 const REFUSED = "Arty refused to show its memory, so it was closed.";
 const NOT_OFFERED = "Arty no longer offers its memory.";
@@ -369,7 +370,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     say(CHANGING);
     const whose = await confirmOwner(session);
     if (whose === "closed" || session.isShut) return;
-    if (whose === "left") return host.notify(UNSEEN_FAILURE);
+    if (whose === "left") return host.notify(CLOSED_BEFORE_SENDING);
     if (whose === "unclear" || !session.offer || !maySend(asked, session.offer)) {
       session.changing = null;
       return say(whose === "unclear" ? UNSENT : UNOFFERED);
@@ -380,7 +381,10 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
       if (answer.kind !== "changed") host.notify(UNSEEN_FAILURE);
       return;
     }
-    if (answer.kind === "refused") return shut(REFUSED);
+    if (answer.kind === "refused") {
+      session.changing = null;
+      return shut(REFUSED);
+    }
     await settleChange(session, asked, before, answer);
   }
 

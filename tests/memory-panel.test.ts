@@ -423,14 +423,13 @@ describe("closing", () => {
     expect(calls.slice(before)).toEqual(["GET /v1/artybox/memory", "GET /v1/artybox/memory/facts"]);
   });
 
-  it("still says when a confirmed change then failed", async () => {
+  it("says that a change was not sent when it is closed before anything was", async () => {
     await open();
-    override = (call) => (call.startsWith("DELETE") ? new Response("", { status: 500 }) : null);
     press("Forget", rows()[0]);
     press("Yes, forget it");
     press("Close");
     await settle();
-    expect(notices.join()).toContain("may not have been made");
+    expect([sentChanges(), notices]).toEqual([[], ["Your change was not sent, because Memory was closed first."]]);
   });
 });
 
@@ -443,7 +442,7 @@ describe("who may open it", () => {
       toggle().click();
       await settle();
       expect([panel().hidden, calls]).toEqual([true, ["GET /v1/artybox/memory"]]);
-      expect(notices.at(-1)).toContain("shared or guest");
+      expect(notices.at(-1)).toBe("Memory cannot be opened in a shared or guest session.");
     }
   });
 
@@ -468,6 +467,17 @@ describe("who may open it", () => {
     toggle().click();
     await settle();
     expect(panel().hidden).toBe(true);
+  });
+
+  it("says that the typed words were not saved when an edit is refused, and nothing of words when a forget is", async () => {
+    const refusal = "Arty refused to show its memory, so it was closed.";
+    override = (call) => (/^(PATCH|DELETE)/.test(call) ? new Response("", { status: 403 }) : null);
+    await open();
+    await edit(0, "Prefers cocoa");
+    expect([panel().hidden, notices]).toEqual([true, [`${refusal} The words you typed were not saved.`]]);
+    await open();
+    await forget(0);
+    expect(notices.at(-1)).toBe(refusal);
   });
 });
 
@@ -865,6 +875,31 @@ describe("a session that changes while the list is open", () => {
     held.answer(504);
     await settle();
     expect(notices.at(-1)).toContain("may not have been made");
+  });
+
+  it("names a draft that is lost while another change is under way or while its own was not sent", async () => {
+    const closed = "Memory was closed, because this is a shared or guest session now.";
+    await open();
+    await forget(2);
+    press("Edit", rows()[0]);
+    type("Prefers cocoa");
+    override = heldBack("POST /v1/artybox/memory/undo").override;
+    undo().click();
+    await settle();
+    expect(sentChanges().at(-1)).toContain("POST");
+    await rebuild({ session: "guest" });
+    await cameBack(page.window, "focus");
+    expect(notices).toEqual([`${closed} The words you typed were not saved.`]);
+    override = null;
+    notices = [];
+    await rebuild();
+    await open();
+    override = heldBack(OFFER).override;
+    await edit(0, "Prefers cocoa");
+    override = null;
+    await rebuild({ session: "guest" });
+    await cameBack(page.window, "focus");
+    expect(notices).toEqual([`${closed} Your change was not sent. The words you typed were not saved.`]);
   });
 
   it("closes when the window comes back and the key is refused or nobody answers", async () => {
