@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Avatar } from "../src/avatar";
 import { modelFileProblem } from "../src/addons/modelguard";
 import { installProgressEvent } from "./helpers/addon-rig";
-import { buildTestFigureVrm, changedModel, checkModel, type Finding, type Json } from "./helpers/made-models";
+import { buildTestFigureVrm, changedModel, checkModel, madeFiles, type Finding, type Json } from "./helpers/made-models";
 
 installProgressEvent();
 vi.stubGlobal("self", globalThis);
@@ -170,5 +170,34 @@ describe("the check and the app's own loader agree", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatchObject({ level: "note", area: "structure" });
     expect(findings[0]!.text).toMatch(/"2\.0".*uses the older VRM part of the file instead/);
+  });
+});
+
+describe("the check and the app's own loader agree on movements", () => {
+  const wave = madeFiles().find(({ name }) => name.endsWith("wave.vrma"))!.bytes;
+
+  async function judgedMovement(change: (json: Json) => void): Promise<{ opens: boolean; problems: string[] }> {
+    const bytes = changedModel(wave, change);
+    const avatar = new Avatar({ reducedMotion: false });
+    expect(await opensIn(avatar, figureBytes)).toBe(true);
+    const opens = await avatar.loadUserClip("mine", new Blob([bytes.slice()])).then(() => true, () => false);
+    return { opens, problems: checkModel("mine.vrma", bytes).findings.map(({ text }) => text) };
+  }
+  const movementOf = (json: Json): Json => json.extensions.VRMC_vrm_animation;
+
+  it.each<[string, (json: Json) => void]>([
+    ["as it is made", () => {}],
+    ["of the draft version", (json) => (movementOf(json).specVersion = "1.0-draft")],
+    ["without a version", (json) => delete movementOf(json).specVersion],
+  ])("by opening one %s", async (_name, change) => {
+    expect(await judgedMovement(change)).toEqual({ opens: true, problems: [] });
+  });
+
+  it.each<[string, (json: Json) => void, RegExp]>([
+    ["of a version the app does not know", (json) => (movementOf(json).specVersion = "2.0"), /version \(specVersion\) as "2\.0", and the app reads only 1\.0/],
+    ["that is not listed as used", (json) => (json.extensionsUsed = []), /list of used extras \(extensionsUsed\) leaves out its VRM movement/],
+    ["for an old glTF version", (json) => (json.asset.version = "1.0"), /reads only 2\.0 and newer/],
+  ])("by refusing one %s", async (_name, change, words) => {
+    expect(await judgedMovement(change)).toEqual({ opens: false, problems: [expect.stringMatching(words)] });
   });
 });

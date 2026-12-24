@@ -18,6 +18,7 @@ const OLDEST_GLTF_VERSION = 2;
 const DRAWING_MODES = [0, 1, 2, 3, 4, 5, 6];
 const VRM1_LICENCE = "https://vrm.dev/licenses/1.0/";
 const READ_VRM_VERSIONS = ["1.0", "1.0-beta"];
+const READ_MOVEMENT_VERSIONS = ["1.0", "1.0-draft"];
 const ADDRESS = /(?:https?|ftp|file|wss?):\/\/[^\s"']*/i;
 const NETWORK_PATH = /^\/\/[^/]/;
 const KIND_BY_EXTENSION = { ".vrm": "avatar", ".vrma": "animation", ".glb": "item" };
@@ -511,6 +512,11 @@ function animationFindings(json) {
   const animation = recordAt(json, "extensions", "VRMC_vrm_animation");
   if (Object.keys(animation).length === 0) return [problem("structure", "The file holds no VRM movement. Export it as a VRM animation.")];
   const findings = [];
+  const { specVersion } = animation;
+  if (!listAt(json, "extensionsUsed").includes("VRMC_vrm_animation")) findings.push(problem("structure", "The file's list of used extras (extensionsUsed) leaves out its VRM movement, so the app does not see it. Export it again as a VRM animation."));
+  if (specVersion !== undefined && specVersion !== null && !READ_MOVEMENT_VERSIONS.includes(specVersion)) {
+    findings.push(problem("structure", `The VRM movement gives its version (specVersion) as "${plainText(specVersion)}", and the app reads only ${READ_MOVEMENT_VERSIONS[0]}. Export it again as a VRM animation.`));
+  }
   if (recordAt(animation, "humanoid", "humanBones", "hips").node === undefined) findings.push(problem("bones", "The movement does not say which bone is the hips."));
   if (listAt(json, "animations").length === 0) findings.push(problem("structure", "The file holds bones, but no movement for them."));
   return findings;
