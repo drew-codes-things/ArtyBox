@@ -4,7 +4,7 @@ export const SECONDS_BETWEEN_COVERS = 1;
 const VEIL_PER_SECOND = 4;
 const MAX_TURN_PER_SECOND = 2.5 * Math.PI;
 const FULL_TURN = 2 * Math.PI;
-const GENTLE_START_SHARE = 0.3;
+const GENTLE_START_SHARE = 0.2;
 
 export interface SwapTiming {
   seconds: number;
