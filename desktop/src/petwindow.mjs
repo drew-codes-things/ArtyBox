@@ -4,6 +4,7 @@ import { clicksPassThrough, petActivity, petOpacity, petWindowState } from "./pe
 import { startWalk, walkingBounds, walkOn, wasMoved } from "./petwalk.mjs";
 
 export const TICK_MS = 50;
+export const NAP_TICK_MS = 500;
 export const MOVE_SETTLES_MS = 1500;
 const HIDE_WAIT_MS = 300;
 const MS_PER_SECOND = 1000;
@@ -39,6 +40,7 @@ export class PetWindow {
   #walk = null;
   #tickedAt = 0;
   #timer = null;
+  #tickEveryMs = TICK_MS;
 
   constructor({ window, page, support, fullScreen, switches, savePlace, place, areas, senses, mayShow, onChange, now = Date.now }) {
     Object.assign(this, { window, page, support, fullScreen, switches, savePlace, areas, senses, mayShow, onChange, now });
@@ -56,6 +58,7 @@ export class PetWindow {
   hear(report) {
     this.#report = report;
     if (report.isTalking) this.#spokenToAt = this.now();
+    if (report.isTalking && this.#isNapping()) this.#tick();
   }
 
   async receive(chat) {
@@ -149,7 +152,7 @@ export class PetWindow {
     this.#isShown = true;
     this.#sentLook = "";
     this.#tickedAt = this.now();
-    this.#timer ??= setInterval(() => this.#tick(), TICK_MS);
+    if (this.#timer === null) this.#tickEvery(TICK_MS);
     if (this.mayShow) this.window.showInactive();
   }
 
@@ -159,6 +162,16 @@ export class PetWindow {
     if (!this.#isHiddenBySystem) this.window.hide();
   }
 
+  #tickEvery(ms) {
+    clearInterval(this.#timer);
+    this.#tickEveryMs = ms;
+    this.#timer = setInterval(() => this.#tick(), ms);
+  }
+
+  #isNapping() {
+    return this.#timer !== null && this.#tickEveryMs === NAP_TICK_MS;
+  }
+
   #stopTicking() {
     clearInterval(this.#timer);
     this.#timer = null;
@@ -166,7 +179,7 @@ export class PetWindow {
 
   #tick() {
     const now = this.now();
-    const elapsedMs = now - this.#tickedAt;
+    const elapsedMs = this.#isNapping() ? 0 : now - this.#tickedAt;
     this.#tickedAt = now;
     if (this.support.canPlaceItself) this.#noticeMove(now);
     if (this.#report.isTalking) this.#spokenToAt = now;
@@ -178,6 +191,8 @@ export class PetWindow {
       idleSeconds: this.senses.idleSeconds(),
       secondsSinceSpokenTo: (now - this.#spokenToAt) / MS_PER_SECOND,
     });
+    const nextTickMs = activity === "nap" ? NAP_TICK_MS : TICK_MS;
+    if (nextTickMs !== this.#tickEveryMs) this.#tickEvery(nextTickMs);
     const direction = this.#step(activity, elapsedMs);
     this.#sendLook({ activity: direction === 0 && activity === "walk" ? "stand" : activity, direction, opacity: this.#meetMouse() });
   }

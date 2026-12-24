@@ -4,7 +4,7 @@ import { afterEach, beforeEach, mock, test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { CHAT_MOVE_WAIT_MS } from "../src/chatmove.mjs";
 import { NAP_AFTER_SECONDS, parsePetSwitches, petSupport } from "../src/petrules.mjs";
-import { MOVE_SETTLES_MS, PetWindow, TICK_MS } from "../src/petwindow.mjs";
+import { MOVE_SETTLES_MS, NAP_TICK_MS, PetWindow, TICK_MS } from "../src/petwindow.mjs";
 import { madeUpChat } from "./helpers/petpage.mjs";
 
 const AREA = { x: 0, y: 0, width: 1920, height: 1040 };
@@ -294,4 +294,49 @@ test("the pet names the chat its page gave, or the one it rests with", async () 
   state.fullScreen = "yes";
   await pet.follow();
   assert.deepEqual(pet.given(), madeUpChat());
+});
+
+test("a napping pet looks around less often, and at full pace again once awake", async () => {
+  const { pet, state, pass, look } = await opened({ habits: { naps: true, walks: true } });
+  let looks = 0;
+  pet.senses.mouse = () => ((looks += 1), FAR);
+  const looksWithin = (ms) => {
+    looks = 0;
+    pass(ms);
+    return looks;
+  };
+  assert.equal(looksWithin(1000), 1000 / TICK_MS);
+  state.idle = 9000;
+  pass(NAP_AFTER_SECONDS * 1000);
+  assert.equal(look().activity, "nap");
+  assert.equal(looksWithin(10 * NAP_TICK_MS), 10);
+  state.idle = 0;
+  pass(NAP_TICK_MS);
+  assert.equal(look().activity, "walk");
+  assert.equal(looksWithin(1000), 1000 / TICK_MS);
+});
+
+test("a napping pet wakes at once when spoken to, without a jump", async () => {
+  const { pet, window, state, pass, look } = await opened({ habits: { naps: true, walks: true } });
+  state.idle = 9000;
+  pass(NAP_AFTER_SECONDS * 1000 + NAP_TICK_MS);
+  assert.equal(look().activity, "nap");
+  const { x } = window.bounds;
+  pet.hear({ ...QUIET, isTalking: true });
+  assert.equal(look().activity, "stand");
+  pet.hear(QUIET);
+  pass(TICK_MS);
+  assert.ok(Math.abs(window.bounds.x - x) <= 2);
+});
+
+test("a hidden pet stays still when its page speaks up", async () => {
+  const { pet, window, state, pass } = await opened({ habits: { naps: true } });
+  state.idle = 9000;
+  pass(NAP_AFTER_SECONDS * 1000 + NAP_TICK_MS);
+  state.fullScreen = "yes";
+  await pet.follow();
+  const { length } = window.webContents.looks;
+  pet.hear({ ...QUIET, isTalking: true });
+  pass(1000);
+  assert.equal(window.webContents.looks.length, length);
 });
