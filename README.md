@@ -434,6 +434,8 @@ Hold-to-talk and hands-free need a speech recognition service. Whether they work
 
 Add-ons (your own characters, animations, items and outfits) are described in [docs/addons.md](docs/addons.md), with the routes for items and animations that Arty serves. `npm run check:vrm -- my.vrm` says in plain words what is wrong with a character file; that, and how the test figure, its textures and the example items are made by code, is in [docs/vrm-by-code.md](docs/vrm-by-code.md).
 
+Three tools for Blender in `tools/blender` help to get a VRM character ready: one says what is in it, one writes a lighter copy and one writes clothes or hair as items. They never change the original file. See [docs/blender.md](docs/blender.md).
+
 ---
 
 ## License
