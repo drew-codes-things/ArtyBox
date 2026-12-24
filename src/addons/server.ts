@@ -116,7 +116,7 @@ function attachFor(id: string, file: string, placements: ManifestItem[]): ItemAt
   return placed?.attach ?? DEFAULT_ATTACH;
 }
 
-export type ServedDownload = (id: string, kind: ServedKind) => Promise<Blob>;
+export type ServedDownload = (id: string, kind: ServedKind, stop?: AbortSignal) => Promise<Blob>;
 
 export function parseServerOffer(raw: unknown, download: ServedDownload): ServerOffer | null {
   const { addons, skipped: left, manifest } = fieldsOf(raw);
@@ -142,7 +142,7 @@ export function parseServerOffer(raw: unknown, download: ServedDownload): Server
       continue;
     }
     taken.add(id);
-    const served = { id, name: label, credit: creditOf(entry), file: { path, size, blob: () => download(id, kind) } };
+    const served = { id, name: label, credit: creditOf(entry), file: { path, size, blob: (stop?: AbortSignal) => download(id, kind, stop) } };
     if (kind === "item") offer.items.push({ ...served, thumbnail: null, attach: attachFor(id, path, placements) });
     else offer.animations.push(served);
   }
@@ -212,6 +212,6 @@ export async function fetchServerOffer(config: RoomConfig, stopDownload: () => A
   if (UNOFFERED_STATUSES.includes(status)) return { kind: "unavailable" };
   if (REFUSED_STATUSES.includes(status)) return { kind: "refused" };
   if (status < FIRST_GOOD_STATUS || status > LAST_GOOD_STATUS) return { kind: "failed", status };
-  const offer = parseServerOffer(parseJson(text), (id, kind) => downloadFile(config, id, kind, [stopDownload()], fetchImpl));
+  const offer = parseServerOffer(parseJson(text), (id, kind, stop) => downloadFile(config, id, kind, stop ? [stopDownload(), stop] : [stopDownload()], fetchImpl));
   return offer ? { kind: "offer", offer } : { kind: "unavailable" };
 }

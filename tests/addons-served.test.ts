@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Object3D } from "three";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AddonFile } from "../src/addons/files";
 import type { PanelActions, PanelView } from "../src/addons/panel";
@@ -50,6 +51,22 @@ function heldBack(content: Uint8Array): { answer: Answer; release(): void; stopp
     });
   };
   return { answer, release: () => release(), stopped: () => signal?.aborted ?? false };
+}
+
+interface HeldReading {
+  scene: Object3D;
+  finish(): void;
+  fail(error: Error): void;
+}
+
+function heldReading(avatar: Rig["avatar"]): HeldReading[] {
+  const held: HeldReading[] = [];
+  avatar.loadItemScene = () =>
+    new Promise((resolve, reject) => {
+      const scene = new Object3D();
+      held.push({ scene, finish: () => resolve(scene), fail: reject });
+    });
+  return held;
 }
 
 const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
@@ -230,7 +247,141 @@ describe("a download that is no longer wanted", () => {
   });
 });
 
+describe("an item that is still being loaded", () => {
+  const crownCalls = (): number => urls().filter((url) => url.endsWith("/crown")).length;
+
+  it("is stopped by unticking it, and nothing says that it is loading", async () => {
+    const { avatar, browser, elements } = await opened();
+    const held = heldBack(hat);
+    answers[`${LIST}/crown`] = held.answer;
+    const wearing = browser.toggleItem("crown", true);
+    await settled();
+    await browser.toggleItem("crown", false);
+    expect([held.stopped(), elements.status.textContent]).toEqual([true, ""]);
+    await wearing;
+    expect([avatar.attachedItemIds(), [...captured.view!.itemIds], elements.status.textContent]).toEqual([[], [], ""]);
+  });
+
+  it("is downloaded once, however often it is ticked", async () => {
+    const { avatar, browser } = await opened();
+    const held = heldBack(hat);
+    answers[`${LIST}/crown`] = held.answer;
+    const ticks = Array.from({ length: 6 }, () => browser.toggleItem("crown", true));
+    await settled();
+    expect(crownCalls()).toBe(1);
+    held.release();
+    await Promise.all(ticks);
+    expect(avatar.attachedItemIds()).toEqual(["crown"]);
+  });
+
+  it("has one download running after it is ticked and unticked again and again", async () => {
+    const { avatar, browser, elements } = await opened();
+    const tries = Array.from({ length: 6 }, () => heldBack(hat));
+    const work: Promise<void>[] = [];
+    for (const [index, held] of tries.entries()) {
+      answers[`${LIST}/crown`] = held.answer;
+      if (index > 0) await browser.toggleItem("crown", false);
+      work.push(browser.toggleItem("crown", true));
+      await settled();
+    }
+    expect(tries.map((held) => held.stopped())).toEqual([true, true, true, true, true, false]);
+    expect(elements.status.textContent).toBe("Loading Crown from the server.");
+    tries.at(-1)!.release();
+    await Promise.all(work);
+    expect(avatar.attachedItemIds()).toEqual(["crown"]);
+  });
+
+  it("keeps its tick when the panel is drawn again, so that it can be unticked", async () => {
+    const { browser } = await opened();
+    await browser.readFiles(folder);
+    const held = heldBack(hat);
+    answers[`${LIST}/crown`] = held.answer;
+    const wearing = browser.toggleItem("crown", true);
+    await browser.toggleItem("scarf", true);
+    expect([...captured.view!.itemIds].sort()).toEqual(["crown", "scarf"]);
+    held.release();
+    await wearing;
+  });
+
+  it("does not complain when it was unticked while a broken file was read", async () => {
+    const { avatar, browser, elements } = await opened();
+    const reading = heldReading(avatar);
+    const wearing = browser.toggleItem("crown", true);
+    await settled();
+    await browser.toggleItem("crown", false);
+    reading[0]!.fail(new Error("broken"));
+    await wearing;
+    expect(elements.status.textContent).toBe("");
+  });
+
+  it("is not read at all when it was unticked before the file came", async () => {
+    const { avatar, browser } = await opened();
+    await browser.readFiles(folder);
+    const entry = captured.view!.library.items.find((item) => item.id === "scarf")!;
+    let arrive = (): void => undefined;
+    entry.file = { ...entry.file, blob: () => new Promise((resolve) => (arrive = () => resolve(new Blob([hat as BlobPart])))) };
+    const read = vi.spyOn(avatar, "loadItemScene");
+    const wearing = browser.toggleItem("scarf", true);
+    await browser.toggleItem("scarf", false);
+    arrive();
+    await wearing;
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["character", (rig: Rig) => loadCharacter(rig)],
+    ["folder", (rig: Rig) => rig.browser.readFiles([])],
+  ])("is not worn when it comes after the %s was changed", async (_case, change) => {
+    const rig = await opened();
+    await rig.browser.readFiles(folder);
+    const reading = heldReading(rig.avatar);
+    const wearing = rig.browser.toggleItem("scarf", true);
+    await settled();
+    await change(rig);
+    reading[0]!.finish();
+    await wearing;
+    expect(rig.avatar.attachedItemIds()).toEqual([]);
+  });
+
+  it("is loaded anew for another character", async () => {
+    const rig = await opened();
+    await rig.browser.readFiles(folder);
+    const reading = heldReading(rig.avatar);
+    const old = rig.browser.toggleItem("scarf", true);
+    await settled();
+    Reflect.deleteProperty(rig.avatar, "loadItemScene");
+    await loadCharacter(rig);
+    expect([...captured.view!.itemIds]).toEqual([]);
+    await rig.browser.toggleItem("scarf", true);
+    expect(rig.avatar.attachedItemIds()).toEqual(["scarf"]);
+    reading[0]!.finish();
+    await old;
+    expect(rig.avatar.attachedItemIds()).toEqual(["scarf"]);
+  });
+});
+
 describe("another connection", () => {
+  it("does not get an item of the old server that was still being read", async () => {
+    const rig = await opened();
+    const reading = heldReading(rig.avatar);
+    const attach = vi.spyOn(rig.avatar, "attachItem");
+    const discard = vi.spyOn(rig.avatar, "discardItemScene");
+    const old = rig.browser.toggleItem("crown", true);
+    await settled();
+    rig.state.server = AWAY;
+    rig.browser.connectionChanged();
+    await settled();
+    const fresh = rig.browser.toggleItem("crown", true);
+    await settled();
+    reading[0]!.finish();
+    await old;
+    expect(attach).not.toHaveBeenCalled();
+    expect(discard).toHaveBeenCalledWith(reading[0]!.scene);
+    reading[1]!.finish();
+    await fresh;
+    expect(attach.mock.calls.map(([id, scene]) => [id, scene === reading[1]!.scene])).toEqual([["crown", true]]);
+  });
+
   it("takes the old server's things off, and sends each key only to its own server", async () => {
     const rig = await opened();
     await rig.browser.readFiles(folder);

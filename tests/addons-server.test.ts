@@ -209,6 +209,20 @@ describe("a file of the server", () => {
     expect(endless.sent()).toBe((9 + 33) * MB);
   });
 
+  it("is stopped for whoever chose it, without stopping another", async () => {
+    const server = fakeServer(() => Response.json(LISTING), endlessBody(1, 5).response);
+    const offer = await offerFrom(server);
+    const chosen = new AbortController();
+    const outcome = expect(offer.items[0]!.file.blob(chosen.signal)).rejects.toBeInstanceOf(DownloadStoppedError);
+    const other = new AbortController();
+    const otherOutcome = expect(offer.animations[0]!.file.blob(other.signal)).rejects.toBeInstanceOf(DownloadStoppedError);
+    chosen.abort();
+    await outcome;
+    expect(server.calls.slice(1).map((call) => call.init.signal!.aborted)).toEqual([true, false]);
+    other.abort();
+    await otherOutcome;
+  });
+
   it("is not kept, so that a second choice asks again", async () => {
     const server = fakeServer(() => Response.json(LISTING));
     const offer = await offerFrom(server);

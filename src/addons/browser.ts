@@ -21,7 +21,7 @@ import {
   type UnreadableFile,
   type PickerWindow,
 } from "./folder";
-import { emptyLibrary, libraryIsEmpty, type AddonAnimation, type AddonLibrary } from "./library";
+import { emptyLibrary, libraryIsEmpty, type AddonAnimation, type AddonItem, type AddonLibrary } from "./library";
 import { LatestOnly } from "../latest";
 import { isStarterClip, withStarterClips } from "../starterpack";
 import { loadAddonLibrary } from "./loader";
@@ -69,6 +69,14 @@ const EMPTY_FOLDER_STATUS = "Nothing usable was found in that folder.";
 const SETUP_FILE_NAME = "artybox-setup.json";
 const SETUP_MIME = "application/json";
 
+interface ItemLoad {
+  entry: AddonItem;
+  generation: number;
+  stop: AbortController;
+  note: string;
+  done: Promise<void>;
+}
+
 function fileNameOf(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
@@ -81,7 +89,7 @@ export class AddonBrowser {
   private readonly reads = new LatestOnly();
   private readonly outfitChoices = new LatestOnly();
   private readonly plays = new LatestOnly();
-  private readonly wantedItems = new Set<string>();
+  private readonly itemLoads = new Map<string, ItemLoad>();
   private readonly loadingClips = new Map<string, Promise<void>>();
   private playProblem = "";
   private readonly store: HandleStore | null;
@@ -137,7 +145,7 @@ export class AddonBrowser {
     if (items.length + animations.length === 0) return;
     const avatar = this.hooks.avatar();
     for (const { id } of items) {
-      this.wantedItems.delete(id);
+      this.stopItemLoad(id);
       avatar?.detachItem(id);
     }
     const clips = new Set(animations.map((animation) => animation.id));
@@ -262,7 +270,7 @@ export class AddonBrowser {
   }
 
   private releaseOldLibrary(): void {
-    this.wantedItems.clear();
+    this.stopItemLoads();
     this.outfitChoices.begin();
     this.served.stopDownloads();
     this.loadingClips.clear();
@@ -288,7 +296,7 @@ export class AddonBrowser {
 
   private forgetStaleCharacter(): void {
     if (this.hooks.avatar()?.modelGeneration === this.generation) return;
-    if (this.avatarId !== null) this.wantedItems.clear();
+    if (this.avatarId !== null) this.stopItemLoads();
     this.avatarId = null;
     this.outfitId = null;
   }
@@ -308,7 +316,7 @@ export class AddonBrowser {
         servedSkipped: this.served.offer.skipped,
         avatarId: this.avatarId,
         outfitId: this.outfitId,
-        itemIds: this.attachedItemIds(),
+        itemIds: new Set([...this.attachedItemIds(), ...this.loadingItemIds()]),
         characterLoaded: this.hooks.avatar()?.isReady ?? false,
         loadingAnimationIds: this.loadingAnimationIds(),
         defaultOutfitId: defaultOutfitFor(this.library, this.avatarId)?.id ?? null,
@@ -332,7 +340,7 @@ export class AddonBrowser {
     if (adopted) {
       this.avatarId = id;
       this.outfitId = null;
-      this.wantedItems.clear();
+      this.stopItemLoads();
       this.generation = this.hooks.avatar()?.modelGeneration ?? -1;
       if (defaultOutfit) await this.chooseOutfit(null);
     }
@@ -396,23 +404,61 @@ export class AddonBrowser {
     const entry = this.offered().items.find((item) => item.id === id);
     if (!avatar || !entry) return;
     if (!on) {
-      this.wantedItems.delete(id);
+      this.stopItemLoad(id);
       avatar.detachItem(id);
       this.render();
       return;
     }
-    this.wantedItems.add(id);
-    const generation = avatar.modelGeneration;
-    const loadingNote = this.served.offer.items.includes(entry) ? `Loading ${entry.name} from the server.` : "";
-    if (loadingNote) this.say(loadingNote);
+    await this.loadItemOnce(avatar, entry);
+  }
+
+  private loadingItemIds(): string[] {
+    const generation = this.hooks.avatar()?.modelGeneration;
+    return [...this.itemLoads.values()].filter((load) => load.generation === generation).map((load) => load.entry.id);
+  }
+
+  private stopItemLoads(): void {
+    for (const id of [...this.itemLoads.keys()]) this.stopItemLoad(id);
+  }
+
+  private stopItemLoad(id: string): void {
+    const load = this.itemLoads.get(id);
+    if (!load) return;
+    this.itemLoads.delete(id);
+    load.stop.abort();
+    this.clearLoadingNote(load);
+  }
+
+  private clearLoadingNote({ note }: ItemLoad): void {
+    if (note && this.elements.status.textContent === note) this.say("");
+  }
+
+  private loadItemOnce(avatar: Avatar, entry: AddonItem): Promise<void> {
+    const pending = this.itemLoads.get(entry.id);
+    if (pending?.generation === avatar.modelGeneration) return pending.done;
+    this.stopItemLoad(entry.id);
+    const note = this.served.offer.items.includes(entry) ? `Loading ${entry.name} from the server.` : "";
+    const load: ItemLoad = { entry, generation: avatar.modelGeneration, stop: new AbortController(), note, done: Promise.resolve() };
+    this.itemLoads.set(entry.id, load);
+    if (note) this.say(note);
+    load.done = this.wearItem(avatar, load);
+    return load.done;
+  }
+
+  private async wearItem(avatar: Avatar, load: ItemLoad): Promise<void> {
+    const { entry, stop } = load;
     try {
-      const scene = await avatar.loadItemScene(await entry.file.blob());
-      if (!this.wantedItems.has(id) || avatar.modelGeneration !== generation) avatar.discardItemScene(scene);
-      else if (!avatar.attachItem(id, scene, entry.attach)) this.say(`${entry.name} could not be attached: this character has no ${entry.attach.bone} bone.`);
+      const blob = await entry.file.blob(stop.signal);
+      if (stop.signal.aborted) return;
+      const scene = await avatar.loadItemScene(blob);
+      if (stop.signal.aborted || avatar.modelGeneration !== load.generation) avatar.discardItemScene(scene);
+      else if (!avatar.attachItem(entry.id, scene, entry.attach)) this.say(`${entry.name} could not be attached: this character has no ${entry.attach.bone} bone.`);
     } catch (error) {
-      if (!(error instanceof DownloadStoppedError)) this.say(`Could not attach ${entry.name}: ${(error as Error).message}`);
+      if (!stop.signal.aborted && !(error instanceof DownloadStoppedError)) this.say(`Could not attach ${entry.name}: ${(error as Error).message}`);
     }
-    if (loadingNote && this.elements.status.textContent === loadingNote) this.say("");
+    if (stop.signal.aborted) return;
+    this.itemLoads.delete(entry.id);
+    this.clearLoadingNote(load);
     this.render();
   }
 
@@ -424,8 +470,7 @@ export class AddonBrowser {
     avatar.applyVisibilityRules(outfit ? visibilityRules(outfit, this.library.version) : null);
     for (const attached of avatar.attachedItemIds()) avatar.detachItem(attached);
     this.outfitId = outfit?.id ?? null;
-    this.wantedItems.clear();
-    for (const itemId of outfit?.itemIds ?? []) this.wantedItems.add(itemId);
+    this.stopItemLoads();
     for (const itemId of outfit?.itemIds ?? []) {
       if (!this.outfitChoices.isLatest(ticket)) return;
       await this.toggleItem(itemId, true);
