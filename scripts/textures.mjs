@@ -21,9 +21,15 @@ export function srgbFromLinear(value) {
   return value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
 }
 
+const COLOR_DECIMALS = 12;
+
+function sameOnEveryNode(value) {
+  return Number(value.toFixed(COLOR_DECIMALS));
+}
+
 export function linearColor(hex) {
   if (!/^#[0-9a-f]{6}$/i.test(hex)) throw new Error(`${hex} is not a colour such as #aabbcc`);
-  return [1, 3, 5].map((start) => linearFromSrgb(Number.parseInt(hex.slice(start, start + 2), 16) / BYTE));
+  return [1, 3, 5].map((start) => linearFromSrgb(Number.parseInt(hex.slice(start, start + 2), 16) / BYTE)).map(sameOnEveryNode);
 }
 
 function clamp01(value) {
