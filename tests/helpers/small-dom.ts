@@ -62,6 +62,8 @@ export class SmallElement extends SmallTarget {
   placeholder = "";
   files: File[] | null = null;
   scrollTop = 0;
+  selectionStart = 0;
+  selectionEnd = 0;
   scrollHeight = 0;
   box: Box = { left: 0, top: 0, right: 0, bottom: 0 };
   markup = "";
@@ -78,6 +80,14 @@ export class SmallElement extends SmallTarget {
 
   get ownerDocument(): SmallPage {
     return this.page;
+  }
+
+  get tagName(): string {
+    return this.tag.toUpperCase();
+  }
+
+  get children(): SmallElement[] {
+    return this.childNodes.filter((child) => typeof child !== "string");
   }
 
   get parent(): SmallElement | null {
@@ -180,8 +190,14 @@ export class SmallElement extends SmallTarget {
 
   setPointerCapture(): void {}
 
-  querySelectorAll(): SmallElement[] {
-    return [];
+  querySelectorAll(tags = ""): SmallElement[] {
+    const wanted = tags.split(",").map((tag) => tag.trim());
+    return this.descendants().filter((element) => wanted.includes(element.tag));
+  }
+
+  setSelectionRange(start: number, end: number): void {
+    this.selectionStart = start;
+    this.selectionEnd = end;
   }
 
   showModal(): void {

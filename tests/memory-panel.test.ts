@@ -608,6 +608,76 @@ describe("the words of a draft", () => {
   });
 });
 
+describe("where the focus goes", () => {
+  const DELETE_F1 = "DELETE /v1/artybox/memory/facts/f1";
+
+  it("stays in the chat when the answer comes late", async () => {
+    await open();
+    const held = heldBack(DELETE_F1);
+    override = held.override;
+    press("Forget", rows()[0]);
+    panel().find((made) => made.textContent === "Yes, forget it" && made.tag === "button").focus();
+    press("Yes, forget it");
+    await settle();
+    const chat = page.getElementById("message");
+    chat.focus();
+    elsewhere("DELETE", "f1");
+    held.answer(200, { undo: "undo_1" });
+    await settle();
+    expect([status(), undoOffer()]).toEqual(["Forgotten.", "undo"]);
+    expect(page.activeElement).toBe(chat);
+  });
+
+  it("stays on another part of the panel that is still there", async () => {
+    await open();
+    const held = heldBack(DELETE_F1);
+    override = held.override;
+    press("Forget", rows()[0]);
+    press("Yes, forget it");
+    await settle();
+    rows()[2].find((made) => made.textContent === "Forget").focus();
+    elsewhere("DELETE", "f1");
+    held.answer(200);
+    await settle();
+    expect(page.activeElement).toBe(rows()[1].find((made) => made.textContent === "Forget"));
+    const box = panel().find((made) => made.className === "memory-search");
+    box.focus();
+    press("Forget", rows()[0]);
+    press("Yes, forget it");
+    box.focus();
+    await settle();
+    expect(page.activeElement).toBe(box);
+  });
+
+  it("moves on from what went away", async () => {
+    await open();
+    press("Forget", rows()[0]);
+    panel().find((made) => made.textContent === "Yes, forget it" && made.tag === "button").focus();
+    press("Yes, forget it");
+    await settle();
+    expect(page.activeElement).toBe(undo());
+    undo().click();
+    await settle();
+    expect(page.activeElement.attributes.get("aria-label")).toBe("Edit: Prefers tea");
+  });
+
+  it("keeps the place in a draft while another change is undone", async () => {
+    await open();
+    await forget(2);
+    press("Edit", rows()[0]);
+    const held = heldBack("POST /v1/artybox/memory/undo");
+    override = held.override;
+    undo().click();
+    await settle();
+    draft().focus();
+    draft().setSelectionRange(3, 5);
+    held.answer(404);
+    await settle();
+    expect(page.activeElement).toBe(draft());
+    expect([draft().selectionStart, draft().selectionEnd]).toEqual([3, 5]);
+  });
+});
+
 describe("a session that changes while the list is open", () => {
   const OFFER = "GET /v1/artybox/memory";
   const cameBack = async (target: { fire(type: string): void }, type: string): Promise<void> => {

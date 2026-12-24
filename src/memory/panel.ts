@@ -93,6 +93,10 @@ function isChangeable(fact: Fact | undefined): fact is ChangeableFact {
   return typeof fact?.version === "string";
 }
 
+function isTextBox(control: HTMLElement): control is HTMLTextAreaElement {
+  return control.tagName === "TEXTAREA";
+}
+
 function handlingAfter(handling: Handling, list: FactList): Handling | null {
   const now = list.facts.find(({ id }) => id === handling.fact.id);
   const isSame = now?.version === handling.fact.version;
@@ -251,6 +255,24 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     return focusable;
   }
 
+  function sameControl(id: string | undefined, held: HTMLElement): HTMLElement | null {
+    const redrawn = ([...list.children] as HTMLElement[]).find((item) => item.dataset.fact === id);
+    const controls = [...(redrawn?.querySelectorAll<HTMLElement>("button, textarea") ?? [])];
+    return controls.find((control) => control.tagName === held.tagName && (isTextBox(control) || control.textContent === held.textContent)) ?? null;
+  }
+
+  function redraw(session: Opened, changedId = ""): void {
+    const held = document.activeElement as HTMLElement | null;
+    const row = held && list.contains(held) ? held.closest("li") : null;
+    const focusable = show(session);
+    const hasLostUndo = held === undoButton && undoButton.hidden;
+    if (!held || !(row || hasLostUndo)) return;
+    const same = row && sameControl(row.dataset.fact, held);
+    const nearest = focusable.get(session.handling?.fact.id ?? changedId) ?? focusable.get(changedId) ?? (undoButton.hidden ? search : undoButton);
+    (same ?? nearest).focus();
+    if (same && isTextBox(same) && isTextBox(held)) same.setSelectionRange(held.selectionStart, held.selectionEnd);
+  }
+
   function closePanel(): void {
     const hadFocus = !elements.panel.hidden && elements.panel.contains(document.activeElement);
     opened?.reading.abort();
@@ -322,7 +344,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     session.isChanging = false;
     if (read === "unread") {
       keepUndo(session, answer, before, asked.kind !== "undo" && answer.kind === "changed" ? "renewed" : "kept");
-      show(session);
+      redraw(session, before.id);
       return say(UNSEEN_RESULT);
     }
     const outcome = outcomeOf(asked, before, answer, read);
@@ -330,7 +352,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     keepUndo(session, answer, before, outcome.undo);
     if (outcome.isMade && session.handling?.fact.id === before.id && asked.kind !== "undo") session.handling = null;
     if (session.handling) session.handling = handlingAfter(session.handling, read);
-    show(session);
+    redraw(session, before.id);
     say(outcome.message);
   }
 
@@ -370,7 +392,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
     if (whose === "closed" || whose === "left" || thisReturn !== session.returns) return;
     if (whose === "unclear") return shut(UNCHECKED);
     const isSameOffer = before.canEdit === session.offer.canEdit && before.canForget === session.offer.canForget;
-    if (!isSameOffer) show(session);
+    if (!isSameOffer) redraw(session);
   }
 
   async function look(): Promise<void> {
