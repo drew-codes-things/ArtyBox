@@ -112,3 +112,36 @@ describe("fake brain job list", () => {
     expect((await fetch(`${base}/v1/artybox/jobs`)).status).toBe(401);
   });
 });
+
+describe("fake brain memory", () => {
+  const MEMORY = "/v1/artybox/memory";
+  const json = async (url: string, init?: RequestInit) => (await fetch(url, init)).json() as Promise<Record<string, unknown>>;
+
+  it("says whose session it is, changes a fact and takes the change back", async () => {
+    const base = await start({ facts: [{ id: "f1", text: "Likes tea" }] });
+    expect(await json(base + MEMORY)).toEqual({ session: "owner", can: ["edit", "forget"] });
+    const { undo } = await json(`${base}${MEMORY}/facts/f1`, { method: "PATCH", body: JSON.stringify({ text: "Likes cocoa" }) });
+    expect(await json(`${base}${MEMORY}/facts`)).toEqual({ facts: [{ id: "f1", text: "Likes cocoa" }] });
+    await json(`${base}${MEMORY}/undo`, { method: "POST", body: JSON.stringify({ undo }) });
+    expect(await json(`${base}${MEMORY}/facts`)).toEqual({ facts: [{ id: "f1", text: "Likes tea" }] });
+    expect((await fetch(`${base}${MEMORY}/facts/f1`, { method: "DELETE" })).status).toBe(200);
+    expect((await fetch(`${base}${MEMORY}/facts/f1`, { method: "DELETE" })).status).toBe(404);
+  });
+
+  it("keeps facts from a guest, from a wrong key and from a brain set up without memory", async () => {
+    const guest = await start({ session: "guest" });
+    expect((await fetch(`${guest}${MEMORY}/facts`)).status).toBe(403);
+    await new Promise((closed) => running!.server.close(closed));
+    const keyed = await start({ apiKey: "made-up" });
+    expect((await fetch(keyed + MEMORY)).status).toBe(401);
+    await new Promise((closed) => running!.server.close(closed));
+    const without = await start({ hasMemory: false });
+    expect((await fetch(without + MEMORY)).status).toBe(404);
+  });
+
+  it("lets the local page send its changes across origins", async () => {
+    const base = await start();
+    const answer = await fetch(`${base}${MEMORY}/facts/f1`, { method: "OPTIONS", headers: { Origin: "http://127.0.0.1:5173" } });
+    expect(answer.headers.get("access-control-allow-methods")).toMatch(/PATCH.*DELETE/);
+  });
+});
