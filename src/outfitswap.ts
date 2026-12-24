@@ -4,6 +4,7 @@ export const SECONDS_BETWEEN_COVERS = 1;
 const VEIL_PER_SECOND = 4;
 const MAX_TURN_PER_SECOND = 2.5 * Math.PI;
 const FULL_TURN = 2 * Math.PI;
+const GENTLE_START_SHARE = 0.3;
 
 export interface SwapTiming {
   seconds: number;
@@ -28,9 +29,10 @@ function approach(from: number, to: number, most: number): number {
   return from + Math.min(most, Math.max(-most, to - from));
 }
 
-function smooth(share: number): number {
+function gentleStart(share: number): number {
   const held = Math.min(1, Math.max(0, share));
-  return held * held * (3 - 2 * held);
+  const covered = held < GENTLE_START_SHARE ? held ** 2 / (2 * GENTLE_START_SHARE) : held - GENTLE_START_SHARE / 2;
+  return covered / (1 - GENTLE_START_SHARE / 2);
 }
 
 function needsVeil(cover: CoverEffect): boolean {
@@ -102,8 +104,8 @@ export class OutfitSwap {
     const running = this.running;
     if (running?.timing.cover !== "turn") return this.shown.turn < Math.PI ? 0 : FULL_TURN;
     const swapTime = running.timing.seconds * running.timing.swapAt;
-    const { age } = running;
-    if (age < swapTime) return Math.PI * smooth(age / swapTime);
-    return Math.PI * (1 + smooth((age - swapTime) / (running.timing.seconds - swapTime)));
+    const { age, timing } = running;
+    if (age < swapTime) return Math.PI * gentleStart(age / swapTime);
+    return FULL_TURN - Math.PI * gentleStart((timing.seconds - age) / (timing.seconds - swapTime));
   }
 }

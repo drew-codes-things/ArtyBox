@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { COVER_EFFECTS, type CoverEffect } from "../src/addons/change";
+import type { Pose } from "../src/mirror/message";
+import { movesLikeABody } from "../src/mirror/steps";
 import { OutfitSwap } from "../src/outfitswap";
 
 const FRAME = 1 / 60;
 const FLASHES_ALLOWED_PER_SECOND = 3;
+const FRAMES_PER_SCENE = 3;
 
 function run(gate: OutfitSwap, seconds: number, each: () => void = () => undefined): void {
   for (let frame = 0; frame < Math.round(seconds / FRAME); frame += 1) {
@@ -93,6 +96,36 @@ describe("the cover", () => {
     run(gate, 2.1);
     expect(turns[0]).toBeCloseTo(Math.PI, 1);
     expect([gate.frame.turn, gate.frame.veil]).toEqual([0, 0]);
+  });
+
+  function turnsOf(seconds: number, swapAt: number): number[] {
+    const gate = new OutfitSwap();
+    const turns = [0];
+    gate.begin(timing("turn", seconds, swapAt), () => undefined);
+    run(gate, seconds + 0.5, () => turns.push(gate.frame.turn));
+    return turns;
+  }
+
+  function followsTheStream(seconds: number, swapAt: number): boolean {
+    const scenes = turnsOf(seconds, swapAt).filter((_turn, frame) => frame % FRAMES_PER_SCENE === 0);
+    const poses = scenes.map((turn): Pose => ({ bones: { hips: [0, Math.sin(turn / 2), 0, Math.cos(turn / 2)] }, hips: [0, 0, 0], expressions: {}, waving: false }));
+    return poses.slice(1).every((pose, index) => movesLikeABody(poses[index]!, pose, FRAMES_PER_SCENE * FRAME));
+  }
+
+  it.each([[2, 0.5], [2.5, 0.5], [4, 0.25], [4, 0.75]])("turn of %s s with the swap at %s is slow enough for the stream to follow", (seconds, swapAt) => {
+    expect(followsTheStream(seconds, swapAt)).toBe(true);
+  });
+
+  it.each([[1.5, 0.5], [2, 0.25], [2, 0.75]])("turn of %s s with the swap at %s is too quick for it, as the docs say", (seconds, swapAt) => {
+    expect(followsTheStream(seconds, swapAt)).toBe(false);
+  });
+
+  it("turn does not stop halfway, starts and ends gently and never goes back", () => {
+    const steps = turnsOf(2, 0.5).slice(0, 121).flatMap((turn, frame, turns) => (frame === 0 ? [] : [(turn || (frame > 60 ? 2 * Math.PI : 0)) - turns[frame - 1]!]));
+    const fastest = Math.max(...steps);
+    expect(Math.min(...steps)).toBeGreaterThan(0);
+    expect(Math.min(...steps.slice(50, 70))).toBeGreaterThan(0.9 * fastest);
+    expect(Math.max(steps[0]!, steps.at(-1)!)).toBeLessThan(0.1 * fastest);
   });
 
   it.each([[0.6, 0], [1.4, 2 * Math.PI]])("turn cut short after %s s goes on to the front the short way", (after, front) => {

@@ -82,7 +82,7 @@ An outfit or an item in a version 2 manifest may have a `change`: how changing i
 ```
 
 - `animation`: the id of an animation in this folder, or `starter:` and the name of a clip that ships with ArtyBox, such as `starter:bow`. Or `move`: a move from words, as described in [gestures.md](gestures.md). One of them, not both, and neither is needed. When the animation is not there, the change plays without it and Skipped says so.
-- `seconds`: the length, from 1 to 10 (default 2). The animation is played faster or slower to fit. A move is fitted too, but no joint goes faster than its limit, so a big move in a short change ends a little later.
+- `seconds`: the length, from 1 to 10 (default 2). The animation is played faster or slower to fit. It is left out when another moving animation started less than 2 seconds before, for example the one of the last change, and then only the cover plays. A move is fitted too, but no joint goes faster than its limit, so a big move in a short change ends a little later.
 - `swapAt`: the moment the clothes are swapped, as a share of the length, from 0.25 to 0.75 (default 0.5).
 - `cover`: `none` (default), `turn` (the character turns around once and has its back to you about halfway), `fade` (a soft veil hides the character at the swap) or `sparkle` (the veil with glitter).
 
@@ -94,7 +94,7 @@ A change ends at once, in the new outfit, when the character starts to speak, on
 
 A veil starts at most once a second and never appears or goes in under a quarter of a second, so quick changes stay under three flashes a second.
 
-The stream output shows the movement, the turn and the swap, but not the veil or the glitter.
+The stream output shows the movement, the turn and the swap, but not the veil or the glitter. A turn needs a second before the swap and a second after it, as the default has: a quicker one, or one that is cut short, is faster than the stream follows a body, so viewers of the stream see it in at most three steps a second.
 
 You can edit changes under Moves, Outfit changes: pick an outfit or item, choose the movement, length, swap moment and cover, and press Preview change, which leaves the clothes as they are. Save change keeps it in this browser (`localStorage`, `artybox.changes`), by the ids of the character and the outfit or of the item, so another folder with the same ids gets it too. The folder is never written to. Back to the default uses the manifest again.
 
