@@ -132,3 +132,7 @@ test("the habits Wayland rules out are named", () => {
   assert.deepEqual(unavailableHabits(FREE), []);
   assert.deepEqual(unavailableHabits(WAYLAND), ["walks", "letsClicksThrough", "fades"]);
 });
+
+test("Wayland's limits name the taskbar entry that cannot be avoided there", () => {
+  assert.equal(WAYLAND_LIMITS.filter((limit) => /taskbar like any other window/.test(limit)).length, 1);
+});

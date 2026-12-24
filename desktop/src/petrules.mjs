@@ -13,6 +13,7 @@ export const WAYLAND_LIMITS = Object.freeze([
   "On Wayland the desktop decides where the pet stands. ArtyBox cannot put it back in its old place.",
   "On Wayland the pet cannot walk along the taskbar.",
   "On Wayland the pet cannot stay above other windows by itself.",
+  "On Wayland the pet has an entry in the taskbar like any other window.",
   "On Wayland the pet cannot see the mouse outside its own window, so it does not fade or let clicks through.",
   "On Wayland the desktop may not say how long the computer was left alone. The pet then never naps.",
 ]);
