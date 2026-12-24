@@ -638,7 +638,22 @@ export class Avatar {
     const hips = vrm.humanoid.getNormalizedBoneNode("hips");
     if (!upper || !lower || !hand || !hips) return 0;
     if (this.armRests.right.upper > MAX_REST_UPPER_FOR_SPREAD) return 0;
-    return this.withStraightBody(() => this.spreadFromShape(vrm, upper, lower, hand, hips));
+    return this.withStraightBody(() => this.withRestingPose(vrm, () => this.spreadFromShape(vrm, upper, lower, hand, hips)));
+  }
+
+  private withRestingPose<Result>(vrm: VRM, measure: () => Result): Result {
+    const wasNeverPosed = this.springsNeedReset;
+    if (wasNeverPosed) return measure();
+    const { humanoid } = vrm;
+    const bones = Object.keys(humanoid.humanBones) as VRMHumanBoneName[];
+    const shown = capturePose([...this.humanoidNodes(vrm), ...bones.flatMap((bone) => humanoid.getRawBoneNode(bone) ?? [])]);
+    humanoid.resetNormalizedPose();
+    humanoid.update();
+    try {
+      return measure();
+    } finally {
+      restorePose(shown);
+    }
   }
 
   private withStraightBody<Result>(measure: () => Result): Result {
