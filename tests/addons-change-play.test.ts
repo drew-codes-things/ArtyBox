@@ -287,6 +287,18 @@ describe("a file that is missing when an outfit is chosen", () => {
     expect([captured.view!.outfitId, [...captured.view!.itemIds]]).toEqual(["hatted", ["top-hat"]]);
   });
 
+  it("still knows what is worn when the next item is switched", async () => {
+    const scarf = heldRead("Items/scarf.glb", 2);
+    const { avatar, browser } = await dressed(scarf.files, "hatted");
+    scarf.fail();
+    await browser.chooseOutfit("full");
+    expect(browser.outfitId).toBe("hatted");
+    await browser.toggleItem("scarf", true);
+    expect([avatar.isChanging, [...captured.view!.itemIds].sort()]).toEqual([true, ["scarf", "top-hat"]]);
+    run(avatar, 2.5);
+    expect(worn(avatar)).toEqual([true, ["scarf", "top-hat"]]);
+  });
+
   it("says so when a setup names that outfit", async () => {
     const { browser, elements } = await dressed(broken("Items/scarf.glb"), "hatted");
     await browser.applySetup({ avatar: null, outfit: "full", items: [], background: null, camera: null }, []);
@@ -384,6 +396,35 @@ describe("an item from a folder that is no longer open", () => {
     wave.release();
     await late;
     expect([avatar.isChanging, avatar.attachedItemIds()]).toEqual([false, []]);
+  });
+});
+
+describe("an item that was read but is not put on is freed", () => {
+  it("when another outfit was chosen meanwhile", async () => {
+    const { avatar, browser } = await dressed();
+    const items = watchItemScenes(avatar);
+    await Promise.all([browser.chooseOutfit("hatted"), browser.chooseOutfit("notorso")]);
+    run(avatar, 2.5);
+    expect([items, worn(avatar)]).toEqual([{ loaded: 1, freed: 1 }, [false, []]]);
+  });
+
+  it("when it was switched off while it was read", async () => {
+    const { avatar, browser } = await dressed();
+    const items = watchItemScenes(avatar);
+    await Promise.all([browser.toggleItem("scarf", true), browser.toggleItem("scarf", false)]);
+    run(avatar, 2.5);
+    expect([items, worn(avatar)]).toEqual([{ loaded: 1, freed: 1 }, BARE]);
+  });
+
+  it("when it is no longer wanted at the swap", async () => {
+    const { avatar, browser } = await dressed();
+    const items = watchItemScenes(avatar);
+    await browser.toggleItem("scarf", true);
+    const off = browser.toggleItem("scarf", false);
+    expect(items).toEqual({ loaded: 1, freed: 0 });
+    avatar.finishChange();
+    expect([items, worn(avatar)]).toEqual([{ loaded: 1, freed: 1 }, BARE]);
+    await off;
   });
 });
 

@@ -147,6 +147,29 @@ describe("a change on the character", () => {
     expect(covers(avatar)).toEqual(["change-veil"]);
   });
 
+  it("frees the picture of the veil and the shape of the glitter", async () => {
+    const avatar = await dressed();
+    avatar.playChange(changeOf({ cover: "sparkle" }), vi.fn());
+    run(avatar, 1);
+    const [veil, glitter] = COVER_NAMES.map((name) => avatar.root.getObjectByName(name)!) as [THREE.Sprite, THREE.Points];
+    const freed: string[] = [];
+    veil.material.map!.addEventListener("dispose", () => freed.push("picture"));
+    glitter.geometry.addEventListener("dispose", () => freed.push("shape"));
+    run(avatar, 1.3);
+    expect(freed).toEqual(["picture", "shape"]);
+  });
+
+  it("takes the cover away with the character", async () => {
+    const avatar = await dressed();
+    avatar.playChange(changeOf({ cover: "sparkle" }), vi.fn());
+    run(avatar, 1);
+    expect(covers(avatar)).toEqual(COVER_NAMES);
+    await avatar.loadFromFile(new File([(await placeholderVrm()) as BlobPart], "next.vrm"));
+    expect(covers(avatar)).toEqual([]);
+    avatar.update(FRAME);
+    expect(covers(avatar)).toEqual([]);
+  });
+
   it("covers the whole body", async () => {
     const avatar = await dressed();
     avatar.playChange(changeOf({ cover: "fade" }), vi.fn());
