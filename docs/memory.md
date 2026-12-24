@@ -132,8 +132,8 @@ ArtyBox checks most of this before it sends, but anyone with a key can ask witho
 - Reads the list again after every change, whatever the answer was, and says what the list shows now. After no answer, a 408 or a status from 502 up it says that the change may still come when the list does not show it.
 - Keeps the typed words when the fact changed or went away meanwhile, until the person drops them or the panel closes.
 - Asks before every edit and every forget, and sends one change at a time. Only the latest change can be undone, while the panel stays open.
-- Closes after a 401 or 403, also when another request of the page finds that the key is refused. When that was the answer to a change, the notice says when typed words are lost. It gives up on a request after 10 seconds and refuses redirects.
+- Closes after a 401 or 403, also when another request of the page finds that the key is refused. When that was the answer to a change, or to reading the list after one, the notice says when typed words are lost and when the change was not made or may not have been. It gives up on a request after 10 seconds and refuses redirects.
 - Stores nothing. Closing the panel, Exit, leaving the page or changing the connection clears the facts, the search, the draft and the undo.
 - Says that a change was not sent when the panel is closed before it was, and that it may not have been made when the panel is closed after that and the answer is not a yes.
-- Has no button, list or request in the desktop pet. The desktop app refuses these routes for the pet's window too.
+- Has no button, list or request in the desktop pet. The desktop app refuses these routes for the pet's window too, by the decoded path and in any spelling, and refuses an address it cannot decode.
 - Cannot be opened while stream output is on, also while it is hidden, or in photo mode. Starting either closes it. A picture of the whole screen taken by another program is outside its control.

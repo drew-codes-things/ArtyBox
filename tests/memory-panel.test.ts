@@ -479,6 +479,23 @@ describe("who may open it", () => {
     await forget(0);
     expect(notices.at(-1)).toBe(refusal);
   });
+
+  it.each([
+    ["an edit to words that are already there", 409, () => edit(0, "Prefers cocoa"), " Your change was not made. The words you typed were not saved."],
+    ["an edit that came too late", 412, () => edit(0, "Prefers cocoa"), " Your change was not made. The words you typed were not saved."],
+    ["an edit of a fact that is gone", 404, () => edit(0, "Prefers cocoa"), " Your change was not made. The words you typed were not saved."],
+    ["an edit without a clear answer", 504, () => edit(0, "Prefers cocoa"), " Your change may not have been made."],
+    ["an edit that was made", 200, () => edit(0, "Prefers cocoa"), ""],
+    ["a forget that came too late", 412, () => forget(0), " Your change was not made."],
+  ])("says what became of %s when the list is refused right after it", async (_name, code, change, expected) => {
+    await open();
+    override = (call) => {
+      if (/^(PATCH|DELETE)/.test(call)) return new Response("{}", { status: code });
+      return call.endsWith("/facts") ? new Response("", { status: 403 }) : null;
+    };
+    await change();
+    expect([panel().hidden, notices]).toEqual([true, [`Arty refused to show its memory, so it was closed.${expected}`]]);
+  });
 });
 
 describe("what is said after a change", () => {

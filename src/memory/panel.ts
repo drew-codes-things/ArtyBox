@@ -1,7 +1,7 @@
 import { codePointLength } from "../addons/format";
 import type { RoomConfig } from "../config";
 import { MAX_DRAFT_LENGTH, MAX_TEXT_LENGTH, describeDate, fetchFacts, fetchOffer, onOneLine, readableText, sendChange, type ChangeAnswer, type Fact, type FactList, type MemoryChange, type MemoryOffer } from "./feed";
-import { UNSEEN_RESULT, outcomeOf, type Outcome, type SettledAnswer } from "./outcome";
+import { UNSEEN_RESULT, isUnclear, outcomeOf, type Outcome, type SettledAnswer } from "./outcome";
 
 const READING = "Reading what Arty remembers.";
 const CHANGING = "Asking Arty to change it.";
@@ -12,6 +12,8 @@ const UNREAD = "The list could not be read. Close this and open it again.";
 const NOT_YOURS = "Memory cannot be opened in a shared or guest session.";
 const NO_LONGER_YOURS = "Memory was closed, because this is a shared or guest session now.";
 const CHANGE_UNSENT = "Your change was not sent.";
+const CHANGE_UNMADE = "Your change was not made.";
+const CHANGE_UNCLEAR = "Your change may not have been made.";
 const CLOSED_BEFORE_SENDING = "Your change was not sent, because Memory was closed first.";
 const DRAFT_LOST = "The words you typed were not saved.";
 const REFUSED = "Arty refused to show its memory, so it was closed.";
@@ -64,6 +66,12 @@ interface Row {
   focus: HTMLElement | null;
 }
 
+interface Changing {
+  kind: MemoryChange["kind"];
+  isSent: boolean;
+  answer: SettledAnswer | null;
+}
+
 interface Opened {
   config: RoomConfig;
   reading: AbortController;
@@ -72,7 +80,7 @@ interface Opened {
   handling: Handling | null;
   undo: Undo | null;
   returns: number;
-  changing: { kind: MemoryChange["kind"]; isSent: boolean } | null;
+  changing: Changing | null;
   isShut: boolean;
 }
 
@@ -113,14 +121,27 @@ function handlingAfter(handling: Handling, list: FactList): Handling | null {
   return isSame && handling.step !== "keeping draft" ? handling : { ...handling, fact: now, step: "typing", isOvertaken: true };
 }
 
+function isUnmade(answer: SettledAnswer | null): boolean {
+  return answer !== null && answer.kind !== "changed" && !isUnclear(answer);
+}
+
+function maySaveDraft({ kind, isSent, answer }: Changing): boolean {
+  return kind === "edit" && isSent && !isUnmade(answer);
+}
+
 function losesDraft({ handling, changing }: Opened): boolean {
-  if (!handling || handling.step === "confirming forget" || (changing?.isSent && changing.kind === "edit")) return false;
+  if (!handling || handling.step === "confirming forget" || (changing && maySaveDraft(changing))) return false;
   return handling.draft !== handling.fact.text;
 }
 
+function whatBecameOf({ isSent, answer }: Changing): string[] {
+  if (!isSent) return [CHANGE_UNSENT];
+  if (isUnmade(answer)) return [CHANGE_UNMADE];
+  return answer && isUnclear(answer) ? [CHANGE_UNCLEAR] : [];
+}
+
 function whatIsLost(session: Opened): string[] {
-  const isUnsent = session.changing?.isSent === false;
-  return [...(isUnsent ? [CHANGE_UNSENT] : []), ...(losesDraft(session) ? [DRAFT_LOST] : [])];
+  return [...(session.changing ? whatBecameOf(session.changing) : []), ...(losesDraft(session) ? [DRAFT_LOST] : [])];
 }
 
 function maySend(change: MemoryChange, offer: MemoryOffer): boolean {
@@ -367,7 +388,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
 
   async function change(session: Opened, asked: MemoryChange, before: Fact): Promise<void> {
     if (session.changing) return;
-    session.changing = { kind: asked.kind, isSent: false };
+    session.changing = { kind: asked.kind, isSent: false, answer: null };
     say(CHANGING);
     const whose = await confirmOwner(session);
     if (whose === "closed" || session.isShut) return;
@@ -376,7 +397,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
       session.changing = null;
       return say(whose === "unclear" ? UNSENT : UNOFFERED);
     }
-    session.changing = { kind: asked.kind, isSent: true };
+    session.changing = { kind: asked.kind, isSent: true, answer: null };
     const answer = await sendChange(session.config, asked);
     if (opened !== session) {
       if (answer.kind !== "changed") host.notify(UNSEEN_FAILURE);
@@ -386,6 +407,7 @@ export function setupMemory(elements: MemoryElements, host: MemoryHost): MemoryC
       session.changing = null;
       return shut(REFUSED);
     }
+    session.changing = { kind: asked.kind, isSent: true, answer };
     await settleChange(session, asked, before, answer);
   }
 

@@ -36,7 +36,7 @@ const UNOFFERED = "Arty does not offer that, so nothing was changed.";
 const BEYOND_THE_LIST = "It may or may not have been changed: the list is too long to show it.";
 export const UNSEEN_RESULT = "It may or may not have been changed. The list could not be read again, so it is the one from before.";
 
-function isUnclear(answer: SettledAnswer): boolean {
+export function isUnclear(answer: SettledAnswer): boolean {
   return answer.kind === "silent" || (answer.kind === "failed" && (answer.status === REQUEST_TIMEOUT || answer.status >= FIRST_GATEWAY_STATUS));
 }
 
