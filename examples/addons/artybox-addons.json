@@ -11,6 +11,24 @@
       "name": "Top hat",
       "file": "Items/top-hat.glb",
       "attach": { "bone": "head", "position": [0, 0.2, 0], "rotation": [0, 0, 0], "scale": 1 }
+    },
+    {
+      "id": "glasses",
+      "name": "Glasses",
+      "file": "Items/glasses.glb",
+      "attach": { "bone": "head", "position": [0, 0.115, 0.113], "rotation": [0, 0, 0], "scale": 1 }
+    },
+    {
+      "id": "bow",
+      "name": "Hair bow",
+      "file": "Items/bow.glb",
+      "attach": { "bone": "head", "position": [0.088, 0.172, 0.05], "rotation": [0, 0.6, -0.7], "scale": 1 }
+    },
+    {
+      "id": "bag",
+      "name": "Belt bag",
+      "file": "Items/bag.glb",
+      "attach": { "bone": "hips", "position": [0, -0.02, 0], "rotation": [0, 0, 0], "scale": 1 }
     }
   ],
   "outfits": []

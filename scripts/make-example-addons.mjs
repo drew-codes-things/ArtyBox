@@ -1,8 +1,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as THREE from "three";
-import { ARRAY_BUFFER, BufferBuilder, ELEMENT_ARRAY_BUFFER, FLOAT, UNSIGNED_SHORT, boundsOf, packGlb } from "./glb-pack.mjs";
+import { ACCESSORIES, accessoryFile, buildAccessoryGlb } from "./accessories.mjs";
+import { BufferBuilder, FLOAT, packGlb } from "./glb-pack.mjs";
 
 const OUTPUT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "examples", "addons");
 const ARM_DOWN_ANGLE = 1.3;
@@ -15,53 +16,6 @@ const WAVE_SWING = 0.35;
 const WAVE_SWINGS = 4;
 const WAVE_SECONDS = 2.2;
 const WAVE_SAMPLES = 45;
-
-function hatParts() {
-  const brim = new THREE.CylinderGeometry(0.17, 0.17, 0.012, 32).translate(0, 0.006, 0);
-  const crown = new THREE.CylinderGeometry(0.105, 0.11, 0.15, 32).translate(0, 0.087, 0);
-  const band = new THREE.CylinderGeometry(0.112, 0.112, 0.035, 32).translate(0, 0.04, 0);
-  return [
-    { name: "Brim", geometry: brim, color: [0.1, 0.1, 0.14, 1] },
-    { name: "Crown", geometry: crown, color: [0.1, 0.1, 0.14, 1] },
-    { name: "Band", geometry: band, color: [0.75, 0.15, 0.25, 1] },
-  ];
-}
-
-export function buildHatGlb() {
-  const builder = new BufferBuilder();
-  const meshes = [];
-  const materials = [];
-  const nodes = [];
-  for (const part of hatParts()) {
-    const positions = new Float32Array(part.geometry.getAttribute("position").array);
-    const normals = new Float32Array(part.geometry.getAttribute("normal").array);
-    const indices = new Uint16Array(part.geometry.getIndex().array);
-    const positionAccessor = builder.accessor(builder.add(positions, ARRAY_BUFFER), FLOAT, positions.length / 3, "VEC3", boundsOf(positions));
-    const normalAccessor = builder.accessor(builder.add(normals, ARRAY_BUFFER), FLOAT, normals.length / 3, "VEC3");
-    const indexAccessor = builder.accessor(builder.add(indices, ELEMENT_ARRAY_BUFFER), UNSIGNED_SHORT, indices.length, "SCALAR");
-    materials.push({ name: part.name, pbrMetallicRoughness: { baseColorFactor: part.color, metallicFactor: 0, roughnessFactor: 0.8 } });
-    meshes.push({
-      name: part.name,
-      primitives: [{ attributes: { POSITION: positionAccessor, NORMAL: normalAccessor }, indices: indexAccessor, material: materials.length - 1 }],
-    });
-    nodes.push({ name: part.name, mesh: meshes.length - 1 });
-  }
-  const binary = builder.binary();
-  return packGlb(
-    {
-      asset: { version: "2.0", generator: "artybox make-example-addons" },
-      scene: 0,
-      scenes: [{ nodes: [nodes.length] }],
-      nodes: [...nodes, { name: "Hat", children: nodes.map((_, index) => index) }],
-      meshes,
-      materials,
-      buffers: [{ byteLength: binary.length }],
-      bufferViews: builder.views,
-      accessors: builder.accessors,
-    },
-    binary,
-  );
-}
 
 function plateau(progress) {
   return Math.min(1, 2.2 * Math.sin(Math.PI * progress));
@@ -144,5 +98,7 @@ function write(relativePath, bytes) {
   console.log(`wrote ${relativePath} (${bytes.length} bytes)`);
 }
 
-write("Items/top-hat.glb", buildHatGlb());
-write("Animations/wave.vrma", buildWaveVrma());
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  for (const accessory of ACCESSORIES) write(accessoryFile(accessory), buildAccessoryGlb(accessory.id));
+  write("Animations/wave.vrma", buildWaveVrma());
+}

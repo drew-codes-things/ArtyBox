@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { AddonFile } from "../src/addons/files";
 import type { PanelActions, PanelView } from "../src/addons/panel";
 import { serializeSetup, parseSetup } from "../src/addons/setup";
-import { RIG_MANIFEST, installProgressEvent, makeRig, rigFiles, torsoOf, type PanelCapture } from "./helpers/addon-rig";
+import { RIG_MANIFEST, installPictureLoading, installProgressEvent, makeRig, rigFiles, torsoOf, type PanelCapture } from "./helpers/addon-rig";
 
 const captured = vi.hoisted((): PanelCapture => ({ view: null, actions: null }));
 
@@ -15,6 +15,7 @@ vi.mock("../src/addons/panel", () => ({
 }));
 
 installProgressEvent();
+installPictureLoading();
 
 let files: AddonFile[];
 

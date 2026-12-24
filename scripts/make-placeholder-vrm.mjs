@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import * as THREE from "three";
 import { ARRAY_BUFFER, BufferBuilder, ELEMENT_ARRAY_BUFFER, FLOAT, UNSIGNED_SHORT, boundsOf, packGlb } from "./glb-pack.mjs";
 
-const SIDES = [
+export const SIDES = [
   { name: "left", sign: 1 },
   { name: "right", sign: -1 },
 ];
@@ -15,7 +15,7 @@ function bone(name, translation, children = []) {
   return { name, translation, children, meshes: [] };
 }
 
-function buildSkeleton() {
+export function buildSkeleton() {
   const hips = bone("hips", [0, 0.95, 0]);
   const spine = bone("spine", [0, 0.1, 0]);
   const chest = bone("chest", [0, 0.15, 0]);
@@ -50,7 +50,7 @@ function buildSkeleton() {
   return hips;
 }
 
-function flatten(root) {
+export function flatten(root) {
   const order = [];
   const visit = (node) => {
     order.push(node);

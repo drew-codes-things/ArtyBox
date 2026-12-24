@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Avatar } from "../src/avatar";
+import { installPictureLoading, installProgressEvent } from "./helpers/addon-rig";
 
 interface GltfResult {
   scene: THREE.Group;
@@ -29,6 +30,8 @@ function parseGlb(bytes: Uint8Array): Promise<GltfResult> {
 
 let placeholder: Uint8Array;
 
+beforeAll(installProgressEvent);
+beforeAll(installPictureLoading);
 beforeAll(async () => {
   const module = (await import(PLACEHOLDER_SCRIPT)) as { buildPlaceholderVrm(): Uint8Array };
   placeholder = module.buildPlaceholderVrm();
