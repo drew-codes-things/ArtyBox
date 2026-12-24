@@ -141,6 +141,7 @@ What ArtyBox does:
 - It asks for the list when the Add-ons panel is opened, once per connection, waits at most 10 seconds and reads at most 1 MB. After a failure it asks again the next time the panel is opened. A plain chat server is never asked.
 - It fetches a file only when you choose it, and does not keep it: choosing an item again fetches it again. The file goes through the same checks as one from a folder (see Rules for files).
 - It loads at most 32 MB for an item and at most 8 MB for an animation, as from a folder. A bigger file is listed as skipped with its size. A file is read in pieces: one that turns out bigger, or that takes longer than 10 minutes, is stopped.
+- It reads the first 2000 entries of the list, and says how many more there were.
 - A download stops when you change the character, press Exit, change the connection or choose another folder.
 - The key goes only to the server it belongs to. A redirect is refused, and a change of connection takes off what came from the old server.
 - When your folder and the server have an item with the same id, or an animation with the same id, the one from the folder is used and the panel names it.

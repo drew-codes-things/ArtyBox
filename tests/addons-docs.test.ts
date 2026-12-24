@@ -24,6 +24,7 @@ describe("the server part of docs/addons.md", () => {
     expect(DOC).toContain(`at most ${FILE_TYPES.animation.maxBytes / (1024 * 1024)} MB for an animation`);
     expect(DOC).toContain(`longer than ${FILE_TIMEOUT_MS / 60000} minutes`);
     expect(DOC).toContain(`reads at most ${MAX_SERVER_LIST_BYTES / (1024 * 1024)} MB`);
+    expect(DOC).toContain(`the first ${ADDON_LIMITS.maxFilesScanned} entries`);
     expect(DOC).toContain(`at most ${SERVER_LIST_TIMEOUT_MS / 1000} seconds`);
     expect(DOC).toContain(`At most ${ADDON_LIMITS.maxEntriesPerKind} items`);
   });

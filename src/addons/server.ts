@@ -55,8 +55,11 @@ function fieldsOf(raw: unknown): Raw {
   return raw !== null && typeof raw === "object" && !Array.isArray(raw) ? (raw as Raw) : {};
 }
 
-function listOf(raw: unknown): unknown[] {
-  return Array.isArray(raw) ? raw.slice(0, ADDON_LIMITS.maxFilesScanned) : [];
+function readEntries(raw: unknown, label: string, skipped: SkippedEntry[]): Raw[] {
+  if (!Array.isArray(raw)) return [];
+  const unread = raw.length - ADDON_LIMITS.maxFilesScanned;
+  if (unread > 0) noteSkipped(skipped, { kind: "file", label, reason: `Only the first ${ADDON_LIMITS.maxFilesScanned} entries were read, ${unread} more were ignored.` });
+  return raw.slice(0, ADDON_LIMITS.maxFilesScanned).map(fieldsOf);
 }
 
 function shownText(value: unknown, maxLength: number): string {
@@ -120,9 +123,11 @@ export function parseServerOffer(raw: unknown, download: ServedDownload): Server
   if (!Array.isArray(addons)) return null;
   const offer: ServerOffer = { animations: [], items: [], skipped: [] };
   const placements = readPlacements(manifest, offer.skipped);
+  const entries = readEntries(addons, "The list on the server", offer.skipped);
+  const leftEntries = readEntries(left, "The skipped files on the server", offer.skipped);
   const taken = new Set<string>();
   const overflowing = new Set<ServedKind>();
-  for (const entry of listOf(addons).map(fieldsOf)) {
+  for (const entry of entries) {
     const label = shownText(entry.name, ADDON_LIMITS.maxNameLength) || shownText(entry.id, ADDON_LIMITS.maxNameLength) || UNNAMED;
     const listed = readListedFile(entry, taken);
     if (typeof listed === "string") {
@@ -141,7 +146,7 @@ export function parseServerOffer(raw: unknown, download: ServedDownload): Server
     if (kind === "item") offer.items.push({ ...served, thumbnail: null, attach: attachFor(id, path, placements) });
     else offer.animations.push(served);
   }
-  for (const entry of listOf(left).map(fieldsOf)) {
+  for (const entry of leftEntries) {
     noteSkipped(offer.skipped, {
       kind: "file",
       label: shownText(entry.name, ADDON_LIMITS.maxPathLength) || UNNAMED,

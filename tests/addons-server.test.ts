@@ -112,6 +112,13 @@ describe("the list of the server", () => {
     expect(offer.skipped).toEqual([{ kind: "item", label: "Hat 200", reason: "More than 200 item files, the rest were ignored." }]);
   });
 
+  it("says how many entries after the first 2000 were not read", () => {
+    const odd = Array.from({ length: 2037 }, () => ({ name: "odd" }));
+    expect(parsed({ addons: odd }).skipped[0]).toEqual({ kind: "file", label: "The list on the server", reason: "Only the first 2000 entries were read, 37 more were ignored." });
+    expect(parsed({ addons: [], skipped: odd.slice(0, 2001) }).skipped[0]).toEqual({ kind: "file", label: "The skipped files on the server", reason: "Only the first 2000 entries were read, 1 more were ignored." });
+    expect(parsed({ addons: odd.slice(0, 2000) }).skipped[0]!.label).toBe("odd");
+  });
+
   it("is read up to 1 MB and stopped there, however long it is", async () => {
     const full = JSON.stringify(LISTING);
     const listing = (size: number) => fakeServer(() => new Response(full.padEnd(size)));
