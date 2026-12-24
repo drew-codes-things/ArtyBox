@@ -1,3 +1,5 @@
+import { keepAwake } from "./keepawake";
+
 export const FRAME_INTERVAL_MS = 40;
 export const MAX_FRAME_MS = 100;
 const ANALYSER_SIZE = 2048;
@@ -35,6 +37,7 @@ export class BrowserMic implements Mic {
   private context: AudioContext | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private closed = false;
+  private letSleep: () => void = () => undefined;
 
   constructor(
     private readonly devices: Pick<MediaDevices, "getUserMedia"> | undefined = globalThis.navigator?.mediaDevices,
@@ -47,6 +50,7 @@ export class BrowserMic implements Mic {
     const context = this.createContext();
     this.context = context;
     context.resume().catch(() => undefined);
+    this.letSleep = keepAwake(context);
     let stream: MediaStream;
     try {
       stream = await this.devices.getUserMedia(MIC_CONSTRAINTS);
@@ -95,6 +99,7 @@ export class BrowserMic implements Mic {
 
   close(): void {
     this.closed = true;
+    this.letSleep();
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     if (this.stream) stopTracks(this.stream);

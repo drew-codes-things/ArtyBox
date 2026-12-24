@@ -20,6 +20,7 @@
 ## Contents
 
 - [What it does](#what-it-does)
+- [Flashing and sound](#flashing-and-sound)
 - [Setup](#setup)
 - [Run](#run)
 - [In your room](#in-your-room)
@@ -62,6 +63,35 @@ ArtyBox is a client only: Arty's existing brain API owns identity, model choice,
 - Mixed reality on a Quest headset or an Android phone: the character stands in your own room (see [In your room](#in-your-room)).
 
 The mouth follows sounds, not only loudness. While a voice plays, the vowel shape (aa, ih, ou, ee, oh) is worked out from the audio's formant bands, adjusted to that voice as it speaks, and blended with the words of the sentence; hiss keeps it narrow, silence shuts it, and when the sound is unclear and the words give no vowel it follows loudness alone. Text without sound uses English spelling rules (digraphs, silent letters, lips shut on m, b and p); text that does not look English keeps the one-letter-per-shape rule. Shapes move at a limited speed, a smile lowers how far the mouth opens, a model that lacks a shape uses the nearest one, and the audio is not analysed while the page is hidden (loudness still moves the mouth).
+
+---
+
+## Flashing and sound
+
+The aim is that no part of the picture flashes more than three times in any second (WCAG 2.3.1). The built-in scenes, weather, feelings, the talking mouth, the starter animations and captions at speaking pace are measured from real pixels with `npm run flash`, in squares of a thirty-second of the width on a 16:9 window. The same pictures are also judged by area as WCAG 2.2 does: a flash counts, wherever its parts lie, when more than a quarter of any 341 by 256 pixels gets darker and brighter again.
+
+There are two stages. The first holds back new looks before they are drawn, as listed below. The second looks at the result: after every frame it reads 192 by 144 points from the finished canvas, on the stream page together with the caption, and compares them with the last second by the same rules (light and saturated red, over black and over white where the picture is see-through). Every point keeps its own highest and lowest light and counts its own flashes: a change of a tenth of the light since its last turn, in one step or in many, with the darker side below 80%, and back again. For red, either state must be a saturated red (at least 80% of the colour), and the change must be above 20 in (R - G - B) x 320 or above 0.2 in the CIE 1976 colour diagram. Either of the two makes a red flash, so they are counted as one. A flash is any pair of opposing changes: points that light up and go dark again add up with points that go dark and light up again. Points whose flashes end within a tenth of a second of each other, that tenth included, flash together. When they cover more than a quarter of a window of 341 by 256 pixels, that window has flashed once. Falls that come within a thirtieth of a second of each other are counted in the same way, and so are rises, because flashes that touch or overlap would otherwise hide behind each other. The windows overlap, and count from 23% so that the gaps between the points hide nothing. The same count is made once more on averages of squares of 6 by 8 points (60 pixels on a 16:9 window), for stripes too fine for the points; a square adds only those of its points that flashed in the last second, and pulses and dips of whole squares are counted each on their own. A frame that would make any window flash a fourth time within a second is not shown as it is: on the page and in the desktop app the picture moves a fifth of the way towards it where that stays within the limits, and otherwise the last safe picture stays, for about a second at most. The stream page always keeps the last safe picture. This covers the page, the desktop app and the stream page, whatever file or program the frame came from.
+
+What the first stage holds back:
+
+- Switching background, character, outfit or add-on item, the pose, face and backdrop in photo mode, the status badge and the job helper, also while the window is being resized. They share one limit: at most three new looks in any second, counted together. The picture stands still, for about a second at most, and then shows the newest one. Hiding the badge or the helper is immediate. A photo is taken from the next picture drawn.
+- Starting an animation: it waits until two seconds after the last one started, and only the last one you chose is played. Stop is immediate.
+- A described move gives each of its steps at least half a second, and no new move or gesture starts while one is running. A touch reaction takes 1.4 seconds, and the next one starts only after it.
+- Weather and its light fade over about a second, and the last choice wins.
+- The stream page has one such limit for everything it draws: the character, outfit, items, framing, size, light, pose, face, and the text, place and size of the caption, and showing the character again. Three things pass without waiting: light that does not turn back by a visible amount (a tenth of the brightness, or less for red), movement no faster than a body moves, and a caption that grows as it is spoken. Movement faster than that is shown as three still pictures a second. Hiding the character is immediate, and counts in the second stage.
+- The wave swings twice instead of four times. With four swings the arm made more than a quarter of a 10 degree view flash four or more times a second on a desktop window. The arm takes over a quarter of the wave to go up and as long to come down.
+
+Not covered:
+
+- Small parts of the picture. What a character file, add-on item or animation draws by itself (blinking textures, fast clips, flashing expressions) is held only when it covers enough of the view. The starter animations stay at three flashes a second by area, also without the second stage: Wave, Laugh, Stretch and the three dances were made smaller or slower for that, and the dances kept their beat. In a desktop window of 30 frames a second the second stage still holds back a few frames: up to 29 of 330 in dance-step, 25 in dance-sway and 11 in dance-twist, and of 210 frames 9 in stretch, 5 in laugh and 2 in bow. These frames move a fifth of the way, and none stands still for more than one frame. The other starter animations, the idle character and the built-in gestures lose none. On a phone none is held, but Clap reads five a second and the Sway and Step dances four in one or two small squares where an arm passes. That is movement, not a flash by the guideline: it is 6% of a 10 degree view at most. `npm run flash` plays every starter animation and allows a tenth of the frames in them to be held and none in gestures. `npm test` plays them too, drawn without a browser, and fails for a file in `public/animations` that goes over three. It judges starter animations by area, the hostile test patterns by the area of single pixels, and everything else by every single square as well.
+- Patterns made to flicker whose parts are finer than the averaged squares, mostly on tall screens. Counted by pixels they stay at three flashes a second, but averaged over other squares some of the test patterns still read four to seven.
+- The page's own switches that you press yourself (Portrait mode, Reduce motion, opening and closing photo mode, camera steps with Reduce motion on), the character and its outfit in the room view (holding the picture there would make it lag behind your head), and the film you open under Together. The second stage does not run in the room view either.
+- Text and panels over the picture on the main page: the second stage sees only the canvas there.
+- Not measured from pixels: the camera director, walking, the status badge, the job helper's figure and bubbles, and a mouth shaped by a real voice.
+
+This is not a medical guarantee.
+
+Sound starts only after a click or key press. If the system suspends it (a phone call, sleep, a changed output device, a hidden tab), ArtyBox asks for it back at once, when the tab is visible again and on your next tap or key press. A system that keeps refusing is asked unprompted at most three times in ten seconds; the tab, a tap and a key press still ask each time. Until sound is back, replies show as captions.
 
 ---
 
@@ -272,6 +302,8 @@ In plain mode chat streams through `POST /v1/chat/completions` as usual, and the
 npm test        unit tests (vitest)
 npm run build   typecheck and production build
 npm run smoke   headless Chrome (CDP) against the fake brain
+npm run flash   counts flashes from real pixels in headless Chrome (well over an hour; pass a pattern to run part of it; a scenario without a reading after 3 minutes fails, and the whole check ends after 2 hours)
+npm run sound   checks in headless Chrome that sound stops and comes back
 npm run smoke:continue   headless Chrome, Continue in ArtyBox across origins, with hostile senders
 ```
 
@@ -372,11 +404,11 @@ Hold-to-talk and hands-free need a speech recognition service. Whether they work
 
 - `src/stream.ts` SSE parser. `src/brain.ts` request and streaming.
 - `src/conversation.ts` turn state, history, speech clock. `src/interrupt.ts` the interruption function.
-- `src/visemes.ts` text-timed fallback. `src/volume.ts` and `src/audio.ts` audio-driven mouth.
+- `src/visemes.ts` text-timed fallback. `src/volume.ts` and `src/audio.ts` audio-driven mouth. `src/keepawake.ts` brings a suspended sound context back.
 - `src/phonetics.ts` and `src/mouthtrack.ts` shapes from spelling. `src/vowels.ts` shapes from sound. `src/mouthshape.ts` blending and limits.
 - `src/speech.ts` sentence messages (split, emotion, pause). `src/voice.ts` the speech request. `src/voiced.ts` plays the messages in order. `src/expression.ts` face expressions.
 - `src/cues/` feelings, gestures and outfits asked for by the reply: `protocol.ts` the names and limits, `tags.ts` removes the tags, `director.ts` times them by the spoken text, `gesturegate.ts` keeps gestures apart, `outfitask.ts` asks before an outfit change. `src/folderwardrobe.ts` the outfits of a character served by Arty.
-- `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera.
+- `src/avatar.ts` VRM loading, states, gestures, VRMA. `src/room.ts` scene, stars, camera. `src/swapgate.ts` limits how often the room and the stream page change their look. `src/mirror/steps.ts` tells which changes on the stream page are small enough to pass.
 - `src/mixed/` the room view: `session.ts` the WebXR session, placing and leaving, `setup.ts` the button, touches and support check, `placement.ts` the floor and turning maths, `panel.ts` the headset panel, `surroundings.ts` the lights, shadow and ring.
 - `src/speechdetect.ts` finds speech in loudness frames. `src/micinput.ts` the open microphone. `src/handsfree.ts` and `src/handsfreeui.ts` hands-free voice. `src/echo.ts` judges whether what was heard is the reply itself. `src/spokenbox.ts` shows speech in the message box without losing a draft. `src/turnreport.ts` tells the brain about a talk-over. `src/health.ts` and `src/healthlight.ts` the status light.
 - `src/helper/` the job helper: `feed.ts` the job list shape, `board.ts` phrases and what is shown, `watcher.ts` polling, `layout.ts` room on screen, `figure.ts` and `setup.ts` the drawing.

@@ -56,8 +56,8 @@ export const WAVE_UPPER_ARM_FORWARD = 0.2;
 export const WAVE_UPPER_ARM_YAW = 0.4;
 export const WAVE_FOREARM_UPRIGHT = -Math.PI / 2;
 export const WAVE_SWING = 0.35;
-export const WAVE_SWINGS = 4;
-const PLATEAU_GAIN = 2.2;
+export const WAVE_SWINGS = 2;
+const PLATEAU_GAIN = 1.3;
 export const MAX_ARM_SPREAD = 0.5;
 export const HAND_CLEARANCE = 0.03;
 

@@ -3,6 +3,7 @@ import type { RoomConfig } from "../src/config";
 import { PHRASES } from "../src/helper/board";
 import { HELPER_KEY, setupJobHelper } from "../src/helper/setup";
 import { ACTIVE_POLL_MS, MAX_RETRY_MS } from "../src/helper/watcher";
+import { HeldDrawing } from "../src/swapgate";
 
 const CONFIG: RoomConfig = { baseUrl: "https://arty.example", apiKey: "made-up", model: "arty", vrmUrl: "/x.vrm" };
 
@@ -85,7 +86,7 @@ function page(stored: Record<string, string> = {}) {
     },
   });
   const heard: string[] = [];
-  const start = () => setupJobHelper({ config: () => CONFIG, settled: async () => {}, inRoom: () => world.present, announced: (news) => heard.push(news) });
+  const start = (drawing?: HeldDrawing) => setupJobHelper({ config: () => CONFIG, settled: async () => {}, inRoom: () => world.present, announced: (news) => heard.push(news), drawing });
   const stack = () => byId.bottom.children;
   const root = () => stack()[0];
   const bubbles = () => root().children[0].children.map((bubble) => bubble.textContent);
@@ -142,6 +143,29 @@ describe("job helper on the page", () => {
     world.state = "approval";
     await pass(ACTIVE_POLL_MS);
     expect(heard.filter(Boolean)).toEqual([`Tidy: ${PHRASES.approval}.`]);
+  });
+
+  it("waits to be drawn, shows only the newest news, and hides without waiting", async () => {
+    const { world, start, root, bubbles, byId } = page();
+    const drawing = new HeldDrawing();
+    start(drawing);
+    await pass(0);
+    expect(root().hidden).toBe(true);
+    expect(drawing.look).toBe(1);
+    world.state = "approval";
+    await pass(ACTIVE_POLL_MS);
+    expect([root().hidden, drawing.look]).toEqual([true, 2]);
+    drawing.show();
+    expect(root().hidden).toBe(false);
+    expect(bubbles()).toEqual(["Tidy", PHRASES.approval]);
+    world.state = "running";
+    await pass(ACTIVE_POLL_MS);
+    expect(bubbles()).toEqual(["Tidy", PHRASES.approval]);
+    byId["job-helper"].checked = false;
+    byId["job-helper"].fire("change");
+    expect(root().hidden).toBe(true);
+    drawing.show();
+    expect(root().hidden).toBe(true);
   });
 
   it("remembers the switch", async () => {

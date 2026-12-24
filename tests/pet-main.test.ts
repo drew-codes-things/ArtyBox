@@ -7,6 +7,7 @@ const seen = vi.hoisted(() => ({
   micFailure: null as string | null,
   micWait: null as Promise<void> | null,
   drawn: 0,
+  looks: new Set<number>(),
   frames: 0,
   backdrops: [] as string[],
   cameras: [] as string[],
@@ -47,7 +48,11 @@ vi.mock("../src/room", async () => {
       mode = () => "full";
       resize = () => undefined;
       frame = () => undefined;
-      render = () => void (seen.drawn += 1);
+      render = (_deltaSeconds: number, _draw: boolean, look: number) => {
+        seen.drawn += 1;
+        seen.looks.add(look);
+        return true;
+      };
     },
   };
 });
@@ -58,6 +63,7 @@ vi.mock("../src/avatar", async () => {
     Avatar: class {
       root = new Group();
       vrm: unknown = null;
+      look = 0;
       isReady = true;
       hasModel = false;
       isNapping = false;
@@ -136,7 +142,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers();
   dom = installFakeDom();
-  Object.assign(seen, { mics: [], micFailure: null, micWait: null, drawn: 0, frames: 0, backdrops: [], cameras: [], sceneries: 0, avatars: [], requests: [], memoryCalls: [] });
+  Object.assign(seen, { mics: [], micFailure: null, micWait: null, drawn: 0, looks: new Set(), frames: 0, backdrops: [], cameras: [], sceneries: 0, avatars: [], requests: [], memoryCalls: [] });
   Object.assign(direction, { ticks: 0, commands: [] });
   for (const id of ["exited", "pet-away", "pet-panel", "pet-toggle"]) dom.element(id).hidden = true;
   localStorage.setItem("artybox.base-url", SERVER);
@@ -501,6 +507,15 @@ describe("the pet's own page", () => {
     await full.tell({ kind: "carry-on" });
     expect(await openMemory()).toContain("Prefers tea");
     expect(seen.memoryCalls).toContain("/v1/artybox/memory/facts");
+  });
+
+  it("holds back no picture for a status badge, which it does not have", async () => {
+    localStorage.setItem("artybox.status-badge", "1");
+    const page = await boot(PET);
+    dom.element("status-badge").hidden = true;
+    await page.tell({ kind: "give", id: 1, chat: { ...CHAT, listens: false }, isShown: true });
+    await page.say("are you there");
+    expect([seen.drawn > 0, [...seen.looks], dom.element("status-badge").hidden]).toEqual([true, [0], true]);
   });
 
   it("sends words that would move the character in the full window to the brain", async () => {

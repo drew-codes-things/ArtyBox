@@ -24,6 +24,8 @@ vi.mock("../src/mirror/controls", () => ({
   },
 }));
 
+vi.mock("../src/renderedframe", () => import("./helpers/fake-frame"));
+
 vi.mock("three", async (original) => ({
   ...(await original<typeof import("three")>()),
   WebGLRenderer: class {
@@ -54,6 +56,7 @@ vi.mock("../src/avatar", async () => {
       vrm: unknown = null;
       isReady = false;
       hasModel = false;
+      look = 0;
       lookYaw = 0;
       modelGeneration = 0;
       onReadyChange: () => void = () => undefined;

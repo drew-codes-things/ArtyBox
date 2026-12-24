@@ -223,6 +223,11 @@ describe("the pet's window", () => {
   const hiding = rules.filter(({ body }) => /display:\s*none/.test(body)).map(({ selector }) => selector);
   const underClosedLight = hiding.filter((selector) => selector.includes('#health[aria-expanded="true"]'));
 
+  it("stays see-through behind the character, without the pattern of a see-through photo", () => {
+    expect(ruleBody('#stage[data-backdrop="clear"]')).toMatch(/background:\s*repeating-conic-gradient/);
+    expect(ruleBody(`${PET} #stage, ${PET} #portrait`)).toMatch(/background:\s*transparent/);
+  });
+
   it("hides the microphone button only while no microphone is open", () => {
     expect(underClosedLight).toEqual([`${PET}:not(:has(#health[aria-expanded="true"])) :is(#captions, #handsfree[data-state="off"])`]);
     const others = hiding.filter((selector) => !underClosedLight.includes(selector));

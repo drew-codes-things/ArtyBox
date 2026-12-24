@@ -80,6 +80,7 @@ async function checkStatusClearOfToolbar(cdp, mode) {
 
 const BACKGROUND_SETTLE_MS = 1200;
 const SWITCH_ROUNDS = 30;
+const SWITCH_SPACING_MS = 350;
 const BRAIN_REQUEST_WAIT_MS = 20000;
 const PROGRAM_BUDGET = 120;
 const MIN_TAP_TARGET_PX = 44;
@@ -112,6 +113,7 @@ async function checkNoGpuBufferGrowth(cdp, ids) {
   const programs = () => cdp.evaluate("window.__gl.programs");
   const choose = async (id) => {
     await cdp.evaluate(`(() => { const s = document.getElementById("background"); s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await sleep(SWITCH_SPACING_MS);
     await cdp.evaluate(nextDrawnFrames);
   };
   await choose("starry");

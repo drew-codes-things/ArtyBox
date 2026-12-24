@@ -1,3 +1,4 @@
+import { keepAwake } from "./keepawake";
 import { rootMeanSquare } from "./volume";
 import type { Spectrum } from "./vowels";
 
@@ -18,12 +19,14 @@ export class AudioQueue {
   private waking = false;
   private muted = false;
   private generation = 0;
+  private letSleep: () => void = () => undefined;
 
   constructor(private readonly createContext: ContextFactory = () => new AudioContext()) {}
 
   unlock(): void {
+    if (this.context?.state === "closed") this.discardContext();
     const context = this.context ?? this.openContext();
-    if (context.state === "running" || context.state === "closed") return;
+    if (context.state === "running") return;
     this.waking = true;
     const awake = (): void => {
       this.waking = false;
@@ -43,7 +46,14 @@ export class AudioQueue {
     this.context = context;
     this.analyser = analyser;
     this.gain = gain;
+    this.letSleep = keepAwake(context);
     return context;
+  }
+
+  private discardContext(): void {
+    this.stop();
+    this.letSleep();
+    this.context = null;
   }
 
   canPlay(): boolean {

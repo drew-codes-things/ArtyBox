@@ -1,10 +1,13 @@
 import * as THREE from "three";
 import { BackgroundHost, applyBackground, type AppliedBackground, type BackgroundFrame, type BackgroundId } from "./backgrounds";
 import { avatarClearDistance, closeUpFraming, easeBetween, edgeFraming, fullLengthFraming, stepWaveEase } from "./framing";
+import { FlashGuard } from "./flashguard";
 import { visibleArea } from "./visiblearea";
 import { CLOSE_ZOOM, FULL_ZOOM, cameraPose, initialOrbit, type CameraPose, type OrbitState } from "./orbit";
 import { takePicture, type PhotoBackdrop } from "./photo";
+import { RenderedFrame } from "./renderedframe";
 import { SceneryLayer } from "./scenery/layer";
+import { SwapGate } from "./swapgate";
 import type { SceneryChoice } from "./scenery/mood";
 import type { Emotion } from "./cues/protocol";
 import { CAMERA_FOLLOW_RATE, keepHeadInFrame, shotFraming, type Figure, type Lens } from "./shotframing";
@@ -28,9 +31,15 @@ export interface PassthroughView {
   restoreView(): void;
 }
 
+interface WaitingPicture {
+  take(): void;
+  giveUp(reason: Error): void;
+}
+
 const DIRECTED_SMOOTHING = 1.4;
 const FOV = 28;
 const FOG_MARGIN = 1.5;
+const SOFTENED_SHARE = 0.2;
 
 export class Room {
   readonly scene = new THREE.Scene();
@@ -40,6 +49,13 @@ export class Room {
 
   private readonly background = new BackgroundHost(this.scene);
   private readonly scenery = new SceneryLayer(this.scene);
+  private readonly swaps = new SwapGate();
+  private readonly guard = new FlashGuard();
+  private readonly frameOnCanvas: RenderedFrame;
+  private backgroundLook = 0;
+  private waitingPictures: WaitingPicture[] = [];
+  private pendingSize: { width: number; height: number } | null = null;
+  private swapClock = 0;
   private orbit: OrbitState = initialOrbit();
   private focusHeight = 1.4;
   private bodyHeight = 1.6;
@@ -59,10 +75,12 @@ export class Room {
   private isOnEdge = false;
   private readonly backgroundFrame: BackgroundFrame = { clock: 0, delta: 0, ambience: 0, reduced: false };
   appliedBackground!: AppliedBackground;
+  backdrop: PhotoBackdrop = "scene";
 
   constructor(canvas: HTMLCanvasElement, reducedMotion: boolean, background: BackgroundId) {
     this.reducedMotion = reducedMotion;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    this.frameOnCanvas = new RenderedFrame(this.renderer);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     try {
       this.setBackground(background);
@@ -85,11 +103,14 @@ export class Room {
   setBackground(id: BackgroundId): AppliedBackground {
     this.scenery.relight();
     this.appliedBackground = applyBackground(this.background, id);
+    this.backgroundLook += 1;
     this.renderer.setClearColor(this.appliedBackground.clearColor, 1);
     return this.appliedBackground;
   }
 
   setPhotoBackdrop(backdrop: PhotoBackdrop, plainColor: string): void {
+    this.backdrop = backdrop;
+    this.backgroundLook += 1;
     this.background.setSceneryHidden(backdrop !== "scene");
     this.scenery.setHidden(backdrop !== "scene");
     if (backdrop === "plain") this.renderer.setClearColor(plainColor, 1);
@@ -97,7 +118,16 @@ export class Room {
   }
 
   snapshot(): Promise<Blob> {
-    this.renderer.render(this.scene, this.camera);
+    return new Promise((resolve, reject) => {
+      this.waitingPictures.push({ take: () => resolve(this.pictureOnCanvas()), giveUp: reject });
+    });
+  }
+
+  dropPictures(): void {
+    for (const { giveUp } of this.waitingPictures.splice(0)) giveUp(new Error("photo mode was closed before the picture was drawn"));
+  }
+
+  private pictureOnCanvas(): Promise<Blob> {
     const canvas = this.renderer.domElement;
     return takePicture({
       contextLost: () => this.renderer.getContext().isContextLost(),
@@ -207,7 +237,7 @@ export class Room {
     const canvas = this.renderer.domElement;
     canvas.style.top = keyboardOpen ? `${top}px` : "";
     canvas.style.height = keyboardOpen ? `${height}px` : "";
-    this.renderer.setSize(width, height, false);
+    this.pendingSize = { width, height };
     this.camera.aspect = width / height;
     if (this.inset.left || this.inset.top) this.camera.setViewOffset(width, height, (-this.inset.left * width) / 2, (-this.inset.top * height) / 2, width, height);
     else this.camera.clearViewOffset();
@@ -252,10 +282,11 @@ export class Room {
     this.waving = waving;
   }
 
-  render(deltaSeconds: number, draw = true): void {
+  render(deltaSeconds: number, draw = true, otherLook = 0, elapsedSeconds = deltaSeconds): boolean {
+    this.swapClock += elapsedSeconds;
     if (this.passthrough) {
       if (draw) this.renderer.render(this.scene, this.camera);
-      return;
+      return draw && this.swaps.allows(this.backgroundLook + otherLook, this.swapClock);
     }
     this.clock += deltaSeconds;
     this.waveEase = this.reducedMotion ? 0 : stepWaveEase(this.waveEase, this.waving, deltaSeconds);
@@ -272,14 +303,38 @@ export class Room {
     frame.reduced = this.reducedMotion;
     this.background.update(frame);
     this.scenery.update(deltaSeconds, this.clock, this.reducedMotion, this.camera, draw);
-    if (!draw) return;
+    if (!draw || !this.swaps.allows(this.backgroundLook + otherLook, this.swapClock)) return false;
+    this.applyPendingSize();
     this.renderer.render(this.scene, this.camera);
     this.background.afterRender();
+    if (!this.staysSafe()) return false;
+    for (const { take } of this.waitingPictures.splice(0)) take();
+    return true;
+  }
+
+  private staysSafe(): boolean {
+    if (this.keepsIfSafe()) return true;
+    this.frameOnCanvas.mixIn(SOFTENED_SHARE);
+    if (!this.keepsIfSafe()) this.frameOnCanvas.restore();
+    return false;
+  }
+
+  private keepsIfSafe(): boolean {
+    const isSafe = this.guard.admits(this.frameOnCanvas.read(), { width: window.innerWidth, height: window.innerHeight }, this.swapClock);
+    if (isSafe) this.frameOnCanvas.keep();
+    return isSafe;
+  }
+
+  private applyPendingSize(): void {
+    if (!this.pendingSize) return;
+    this.renderer.setSize(this.pendingSize.width, this.pendingSize.height, false);
+    this.pendingSize = null;
   }
 
   dispose(): void {
     this.scenery.dispose();
     this.background.dispose();
+    this.frameOnCanvas.dispose();
     this.renderer.dispose();
   }
 }

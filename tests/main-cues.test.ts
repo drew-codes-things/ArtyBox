@@ -14,7 +14,8 @@ vi.mock("../src/room", () => ({
     setMood = vi.fn();
     setWaving = vi.fn();
     setAmbience = vi.fn();
-    render = vi.fn();
+    backdrop = "scene";
+    render = vi.fn(() => true);
     resize = vi.fn();
     frame = vi.fn();
     camera = null as unknown;
@@ -23,6 +24,7 @@ vi.mock("../src/room", () => ({
     setOrbit = vi.fn((next: { yaw: number; pitch: number; zoom: number }) => void (this.orbit = next));
     mode = () => "close";
     setPhotoBackdrop = vi.fn();
+    dropPictures = vi.fn();
     constructor(_canvas: unknown, _reduced: boolean, background: string) {
       this.appliedBackground = { id: background };
       page.room = this as never;
@@ -34,6 +36,7 @@ vi.mock("../src/avatar", () => ({
   Avatar: class {
     root = {};
     hasModel = false;
+    look = 0;
     modelGeneration = 0;
     reducedMotion = false;
     bodyMotionStrength = 1;
@@ -479,6 +482,35 @@ describe("the page around the badge, touch and photo mode", () => {
     const view = await replying();
     leave(view);
     expect(view.byId("status-badge").hidden).toBe(true);
+  });
+
+  it("shows the see-through backdrop only together with a drawn picture", async () => {
+    const view = await openStage();
+    const room = page.room as unknown as { backdrop: string; render: ReturnType<typeof vi.fn> };
+    view.play(1);
+    expect(view.byId("stage").dataset.backdrop).toBe("scene");
+    room.render.mockReturnValue(false);
+    room.backdrop = "clear";
+    view.play(1);
+    expect(view.byId("stage").dataset.backdrop).toBe("scene");
+    room.render.mockReturnValue(true);
+    view.play(1);
+    expect(view.byId("stage").dataset.backdrop).toBe("clear");
+  });
+
+  it("leaves a badge untouched while the picture is held back, but hides it at once", async () => {
+    const view = await replying();
+    const room = page.room as unknown as { render: ReturnType<typeof vi.fn> };
+    view.view.dispatch("offline");
+    room.render.mockReturnValue(false);
+    view.play(1);
+    expect(view.byId("status-badge").hidden).toBe(true);
+    view.view.dispatch("online");
+    view.play(1);
+    expect(view.byId("status-badge").hidden).toBe(true);
+    room.render.mockReturnValue(true);
+    view.play(1);
+    expect(view.byId("status-badge").hidden).toBe(false);
   });
 
   it("leaves photo mode on the first Escape and stops the reply on the next", async () => {

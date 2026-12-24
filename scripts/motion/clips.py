@@ -70,8 +70,8 @@ GREET = keyframes([(0.0, {}), (0.8, GREET_UP), (2.4, GREET_UP), (3.4, {})])
 
 def greet(t):
     pose = GREET(t)
-    swing = wave(t - 0.8, 0.55) * envelope(t, 0.7, 2.5, 0.35)
-    nudge(pose, "right_elbow", 20.0 * swing)
+    swing = wave(t - 0.8, 1.1) * envelope(t, 0.7, 2.5, 0.35)
+    nudge(pose, "right_elbow", 10.0 * swing)
     nudge(pose, "right_wrist", (0, 0, 6.0 * swing))
     return pose
 
@@ -111,20 +111,21 @@ AMUSED = {
     **left(arm=(20.0, 68.0), bend=(-0.27, 0.16, 0.14), elbow=48.0, twist=-26.0, curl=0.3),
     "head": (-4.0, 0.0, 6.0), "chest": (-4.0, 0.0, 0.0), "spine": (-2.0, 0.0, 0.0),
 }
+LAUGH_SHAKE = 0.95
 LAUGH = keyframes([(0.0, {}), (0.7, AMUSED), (2.6, AMUSED), (3.6, {})])
 
 
 def laugh(t):
     pose = LAUGH(t)
     shaking = envelope(t, 0.4, 2.9, 0.4)
-    jolt = wave(t, 0.36) * shaking
+    jolt = wave(t, LAUGH_SHAKE) * shaking
     lean = wave(t - 0.4, 1.6) * shaking
-    nudge(pose, "spine", (5.0 * lean, 0, 0))
-    nudge(pose, "chest", (4.5 * jolt + 5.0 * lean, 0, 0))
-    nudge(pose, "upperChest", (2.0 * jolt, 0, 0))
-    nudge(pose, "head", (2.6 * wave(t, 0.36, -0.12) * shaking + 1.5 * lean, 0, 4.0 * wave(t, 1.6) * shaking))
+    nudge(pose, "spine", (3.0 * lean, 0, 0))
+    nudge(pose, "chest", (2.6 * jolt + 3.0 * lean, 0, 0))
+    nudge(pose, "upperChest", (1.1 * jolt, 0, 0))
+    nudge(pose, "head", (2.6 * wave(t, LAUGH_SHAKE, -0.12) * shaking + 1.5 * lean, 0, 4.0 * wave(t, 1.6) * shaking))
     for side in ("left", "right"):
-        nudge(pose, f"{side}_shoulder", 7.0 * (0.5 + 0.5 * jolt) * shaking)
+        nudge(pose, f"{side}_shoulder", 4.0 * (0.5 + 0.5 * jolt) * shaking)
     nudge(pose, "hips_pos", (0, -0.01 * (0.5 + 0.5 * jolt) * shaking, -0.012 * max(0.0, lean)))
     return pose
 
@@ -158,8 +159,8 @@ def stretch(t):
     pose = STRETCH(t)
     held = envelope(t, 1.6, 3.7, 0.5)
     lean = wave(t - 1.6, 2.0) * held
-    nudge(pose, "spine", (0, 0, 5.0 * lean))
-    nudge(pose, "chest", (-2.0 * held * bump(t, 1.8, 3.4), 0, 5.0 * lean))
+    nudge(pose, "spine", (0, 0, 3.0 * lean))
+    nudge(pose, "chest", (-2.0 * held * bump(t, 1.8, 3.4), 0, 3.0 * lean))
     return pose
 
 
@@ -193,7 +194,7 @@ def dance_sway(t):
     for name, lean in (("left", 1.0), ("right", -1.0)):
         swing = wave(t, 2.0, 0.08) * lean
         nudge(pose, f"{name}_arm", (13.0 * swing, 20.0 * swing))
-        nudge(pose, f"{name}_elbow", 14.0 * wave(t, 1.0, 0.0))
+        nudge(pose, f"{name}_elbow", 7.0 * wave(t, 1.0, 0.0))
     return pose
 
 
@@ -214,11 +215,11 @@ def dance_step(t):
     nudge(pose, "spine", (3.0, 6.0 * wave(t, 2.0), -2.0 * weight))
     nudge(pose, "chest", (0, 5.0 * wave(t, 2.0), 0))
     nudge(pose, "head", (4.0 * wave(t, 1.0, 0.2), -4.0 * wave(t, 2.0), 0))
-    reach_left = bump((t - 1.1) % 2.0, 0.0, 0.9)
-    reach_right = bump((t - 0.1) % 2.0, 0.0, 0.9)
+    reach_left = bump((t - 0.55) % 2.0, 0.0, 2.0)
+    reach_right = bump((t - 1.55) % 2.0, 0.0, 2.0)
     for name, reach in (("left", reach_left), ("right", reach_right)):
-        nudge(pose, f"{name}_arm", (62.0 * reach, -14.0 * reach))
-        nudge(pose, f"{name}_elbow", -55.0 * reach)
+        nudge(pose, f"{name}_arm", (20.0 * reach, -5.0 * reach))
+        nudge(pose, f"{name}_elbow", -18.0 * reach)
         nudge(pose, f"{name}_curl", -0.6 * reach)
     return pose
 
@@ -228,14 +229,14 @@ def dance_twist(t):
     turn = wave(t, 1.6)
     dip = 0.5 - 0.5 * wave(t, 0.8, 0.25)
     lift = 0.5 - 0.5 * wave(t, 6.4, 0.25)
-    nudge(pose, "hips_pos", (0.02 * wave(t, 3.2), -0.03 - 0.035 * dip, 0))
-    nudge(pose, "hips", (0, 17.0 * turn, 0))
-    nudge(pose, "spine", (4.0 * dip, -9.0 * turn, 0))
-    nudge(pose, "chest", (0, -12.0 * turn, 0))
-    nudge(pose, "head", (-3.0 * dip, 6.0 * turn, 4.0 * wave(t, 3.2)))
+    nudge(pose, "hips_pos", (0.02 * wave(t, 3.2), -0.03 - 0.005 * dip, 0))
+    nudge(pose, "hips", (0, 12.0 * turn, 0))
+    nudge(pose, "spine", (1.0 * dip, -6.0 * turn, 0))
+    nudge(pose, "chest", (0, -8.0 * turn, 0))
+    nudge(pose, "head", (-3.0 * dip, 4.0 * turn, 4.0 * wave(t, 3.2)))
     for name, lean in (("left", 1.0), ("right", -1.0)):
-        nudge(pose, f"{name}_arm", (44.0 * ease(lift), 14.0 * turn * lean))
-        nudge(pose, f"{name}_elbow", -26.0 * ease(lift) + 8.0 * wave(t, 0.8))
+        nudge(pose, f"{name}_arm", (44.0 * ease(lift), 4.0 * turn * lean))
+        nudge(pose, f"{name}_elbow", -26.0 * ease(lift) + 1.0 * wave(t, 0.8))
     return pose
 
 

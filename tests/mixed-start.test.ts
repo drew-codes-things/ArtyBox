@@ -81,6 +81,7 @@ function rig() {
   const gl = fakeGl(() => compatible?.promise ?? Promise.resolve());
   const canvas = { width: 0, height: 0, style: {}, addEventListener: () => undefined, removeEventListener: () => undefined, getContext: () => gl };
   const room = new Room(canvas as unknown as HTMLCanvasElement, false, "starry");
+  room.renderer.render = () => undefined;
   const avatar = { root: new THREE.Group(), lookYaw: 0, vrm: null, verticalExtent: () => ({ bottom: 0, top: 1.7 }) };
   avatar.root.position.set(0.2, 0, 0.1);
   room.scene.add(avatar.root);
@@ -115,6 +116,7 @@ function rig() {
   const expectPageBack = (): void => {
     const xr = room.renderer.xr;
     expect(mixed.active).toBe(false);
+    room.render(0);
     expect([canvas.width, canvas.height, room.renderer.getPixelRatio()]).toEqual([600, 1200, 1.5]);
     expect(xr.isPresenting).toBe(false);
     expect(xr.enabled).toBe(false);
@@ -127,9 +129,11 @@ function rig() {
     if (deps.changed.mock.calls.length > 0) expect(deps.changed).toHaveBeenLastCalledWith({ active: false, overlay: false });
     view.innerWidth = 500;
     room.resize();
+    room.render(0);
     expect(canvas.width).toBe(750);
     view.innerWidth = 400;
     room.resize();
+    room.render(0);
   };
   const expectAnotherStart = async (): Promise<void> => {
     compatible = null;
@@ -150,6 +154,7 @@ describe("a start that does not finish, with the real three.js XR manager", () =
     const test = rig();
     expect(test.room.renderer.xr).toBeDefined();
     expect(test.room.renderer.xr.constructor.name).toBe("WebXRManager");
+    test.room.render(0);
     expect([test.canvas.width, test.canvas.height]).toEqual([600, 1200]);
     await test.mixed.start();
     expect(test.room.renderer.xr.isPresenting).toBe(true);

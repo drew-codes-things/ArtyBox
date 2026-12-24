@@ -309,7 +309,7 @@ body[data-mode="portrait"] .touch-keys { display: none; }
 
 body[data-photo="on"] :is(.bar, .addons, .status-badge, .notice, .captions, .composer, .touch-keys, .health-panel, .outfit-ask, .handsfree, .handsfree-note, .heard-line, .helper, #camera-director) { display: none !important; }
 
-body[data-backdrop="clear"] #stage { background: repeating-conic-gradient(#3a3d52 0 25%, #2a2c3e 0 50%) 0 0 / 24px 24px; }
+#stage[data-backdrop="clear"] { background: repeating-conic-gradient(#3a3d52 0 25%, #2a2c3e 0 50%) 0 0 / 24px 24px; }
 
 .health {
   display: inline-grid;
@@ -529,7 +529,7 @@ body[data-room="ar"] :is(#camera-controls, #camera-toggle, #stream-toggle, #room
 html:has(body[data-view="pet"]), body[data-view="pet"] { background: transparent; }
 body[data-view="pet"] { app-region: drag; }
 body[data-view="pet"] > :not(#stage, #portrait, #bar, #health-panel, #bottom) { display: none !important; }
-body[data-view="pet"] #portrait { background: transparent; }
+body[data-view="pet"] #stage, body[data-view="pet"] #portrait { background: transparent; }
 body[data-view="pet"] #bar { left: auto; padding: 0.4rem; background: none; }
 body[data-view="pet"] #bar > :not(.title), body[data-view="pet"] .title > :not(#health) { display: none !important; }
 body[data-view="pet"] #health, body[data-view="pet"] #health-panel, body[data-view="pet"] #bottom > * { app-region: no-drag; }

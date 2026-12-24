@@ -41,6 +41,17 @@ async function loadedAvatar(): Promise<Avatar> {
   return avatar;
 }
 
+describe("the look of a loaded character", () => {
+  it("moves on each time a character file is adopted", async () => {
+    const avatar = await loadedAvatar();
+    vi.spyOn(avatar, "applyVisibilityRules").mockImplementation(() => undefined);
+    const first = avatar.look;
+    expect(first).toBeGreaterThan(0);
+    expect(await avatar.loadFromUrl("placeholder.vrm")).toBe(true);
+    expect(avatar.look).toBeGreaterThan(first);
+  });
+});
+
 function worldY(avatar: Avatar, bone: "head" | "rightHand" | "rightUpperArm"): number {
   return avatar.vrm!.humanoid.getNormalizedBoneNode(bone)!.getWorldPosition(new THREE.Vector3()).y;
 }

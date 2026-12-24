@@ -66,6 +66,29 @@ function headAxis(vrm: VRM, axis: THREE.Vector3): THREE.Vector3 {
   return axis.clone().applyQuaternion(vrm.humanoid.getRawBoneNode("head")!.getWorldQuaternion(new THREE.Quaternion()));
 }
 
+describe("a move described in very quick steps", () => {
+  it.each([[95, 75], [110, 70], [90, 85]])("turns the hand round at most twice in any second between %i and %i degrees", async (high, low) => {
+    const vrm = await loadPlaceholder(1);
+    const player = playerFor(vrm);
+    const steps = Array.from({ length: MOVE_LIMITS.maxSteps }, (_, index) => ({ seconds: 0.1, rightArm: { raise: index % 2 === 0 ? high : low, forward: 10, elbow: 80 } }));
+    expect(player.play(parseMove({ steps })!)).toBe(true);
+    const turnedAt: number[] = [];
+    let time = 0;
+    let last = at(vrm, "rightHand").y;
+    let direction = 0;
+    play(vrm, player, () => {
+      time += FRAME;
+      const height = at(vrm, "rightHand").y;
+      const heading = Math.abs(height - last) < 1e-5 ? direction : Math.sign(height - last);
+      if (heading !== direction && direction !== 0) turnedAt.push(time);
+      direction = heading;
+      last = height;
+    });
+    expect(turnedAt.length).toBeGreaterThanOrEqual(MOVE_LIMITS.maxSteps - 1);
+    for (let index = 2; index < turnedAt.length; index += 1) expect(turnedAt[index]! - turnedAt[index - 2]!).toBeGreaterThanOrEqual(1 - 2 * FRAME);
+  });
+});
+
 describe.each([0, 1] as const)("the bone directions of a VRM %i character", (version) => {
   const facing = new THREE.Vector3(0, 0, version === 0 ? -1 : 1);
   const upward = new THREE.Vector3(0, 1, 0);

@@ -3,6 +3,8 @@ import { edgeFraming } from "../src/framing";
 import { Room } from "../src/room";
 import { keepHeadInFrame, shotFraming, type Figure } from "../src/shotframing";
 
+vi.mock("../src/renderedframe", () => import("./helpers/fake-frame"));
+
 vi.mock("three", async (original) => ({
   ...(await original<typeof import("three")>()),
   WebGLRenderer: class {

@@ -1,5 +1,6 @@
 import type { RoomConfig } from "../config";
 import { followViewport } from "../visiblearea";
+import type { HeldDrawing } from "../swapgate";
 import type { HelperView } from "./board";
 import { fetchJobs } from "./feed";
 import { createFigure } from "./figure";
@@ -15,6 +16,7 @@ export interface HelperSetup {
   settled(): Promise<void>;
   inRoom(): boolean;
   announced?(news: string): void;
+  drawing?: HeldDrawing;
 }
 
 export interface JobHelper {
@@ -62,7 +64,7 @@ function limitListBelowFilm(panel: HTMLElement): void {
   if (filmEdge > list.top) panel.style.maxHeight = `${Math.max(LIST_LEAST_PX, Math.floor(list.bottom - filmEdge - HELPER_GAP_PX))}px`;
 }
 
-function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElement, panel: HTMLElement): HelperScreen {
+function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElement, panel: HTMLElement, drawing?: HeldDrawing): HelperScreen {
   const root = document.createElement("div");
   root.className = "helper";
   root.setAttribute("aria-hidden", "true");
@@ -76,7 +78,7 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
   announcer.setAttribute("role", "status");
   stack.append(root, announcer);
 
-  let drawn = "";
+  let wanted = "";
   let waiting = 0;
   const openList = (open: boolean): void => {
     panel.hidden = !open;
@@ -119,18 +121,16 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
     unfollow();
   };
 
-  const show = (view: HelperView | null): void => {
-    const next = view ? JSON.stringify(view) : "";
-    if (next === drawn) return;
-    drawn = next;
-    waiting = view?.waiting ?? 0;
-    if (!view) {
-      stopFollowing();
-      root.hidden = true;
-      offerList(false);
-      announcer.textContent = "";
-      return;
-    }
+  const hide = (): void => {
+    drawing?.drop();
+    waiting = 0;
+    stopFollowing();
+    root.hidden = true;
+    offerList(false);
+    announcer.textContent = "";
+  };
+  const draw = (view: HelperView): void => {
+    waiting = view.waiting;
     bubbles.replaceChildren(...view.bubbles.map((text) => paragraph(text, "helper-bubble")));
     figure.setMood(view.mood);
     root.dataset.waiting = String(waiting);
@@ -142,6 +142,14 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
     place();
     if (appearing) follow();
   };
+  const show = (view: HelperView | null): void => {
+    const next = view ? JSON.stringify(view) : "";
+    if (next === wanted) return;
+    wanted = next;
+    if (!view) hide();
+    else if (drawing) drawing.want(() => draw(view));
+    else draw(view);
+  };
   return {
     show,
     announce: (news) => {
@@ -150,9 +158,9 @@ function createScreen(header: HTMLElement, stack: HTMLElement, badge: HTMLElemen
   };
 }
 
-export function setupJobHelper({ config, settled, inRoom, announced }: HelperSetup): JobHelper {
+export function setupJobHelper({ config, settled, inRoom, announced, drawing }: HelperSetup): JobHelper {
   const toggle = required<HTMLInputElement>("job-helper");
-  const screen = createScreen(required("bar"), required("bottom"), required("jobs-waiting"), required("jobs-panel"));
+  const screen = createScreen(required("bar"), required("bottom"), required("jobs-waiting"), required("jobs-panel"), drawing);
   const watcher = new JobWatcher({
     config,
     settled,

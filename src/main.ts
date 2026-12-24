@@ -36,6 +36,7 @@ import { fetchSentenceAudio } from "./voice";
 import { Presence } from "./presence";
 import { PushToTalk, recognitionConstructor } from "./recognition";
 import { Room } from "./room";
+import { HeldDrawing, SwapGate } from "./swapgate";
 import { bindScenery, storedScenery } from "./scenery/control";
 import { followViewport } from "./visiblearea";
 import {
@@ -227,6 +228,9 @@ interface Stage {
 }
 
 let stage: Stage | null = null;
+const helperDrawing = new HeldDrawing();
+const looksWithoutRoom = new SwapGate();
+let pictureHeld = false;
 let config: RoomConfig | null = null;
 let lastFrame = performance.now();
 let frameHandle = 0;
@@ -415,6 +419,7 @@ const streamOutput = setupStream(
     avatar: () => (portraitOnly.value ? null : (stage?.avatar ?? null)),
     lights: () => (stage && !mixed.active ? sampleLights(stage.room.scene) : undefined),
     hidesFacing: () => mixed.active,
+    holdsPicture: () => pictureHeld,
     advanceUnseen: () => advance(performance.now(), false),
     notify: showNotice,
     switchedOn: () => memory.closePanel(),
@@ -571,15 +576,27 @@ function advance(now: number, draw: boolean): void {
     }
     mixed.lookAtPerson(stage.avatar);
     stage.avatar.setSpeech(result.level, lastSpoken);
-    stage.avatar.update(deltaSeconds);
+    stage.avatar.update(deltaSeconds, elapsedMs / 1000);
     stage.room.setAmbience(result.level);
     stage.room.setMood(result.emotion);
     stage.room.setWaving(stage.avatar.isWaving());
-    stage.room.render(deltaSeconds, draw);
+    const badgeLook = IS_PET ? 0 : badge.wantedLook(now);
+    const drawn = stage.room.render(deltaSeconds, draw, stage.avatar.look + badgeLook + helperDrawing.look, elapsedMs / 1000);
+    pictureHeld = draw && !drawn;
     showCameraMode(stage.room);
-    if (draw && !mixed.active && !IS_PET) badge.frame(now, stage.avatar, stage.room.camera, dom.canvas);
-  }
+    if (drawn) showWithPicture(stage, now);
+  } else if (draw) showHelperAlone(now);
   streamOutput.tick();
+}
+
+function showWithPicture({ avatar, room }: Stage, now: number): void {
+  helperDrawing.show();
+  dom.canvas.dataset.backdrop = room.backdrop;
+  if (!mixed.active && !IS_PET) badge.frame(now, avatar, room.camera, dom.canvas);
+}
+
+function showHelperAlone(now: number): void {
+  if (looksWithoutRoom.allows(helperDrawing.look, now / 1000)) helperDrawing.show();
 }
 
 function showCameraMode(room: Room): void {
@@ -601,6 +618,7 @@ function startLoops(): void {
       const now = performance.now();
       conversation.tick(now - lastFrame);
       lastFrame = now;
+      showHelperAlone(now);
       streamOutput.tick();
     }, LITE_TICK_MS);
     return;
@@ -1660,7 +1678,7 @@ async function boot(): Promise<void> {
   cancelHold = setupPushToTalk();
   setupVoiceSwitch();
   together = setupComments();
-  jobHelper = setupJobHelper({ config: () => config, settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS), inRoom: () => presence.inRoom, announced: (news) => mixed.say(news) });
+  jobHelper = setupJobHelper({ config: () => config, settled: () => serverGate.wait(SERVER_CHECK_WAIT_MS), inRoom: () => presence.inRoom, announced: (news) => mixed.say(news), drawing: helperDrawing });
   void offerRoomView(window, { enter: element<HTMLButtonElement>("room-view"), secureNote: element("room-secure") });
   dom.reduced.checked = reducedMotion.value;
   dom.bodyMotion.value = parseBodyMotion(localStorage.getItem(BODY_MOTION_KEY));
