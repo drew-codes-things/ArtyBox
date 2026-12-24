@@ -1,13 +1,17 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join } from "node:path";
 
 const DEBUG_PORT = Number(process.env.SMOKE_DEBUG_PORT ?? 9333);
 const MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
+const LINUX_CHROMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"];
+
 export function chromeBinary(env, platform) {
   if (env.CHROME_BIN) return env.CHROME_BIN;
-  return platform === "darwin" ? MAC_CHROME : "google-chrome";
+  if (platform === "darwin") return MAC_CHROME;
+  const folders = (env.PATH ?? "").split(delimiter).filter(Boolean);
+  return LINUX_CHROMES.find((name) => folders.some((folder) => existsSync(join(folder, name)))) ?? LINUX_CHROMES[0];
 }
 
 const CHROME = chromeBinary(process.env, process.platform);
