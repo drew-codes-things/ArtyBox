@@ -342,6 +342,30 @@ describe("the pet's own page", () => {
     expect(seen.avatars[0].isNapping).toBe(true);
   });
 
+  it("draws less often while it naps, and at full pace as soon as it wakes", async () => {
+    const page = await boot(PET);
+    await page.tell({ kind: "give", id: 1, chat: CHAT, isShown: true });
+    const drawnWithin = async (ms: number): Promise<number> => {
+      const before = seen.drawn;
+      await vi.advanceTimersByTimeAsync(ms);
+      return seen.drawn - before;
+    };
+    const awake = await drawnWithin(1000);
+    page.look({ activity: "nap", direction: 0, opacity: 1 });
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+    const asleep = await drawnWithin(1000);
+    expect(awake).toBeGreaterThan(50);
+    expect(asleep).toBeGreaterThan(5);
+    expect(asleep).toBeLessThanOrEqual(10);
+    page.look({ activity: "stand", direction: 0, opacity: 1 });
+    expect(await drawnWithin(50)).toBeGreaterThan(1);
+    page.look({ activity: "nap", direction: 0, opacity: 1 });
+    await vi.advanceTimersByTimeAsync(FRAMES_MS);
+    await page.tell({ kind: "take", id: 2 });
+    page.look({ activity: "stand", direction: 0, opacity: 1 });
+    expect(await page.isDrawing()).toBe(false);
+  });
+
   it("reports talking, reduced motion and its solid parts", async () => {
     localStorage.setItem("artybox.reduced-motion", "1");
     const page = await boot(PET);

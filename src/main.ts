@@ -103,6 +103,7 @@ const CLIP_DIRECTORY = "/local-assets/clips";
 const CLIP_MANIFEST_URL = `${CLIP_DIRECTORY}/manifest.json`;
 const CLIP_NAMES = ["idle", "wave", "tilt", "bounce"] as const;
 const LITE_TICK_MS = 100;
+const NAP_FRAME_MS = 100;
 const MAX_FRAME_SECONDS = 0.1;
 const GREETING = "Hello, I'm Arty, how can I help you today?";
 const PLAIN_GREETING = "Hello, how can I help you today?";
@@ -225,6 +226,7 @@ let config: RoomConfig | null = null;
 let lastFrame = performance.now();
 let frameHandle = 0;
 let liteTimer = 0;
+let napTimer: ReturnType<typeof setTimeout> | undefined;
 let greeted = false;
 let modelSelection: ModelSelection | null = null;
 let modelListVersion = 0;
@@ -522,7 +524,12 @@ const outfitAsk = new OutfitAsk(
 
 function frame(now: number): void {
   advance(now, true);
-  frameHandle = requestAnimationFrame(frame);
+  if (isNapping()) napTimer = setTimeout(() => frame(performance.now()), NAP_FRAME_MS);
+  else frameHandle = requestAnimationFrame(frame);
+}
+
+function isNapping(): boolean {
+  return IS_PET && petBody.look.activity === "nap";
 }
 
 function advance(now: number, draw: boolean): void {
@@ -582,6 +589,7 @@ function stopLoops(): void {
   cancelAnimationFrame(frameHandle);
   badge.hide();
   window.clearInterval(liteTimer);
+  clearTimeout(napTimer);
 }
 
 async function loadClips(avatar: Avatar): Promise<void> {
@@ -1561,7 +1569,9 @@ const petReporter =
 function becomeThePet(): void {
   document.body.dataset.view = "pet";
   PET_BRIDGE?.onLook((look) => {
+    const wasNapping = isNapping();
     petBody.look = look;
+    if (wasNapping && !isNapping()) startLoops();
     for (const picture of [dom.canvas, dom.portrait]) picture.style.opacity = String(look.opacity);
   });
   const layout = new ResizeObserver(() => petReporter?.tell());
