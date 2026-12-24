@@ -455,6 +455,23 @@ describe("a change in the room view", () => {
     expect(next).toHaveBeenCalledTimes(1);
   });
 
+  it("is a dark veil, so that it does not light up", async () => {
+    const avatar = await inRoom();
+    avatar.playChange(null, vi.fn());
+    run(avatar, ROOM_FADE_SECONDS / 2);
+    const { r, g, b } = (avatar.root.getObjectByName("change-veil") as THREE.Sprite).material.color;
+    expect(0.2126 * r + 0.7152 * g + 0.0722 * b).toBeLessThan(0.1);
+  });
+
+  it("is over at once, in the new outfit, when photo mode is opened", async () => {
+    const avatar = await inRoom();
+    const swap = vi.fn();
+    avatar.playChange(null, swap);
+    run(avatar, 0.5);
+    avatar.holdForPhoto({ pose: "current", expression: "current" });
+    expect([swap.mock.calls.length, avatar.isChanging, covers(avatar)]).toEqual([1, false, []]);
+  });
+
   it("leaves the room without a veil when the change throws", async () => {
     const avatar = await inRoom();
     const said = vi.spyOn(console, "error").mockImplementation(() => undefined);

@@ -14,6 +14,7 @@ const seen = vi.hoisted(() => ({
   holds: 0,
   releases: 0,
   touches: 0,
+  steps: [] as number[],
 }));
 
 vi.mock("../src/mirror/controls", () => ({
@@ -92,7 +93,7 @@ vi.mock("../src/avatar", async () => {
       stopMove = () => undefined;
       finishChange = () => undefined;
       canShowMoves = () => false;
-      update = () => undefined;
+      update = (deltaSeconds: number) => void seen.steps.push(deltaSeconds);
       holdForPhoto = () => void (seen.holds += 1);
       releasePhoto = () => void (seen.releases += 1);
       react = () => ((seen.touches += 1), "all");
@@ -141,6 +142,7 @@ beforeEach(() => {
   seen.holds = 0;
   seen.releases = 0;
   seen.touches = 0;
+  seen.steps = [];
   vi.stubGlobal("HTMLElement", class {});
   seen.focused = [];
   written = [];
@@ -225,6 +227,15 @@ describe("the room view on the page", () => {
     const after = seen.draws;
     await vi.advanceTimersByTimeAsync(100);
     expect(seen.draws).toBeGreaterThan(after);
+  });
+
+  it("lets no frame move the character by more than a tenth of a second, so that a late one cannot skip a fade", async () => {
+    await boot();
+    await enter();
+    seen.steps = [];
+    await vi.advanceTimersByTimeAsync(5000);
+    manager.loop?.(performance.now(), frame);
+    expect(seen.steps).toEqual([0.1]);
   });
 
   it("leaves when the character is swapped", async () => {

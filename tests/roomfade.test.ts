@@ -25,6 +25,18 @@ describe("the soft fade of a change in the room", () => {
     expect([veils, fade.active, fade.veil]).toEqual([[1], false, 0]);
   });
 
+  it("starts, turns and ends gently", () => {
+    const fade = new RoomFade();
+    fade.ask(() => undefined);
+    const veilAfter = (seconds: number): number => {
+      run(fade, seconds);
+      return fade.veil;
+    };
+    const TENTH = HALF / 10;
+    const shares = [veilAfter(TENTH), veilAfter(8 * TENTH), veilAfter(2 * TENTH), veilAfter(8 * TENTH)];
+    expect(shares).toEqual([0.028, 0.972, 0.972, 0.028].map((share) => expect.closeTo(share, 2)));
+  });
+
   it("shows the full veil in the frame of the swap, also after a long frame", () => {
     const fade = new RoomFade();
     const swap = vi.fn();
