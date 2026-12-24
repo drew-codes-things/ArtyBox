@@ -1,0 +1,438 @@
+import * as THREE from "three";
+import { FILE_TYPES } from "../src/addons/format.ts";
+import { LARGE_MODEL_LIMITS, modelFileProblem } from "../src/addons/modelguard.ts";
+import { DESKTOP_VRM_BYTES } from "../src/vrmfile.ts";
+import { readAccessor, readGlb } from "./glb-read.mjs";
+import { VIEWS, drawPicture, drawablesOf, shareSeen, worldMatrices } from "./vrm-picture.mjs";
+
+const BYTES_PER_MB = 1024 * 1024;
+const SMALLEST_SHARE_OF_MODEL = 0.01;
+const SMALLEST_SHARE_OF_ITEM = 0.01;
+const ITEM_OWNER = 1;
+const SHORTEST_CHARACTER = 0.3;
+const TALLEST_CHARACTER = 4;
+const LONGEST_QUOTE = 120;
+const VRM1_LICENCE = /^https:\/\/vrm\.dev\/licenses\/1\.0\/?$/;
+const ADDRESS = /(?:https?|ftp|file|wss?):\/\/[^\s"']*/i;
+const NETWORK_PATH = /^\/\/[^/]/;
+const KIND_BY_EXTENSION = { ".vrm": "avatar", ".vrma": "animation", ".glb": "item" };
+const COLOR_TEXTURES = ["baseColorTexture", "emissiveTexture", "shadeMultiplyTexture"];
+const DATA_TEXTURES = ["normalTexture", "metallicRoughnessTexture"];
+const VRM1_PERMISSIONS = {
+  avatarPermission: ["onlyAuthor", "onlySeparatelyLicensedPerson", "everyone"],
+  commercialUsage: ["personalNonProfit", "personalProfit", "corporation"],
+  creditNotation: ["required", "unnecessary"],
+  modification: ["prohibited", "allowModification", "allowModificationRedistribution"],
+};
+
+const BONE_WORDS = {
+  hips: "hips",
+  spine: "spine",
+  head: "head",
+  ...Object.fromEntries(
+    ["left", "right"].flatMap((side) => [
+      [`${side}UpperArm`, `${side} upper arm`],
+      [`${side}LowerArm`, `${side} lower arm`],
+      [`${side}Hand`, `${side} hand`],
+      [`${side}UpperLeg`, `${side} upper leg`],
+      [`${side}LowerLeg`, `${side} lower leg`],
+      [`${side}Foot`, `${side} foot`],
+    ]),
+  ),
+};
+
+const BONE_PARENTS = {
+  spine: "hips",
+  head: "spine",
+  ...Object.fromEntries(
+    ["left", "right"].flatMap((side) => [
+      [`${side}UpperArm`, "spine"],
+      [`${side}LowerArm`, `${side}UpperArm`],
+      [`${side}Hand`, `${side}LowerArm`],
+      [`${side}UpperLeg`, "hips"],
+      [`${side}LowerLeg`, `${side}UpperLeg`],
+      [`${side}Foot`, `${side}LowerLeg`],
+    ]),
+  ),
+};
+
+const GUARD_WORDS = [
+  [/not a glTF binary/, "structure", "This is not a 3D model file, whatever its name says. Export the model again as VRM or GLB."],
+  [/header does not match|middle of a chunk|claims? more bytes|claim .* bytes in all|past the end|4-byte aligned/, "structure", "The file is cut short or damaged. Copy, download or export it again."],
+  [/JSON is \d+ bytes/, "cost", "The description inside the file is far too long. Export with fewer parts and shape keys."],
+  [/JSON|more chunks|first chunk|only chunk/, "structure", "The description inside the file cannot be read. Export the model again."],
+  [/uses the extension/, "structure", "The file uses an extra feature the app does not read, often a compression setting. Turn it off and export again."],
+  [/ uri\.| URI\.|not in the file's binary chunk/, "addresses", "Part of the model is kept outside the main data. Export it as one single file with the textures packed in."],
+  [/pixels, larger than/, "cost", "A texture is too wide or too tall. Shrink it."],
+  [/textures decode to/, "cost", "The textures are too big taken together. Shrink the largest ones."],
+  [/not a PNG or JPEG/, "materials", "A texture is not a PNG or JPEG picture. Save it as PNG and export again."],
+  [/spring|collider/, "cost", "The hair and cloth movement is set up wrongly or has too many parts. Use fewer moving strands and colliders."],
+  [/expression/, "cost", "There are too many facial expressions, or they change too many things. Remove the ones you do not need."],
+  [/mesh nodes|places \d+|numbers to process|joints in all|nest more than/, "cost", "The model is too heavy to draw. Join parts together and reduce the number of points."],
+  [/list holds|allowed/, "cost", "The model has more parts than the app accepts. Join or remove some."],
+];
+
+export const ITEM_ATTACH = { bone: "head", position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 };
+
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function recordAt(root, ...keys) {
+  let current = root;
+  for (const key of keys) current = isRecord(current) ? current[key] : undefined;
+  return isRecord(current) ? current : {};
+}
+
+function listAt(root, key) {
+  return Array.isArray(root?.[key]) ? root[key] : [];
+}
+
+export function plainText(value) {
+  const cleaned = String(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").trim();
+  return cleaned.length > LONGEST_QUOTE ? `${cleaned.slice(0, LONGEST_QUOTE)}...` : cleaned;
+}
+
+function problem(area, text, detail) {
+  return { level: "problem", area, text, ...(detail ? { detail: plainText(detail) } : {}) };
+}
+
+function note(area, text) {
+  return { level: "note", area, text };
+}
+
+function isText(value) {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function kindOf(name) {
+  return KIND_BY_EXTENSION[/\.[^.]*$/.exec(name.toLowerCase())?.[0]] ?? null;
+}
+
+export function sizeFindings(name, byteLength) {
+  const kind = kindOf(name);
+  if (!kind) return [problem("structure", "The file name must end in .vrm for a character, .glb for an item or .vrma for a movement.")];
+  const { maxBytes } = FILE_TYPES[kind];
+  if (byteLength <= maxBytes) return [];
+  const desktop = kind === "avatar" && byteLength <= DESKTOP_VRM_BYTES ? ` Only the desktop app takes characters up to ${DESKTOP_VRM_BYTES / BYTES_PER_MB} MB.` : "";
+  return [problem("cost", `The file is ${Math.ceil(byteLength / BYTES_PER_MB)} MB and the limit is ${maxBytes / BYTES_PER_MB} MB. Shrink the textures first, they usually take the most room.${desktop}`)];
+}
+
+function guardFindings(bytes, kind) {
+  const refusal = modelFileProblem(bytes);
+  if (!refusal) return [];
+  const [, area, text] = GUARD_WORDS.find(([pattern]) => pattern.test(refusal)) ?? [null, "structure", "The file breaks one of the app's safety rules, so the app will not open it. Export it again."];
+  const desktop = kind === "avatar" && modelFileProblem(bytes, LARGE_MODEL_LIMITS) === null ? " The desktop app does open it." : "";
+  return [problem(area, `${text}${desktop}`, refusal)];
+}
+
+function modelOf(bytes) {
+  try {
+    const model = readGlb(bytes);
+    return isRecord(model.json) ? model : null;
+  } catch {
+    return null;
+  }
+}
+
+function boneNodes(json) {
+  const vrm1 = recordAt(json, "extensions", "VRMC_vrm", "humanoid", "humanBones");
+  const vrm0 = listAt(recordAt(json, "extensions", "VRM", "humanoid"), "humanBones");
+  const entries = vrm0.length > 0 ? vrm0.map((entry) => [entry?.bone, entry?.node]) : Object.entries(vrm1).map(([bone, entry]) => [bone, entry?.node]);
+  return new Map(entries.filter(([, node]) => isRecord(json.nodes?.[node])));
+}
+
+function parentsOf(json) {
+  const parents = new Map();
+  listAt(json, "nodes").forEach((node, index) => listAt(node, "children").forEach((child) => parents.set(child, index)));
+  return parents;
+}
+
+function isBelow(parents, node, ancestor) {
+  for (let current = parents.get(node), steps = 0; current !== undefined && steps <= parents.size; current = parents.get(current), steps += 1) {
+    if (current === ancestor) return true;
+  }
+  return false;
+}
+
+function metresInWords(height) {
+  return height < 10 ? String(Number(height.toPrecision(2))) : String(Math.round(height));
+}
+
+function postureFindings(json, bones, facing) {
+  const worlds = worldMatrices(json);
+  const at = (bone) => new THREE.Vector3().setFromMatrixPosition(worlds[bones.get(bone)] ?? new THREE.Matrix4());
+  const height = at("head").y - Math.min(at("leftFoot").y, at("rightFoot").y);
+  if (height <= 0) return [problem("bones", "The head is not above the feet. The character is lying down or upside down: apply its rotation and export again.")];
+  const findings = [];
+  if ((at("leftHand").x - at("rightHand").x) * facing <= 0) findings.push(problem("bones", "Left and right are swapped, or the character faces backwards. Turn it to face forwards, or swap the arm bones."));
+  if (height < SHORTEST_CHARACTER || height > TALLEST_CHARACTER) {
+    findings.push(note("bones", `The character is about ${metresInWords(height)} metres from feet to head. If that is not meant, the export used the wrong unit.`));
+  }
+  return findings;
+}
+
+function boneFindings(json, isSound, facing) {
+  const bones = boneNodes(json);
+  const missing = Object.keys(BONE_WORDS).filter((bone) => !bones.has(bone));
+  const findings = missing.map((bone) => problem("bones", `The character has no ${BONE_WORDS[bone]} bone. Assign it in the humanoid settings and export again.`));
+  const boneByNode = new Map();
+  for (const [bone, node] of bones) {
+    if (boneByNode.has(node)) findings.push(problem("bones", `The same bone is used as ${plainText(BONE_WORDS[bone] ?? bone)} and as ${plainText(BONE_WORDS[boneByNode.get(node)] ?? boneByNode.get(node))}. Each needs its own.`));
+    boneByNode.set(node, bone);
+  }
+  const parents = parentsOf(json);
+  for (const [bone, parent] of Object.entries(BONE_PARENTS)) {
+    if (!bones.has(bone) || !bones.has(parent) || isBelow(parents, bones.get(bone), bones.get(parent))) continue;
+    findings.push(problem("bones", `The ${BONE_WORDS[bone]} is not connected to the ${BONE_WORDS[parent]}, so it would stay behind when the body moves.`));
+  }
+  return isSound && missing.length === 0 ? [...findings, ...postureFindings(json, bones, facing)] : findings;
+}
+
+function texturesUsed(material) {
+  const found = [];
+  const pending = [["", material]];
+  while (pending.length > 0) {
+    const [key, value] = pending.pop();
+    if (!isRecord(value)) continue;
+    if (key.endsWith("Texture")) found.push({ key, index: value.index, coordinates: value.texCoord ?? 0 });
+    pending.push(...Object.entries(value));
+  }
+  return found;
+}
+
+function materialName(material, index) {
+  return isText(material.name) ? `"${plainText(material.name)}"` : `number ${index + 1}`;
+}
+
+function materialFindings(json) {
+  const findings = [];
+  const materials = listAt(json, "materials").map((material) => ({ material, used: texturesUsed(material) }));
+  materials.forEach(({ material, used }, index) => {
+    if (!isText(material.name)) findings.push(note("materials", `Material number ${index + 1} has no name, so an outfit cannot show or hide it.`));
+    const picturesFor = (keys) => used.filter((entry) => keys.includes(entry.key)).map((entry) => json.textures[entry.index].source).filter((source) => source !== undefined);
+    const data = picturesFor(DATA_TEXTURES);
+    if (picturesFor(COLOR_TEXTURES).some((source) => data.includes(source))) {
+      findings.push(problem("materials", `Material ${materialName(material, index)} uses one picture both as its colour and as surface detail. One of them is wrong and the lighting will look odd.`));
+    }
+  });
+  const withoutPlacement = new Set();
+  const primitives = listAt(json, "meshes").flatMap((mesh) => listAt(mesh, "primitives"));
+  for (const primitive of primitives) {
+    const used = materials[primitive.material]?.used ?? [];
+    if (used.some(({ coordinates }) => primitive.attributes[`TEXCOORD_${coordinates}`] === undefined)) withoutPlacement.add(primitive.material);
+  }
+  for (const index of withoutPlacement) findings.push(problem("materials", `Material ${materialName(materials[index].material, index)} has a texture, but a part that uses it does not say where the texture goes (no UV map). It would show one flat colour.`));
+  if (primitives.some((primitive) => primitive.material === undefined)) findings.push(note("materials", "A part has no material, so it is drawn plain white."));
+  return findings;
+}
+
+function vrm1LicenceFindings(meta) {
+  const findings = [];
+  if (!isText(meta.name)) findings.push(problem("licence", "The licence part does not give the character's name."));
+  if (!listAt(meta, "authors").some(isText)) findings.push(problem("licence", "The licence part does not say who made the character."));
+  if (!VRM1_LICENCE.test(meta.licenseUrl)) findings.push(problem("licence", "The licence part does not point to the VRM licence, https://vrm.dev/licenses/1.0/, which every VRM 1.0 file must do."));
+  for (const [field, allowed] of Object.entries(VRM1_PERMISSIONS)) {
+    if (meta[field] === undefined) findings.push(note("licence", `The licence part leaves out ${field}. That counts as the strictest answer, ${allowed[0]}.`));
+    else if (!allowed.includes(meta[field])) findings.push(problem("licence", `The licence part gives ${field} as "${plainText(meta[field])}", which is not one of ${allowed.join(", ")}.`));
+  }
+  return findings;
+}
+
+function vrm0LicenceFindings(meta) {
+  const findings = [];
+  if (!isText(meta.title)) findings.push(problem("licence", "The licence part does not give the character's name."));
+  if (!isText(meta.author)) findings.push(problem("licence", "The licence part does not say who made the character."));
+  if (!isText(meta.licenseName)) findings.push(problem("licence", "The licence part does not name a licence."));
+  if (!isText(meta.allowedUserName)) findings.push(note("licence", "The licence part does not say who may use the character."));
+  return findings;
+}
+
+function isInformation(path) {
+  return path[0] === "asset" || (path[0] === "extensions" && ["VRMC_vrm", "VRM"].includes(path[1]) && path[2] === "meta");
+}
+
+function addressFindings(json) {
+  const findings = [];
+  const pending = [[[], json]];
+  while (pending.length > 0) {
+    const [path, value] = pending.pop();
+    if (typeof value === "object" && value !== null) {
+      for (const [key, child] of Object.entries(value)) pending.push([path.length < 3 ? [...path, key] : [...path.slice(0, 3), key], child]);
+      continue;
+    }
+    if (typeof value !== "string" || isInformation(path)) continue;
+    const isFile = path.at(-1) === "uri" && !value.startsWith("data:");
+    const address = ADDRESS.exec(value)?.[0] ?? (NETWORK_PATH.test(value) || isFile ? value : null);
+    if (address === null) continue;
+    findings.push(problem("addresses", `The file points to something outside itself: ${plainText(address)}. The app never fetches it. Pack everything into the file and remove the address.`));
+  }
+  return findings;
+}
+
+function skinFindings(model) {
+  const { json } = model;
+  const broken = new Set();
+  for (const node of listAt(json, "nodes")) {
+    if (node.mesh === undefined || node.skin === undefined) continue;
+    const jointCount = listAt(json.skins[node.skin], "joints").length;
+    const inverses = json.skins[node.skin].inverseBindMatrices;
+    const hasInverses = inverses === undefined || (json.accessors[inverses].type === "MAT4" && json.accessors[inverses].count >= jointCount);
+    for (const { attributes } of json.meshes[node.mesh].primitives) {
+      if (attributes.JOINTS_0 === undefined || attributes.WEIGHTS_0 === undefined) continue;
+      if (!hasInverses || !followsBones(model, attributes, jointCount)) broken.add(node.name ?? json.meshes[node.mesh].name ?? "a part");
+    }
+  }
+  return [...broken].map((name) => problem("bones", `Some points of "${plainText(name)}" follow no bone, or a bone that is not there. They would stay behind or collapse. Fix the weights and export again.`));
+}
+
+function followsBones(model, attributes, jointCount) {
+  if ([attributes.JOINTS_0, attributes.WEIGHTS_0].some((index) => model.json.accessors[index].type !== "VEC4")) return false;
+  const joints = readAccessor(model, attributes.JOINTS_0);
+  const weights = readAccessor(model, attributes.WEIGHTS_0);
+  if (joints.values.length !== weights.values.length) return false;
+  for (let start = 0; start < weights.values.length; start += 4) {
+    const four = [0, 1, 2, 3].map((slot) => ({ joint: joints.values[start + slot], weight: weights.values[start + slot] }));
+    if (!(four.reduce((total, { weight }) => total + weight, 0) > 0)) return false;
+    if (four.some(({ joint }) => joint >= jointCount)) return false;
+  }
+  return true;
+}
+
+function nodesNamed(json, name) {
+  const nodes = listAt(json, "nodes");
+  const pending = [...nodes.keys()].filter((index) => nodes[index].name === name || json.meshes?.[nodes[index].mesh]?.name === name);
+  const found = new Set(pending);
+  while (pending.length > 0) {
+    for (const child of listAt(nodes[pending.pop()], "children")) {
+      if (found.has(child)) continue;
+      found.add(child);
+      pending.push(child);
+    }
+  }
+  return found;
+}
+
+function wornMatrix(figure, attach) {
+  const node = boneNodes(figure.json).get(attach.bone);
+  if (node === undefined) return null;
+  const place = new THREE.Vector3().setFromMatrixPosition(worldMatrices(figure.json)[node]).add(new THREE.Vector3(...attach.position));
+  return new THREE.Matrix4().compose(place, new THREE.Quaternion().setFromEuler(new THREE.Euler(...attach.rotation)), new THREE.Vector3().setScalar(attach.scale));
+}
+
+function modelPictures(drawables, turn) {
+  const findings = [];
+  const pictures = {};
+  for (const [view, yaw] of Object.entries(VIEWS)) {
+    const picture = drawPicture(drawables, { yaw: yaw + turn });
+    pictures[view] = picture.image;
+    if (shareSeen(picture) < SMALLEST_SHARE_OF_MODEL) {
+      findings.push(problem("picture", `Almost nothing shows from the ${view}. The model is see-through, inside out, has no surfaces, or a stray point lies far away from it.`));
+    }
+  }
+  return { findings, pictures };
+}
+
+function itemPictures(drawables, turn, label) {
+  const findings = [];
+  const pictures = {};
+  for (const [view, yaw] of Object.entries(VIEWS)) {
+    const picture = drawPicture(drawables, { yaw: yaw + turn, focus: ITEM_OWNER });
+    pictures[`item-${view}`] = picture.image;
+    if (shareSeen(picture, ITEM_OWNER) < SMALLEST_SHARE_OF_ITEM) {
+      findings.push(problem("picture", `${label} cannot be seen from the ${view}. It is hidden inside the body, see-through or inside out.`));
+    }
+  }
+  return { findings, pictures };
+}
+
+function joinedPictures(first, second) {
+  return { findings: [...first.findings, ...second.findings], pictures: { ...first.pictures, ...second.pictures } };
+}
+
+function characterPictures(model, turn, part) {
+  const nodes = part === undefined ? new Set() : nodesNamed(model.json, part);
+  const drawables = drawablesOf(model).map((drawable) => (nodes.has(drawable.nodeIndex) ? { ...drawable, owner: ITEM_OWNER } : drawable));
+  const whole = modelPictures(drawables, turn);
+  if (part === undefined) return whole;
+  const label = `The part "${plainText(part)}"`;
+  if (!drawables.some((drawable) => drawable.owner === ITEM_OWNER)) return joinedPictures(whole, { findings: [problem("picture", `${label} is not in the file.`)], pictures: {} });
+  return joinedPictures(whole, itemPictures(drawables, turn, label));
+}
+
+function wornPictures(model, figureBytes, attach) {
+  const alone = modelPictures(drawablesOf(model), 0);
+  const figure = readGlb(figureBytes);
+  const base = wornMatrix(figure, attach);
+  if (!base) return joinedPictures(alone, { findings: [problem("bones", `The item is meant for a bone called ${plainText(attach.bone)}, which the test figure does not have.`)], pictures: {} });
+  const drawables = [...drawablesOf(figure), ...drawablesOf(model, { base, owner: ITEM_OWNER })];
+  return joinedPictures(alone, itemPictures(drawables, 0, `The item, worn on the ${plainText(BONE_WORDS[attach.bone] ?? attach.bone)},`));
+}
+
+function drawnSafely(draw) {
+  try {
+    return draw();
+  } catch (error) {
+    return { findings: [problem("picture", "The model could not be drawn, because part of its data is damaged. Export it again.", error.message)], pictures: {} };
+  }
+}
+
+function animationFindings(json) {
+  const animation = recordAt(json, "extensions", "VRMC_vrm_animation");
+  if (Object.keys(animation).length === 0) return [problem("structure", "The file holds no VRM movement. Export it as a VRM animation.")];
+  const findings = [];
+  if (recordAt(animation, "humanoid", "humanBones", "hips").node === undefined) findings.push(problem("bones", "The movement does not say which bone is the hips."));
+  if (listAt(json, "animations").length === 0) findings.push(problem("structure", "The file holds bones, but no movement for them."));
+  return findings;
+}
+
+function characterFindings(json, isSound) {
+  const vrm1 = recordAt(json, "extensions", "VRMC_vrm");
+  const vrm0 = recordAt(json, "extensions", "VRM");
+  const isVrm1 = Object.keys(vrm1).length > 0;
+  if (!isVrm1 && Object.keys(vrm0).length === 0) return [problem("structure", "This is a plain 3D model, not a VRM character: it has no bones or licence set up for VRM. Export it with a VRM exporter.")];
+  const licence = isVrm1 ? vrm1LicenceFindings(recordAt(vrm1, "meta")) : vrm0LicenceFindings(recordAt(vrm0, "meta"));
+  return [...boneFindings(json, isSound, isVrm1 ? 1 : -1), ...licence];
+}
+
+function isOldVrm(json) {
+  return Object.keys(recordAt(json, "extensions", "VRMC_vrm")).length === 0 && Object.keys(recordAt(json, "extensions", "VRM")).length > 0;
+}
+
+export function checkModel(name, bytes, { figureBytes, attach = ITEM_ATTACH, part } = {}) {
+  const kind = kindOf(name);
+  const sizes = sizeFindings(name, bytes.length);
+  if (!kind) return { findings: sizes, pictures: {} };
+  const guard = guardFindings(bytes, kind);
+  const model = modelOf(bytes);
+  const findings = [...sizes, ...guard];
+  if (!model) return { findings, pictures: {} };
+  const { json } = model;
+  const isSound = guard.length === 0;
+  const addresses = addressFindings(json);
+  if (addresses.length > 0 && guard[0]?.area === "addresses") findings.pop();
+  findings.push(...addresses);
+  if (kind === "animation") return { findings: [...findings, ...animationFindings(json)], pictures: {} };
+  if (kind === "avatar") findings.push(...characterFindings(json, isSound));
+  if (!isSound) return { findings, pictures: {} };
+  const skins = skinFindings(model);
+  findings.push(...materialFindings(json), ...skins);
+  if (skins.length > 0) return { findings, pictures: {} };
+  const turn = isOldVrm(json) ? Math.PI : 0;
+  const drawn = drawnSafely(() => (kind === "item" ? wornPictures(model, figureBytes, attach) : characterPictures(model, turn, part)));
+  return { findings: [...findings, ...drawn.findings], pictures: drawn.pictures };
+}
+
+export function reportLines(name, findings) {
+  if (findings.length === 0) return [`${plainText(name)}: nothing wrong was found.`];
+  const count = (level) => findings.filter((finding) => finding.level === level).length;
+  const counted = (total, word) => `${total} ${word}${total === 1 ? "" : "s"}`;
+  const lines = [`${plainText(name)}: ${counted(count("problem"), "problem")}, ${counted(count("note"), "note")}`];
+  for (const level of ["problem", "note"]) {
+    for (const finding of findings.filter((entry) => entry.level === level)) {
+      lines.push(`  ${level === "problem" ? "Problem" : "Note"} (${finding.area}): ${finding.text}`);
+      if (finding.detail) lines.push(`    The app's own words: ${finding.detail}`);
+    }
+  }
+  return lines;
+}

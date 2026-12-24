@@ -2,6 +2,13 @@ import { packTestGlb } from "./glb";
 
 export type Json = Record<string, any>;
 
+export interface Finding {
+  level: "problem" | "note";
+  area: string;
+  text: string;
+  detail?: string;
+}
+
 export interface PixelImage {
   width: number;
   height: number;
@@ -23,6 +30,19 @@ export interface Accessory {
   attach: Attach;
 }
 
+export interface MadeFile {
+  name: string;
+  bytes: Uint8Array;
+  attach?: Attach;
+  part?: string;
+}
+
+interface CheckOptions {
+  figureBytes?: Uint8Array;
+  attach?: Attach;
+  part?: string;
+}
+
 const SCRIPTS = "../../scripts";
 
 export const { readGlb, readAccessor, imageBytes } = (await import(`${SCRIPTS}/glb-read.mjs`)) as {
@@ -37,6 +57,12 @@ export const { buildTestFigureVrm, testFigureFolder, writeTestFigureFolder } = (
   testFigureFolder(seed?: number): Map<string, Uint8Array>;
   writeTestFigureFolder(folder: string, seed?: number): string[];
 };
+export const { madeFiles } = (await import(`${SCRIPTS}/made-files.mjs`)) as { madeFiles(): MadeFile[] };
+export const { checkModel, reportLines } = (await import(`${SCRIPTS}/vrm-check.mjs`)) as {
+  checkModel(name: string, bytes: Uint8Array, options?: CheckOptions): { findings: Finding[]; pictures: Record<string, PixelImage> };
+  reportLines(name: string, findings: Finding[]): string[];
+};
+
 export function changedModel(bytes: Uint8Array, change: (json: Json, binary: Uint8Array) => void): Uint8Array {
   const { json, binary } = readGlb(bytes);
   const copy = new Uint8Array(binary);
