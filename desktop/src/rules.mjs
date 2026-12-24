@@ -10,7 +10,10 @@ const IP_ADDRESS = /^(\[[0-9a-f:.]+\]|[0-9.]+)$/;
 const HOST_LABEL = /^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?$/;
 const COUNTRY_LABEL = /^([a-z]{2}|xn--.*)$/;
 const LABELS_AT_THE_END = 2;
-const MEMORY_PATH = /\/v1\/artybox\/memory(\/|$)/;
+const MEMORY_ROUTE = ["v1", "artybox", "memory"];
+const MOST_DECODINGS = 8;
+const ESCAPED_LETTER = /%[0-7][0-9a-f]/gi;
+const PARAMETERS = /;.*$/;
 const NGROK_REGION = String.raw`(?:(?:ap|au|eu|in|jp|sa|us)\.)?`;
 const AMAZON_SERVICE = String.raw`(?:(?:s3[a-z0-9-]*|dualstack|execute-api|lambda-url|elb|compute(?:-\d)?|[a-z]{2}(?:-gov)?-[a-z]+-\d)\.)*`;
 export const SHARED_HOSTING = {
@@ -123,19 +126,40 @@ export function mayRequest(address, chosenOrigin) {
   return chosenOrigin !== null && serverOrigin(address) === chosenOrigin;
 }
 
-function decodedPath(path) {
+function decodedOnce(path) {
   try {
-    return decodeURIComponent(path).replace(/\/+/g, "/");
+    return decodeURIComponent(path);
   } catch {
     return null;
   }
+}
+
+function decodedPath(path) {
+  let decoded = decodedOnce(path);
+  for (let round = 1; decoded !== null && round < MOST_DECODINGS; round += 1) {
+    const further = decoded.replace(ESCAPED_LETTER, decodeURIComponent);
+    if (further === decoded) return decoded;
+    decoded = further;
+  }
+  return null;
+}
+
+function passesThroughMemory(path) {
+  const walked = [];
+  for (const segment of path.toLowerCase().split(/[/\\]/)) {
+    const name = segment.replace(PARAMETERS, "");
+    if (name === "..") walked.pop();
+    else if (name !== "" && name !== ".") walked.push(name);
+    if (MEMORY_ROUTE.every((part, index) => walked.at(index - MEMORY_ROUTE.length) === part)) return true;
+  }
+  return false;
 }
 
 export function isMemoryRoute(address) {
   const url = parseWeb(address);
   if (url === null) return false;
   const path = decodedPath(url.pathname);
-  return path === null || MEMORY_PATH.test(path);
+  return path === null || passesThroughMemory(path);
 }
 
 export function mayAskForPermission(permission, details) {
